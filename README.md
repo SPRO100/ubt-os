@@ -536,6 +536,13 @@ Production BFF дополнительно требует `DASHBOARD_ALLOWED_USER
 на каждом cookie-authenticated запросе; детали и rollback находятся в
 [`ADR 0007`](docs/adr/0007-dashboard-bootstrap-user-allowlist.md).
 
+Read-only business data в BFF-режиме также проходит через закрытые enum
+contracts `/api/v1/dashboard/data/*`: browser не передаёт произвольные
+PostgREST table/query, а gateway использует server-only
+`SUPABASE_SERVICE_KEY`, лимиты ответа и field allowlist. Mutations и RLS
+намеренно вынесены в следующие отдельные rollout-шаги. См.
+[`ADR 0008`](docs/adr/0008-dashboard-data-read-bff.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)

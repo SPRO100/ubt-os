@@ -20,6 +20,9 @@ def test_compose_keeps_gateway_internal_and_feature_flagged():
     )
     assert "api" in nginx["depends_on"]
     assert "SUPABASE_PUBLISHABLE_KEY" in api["environment"]
+    assert "SUPABASE_SERVICE_KEY" in api["environment"]
+    assert "SUPABASE_DATA_TIMEOUT_SECONDS" in api["environment"]
+    assert "SUPABASE_DATA_MAX_RESPONSE_BYTES" in api["environment"]
     assert api["environment"]["SESSION_COOKIE_SECURE"].endswith(":-true}")
     assert "DASHBOARD_ALLOWED_USER_IDS" in api["environment"]
     assert (

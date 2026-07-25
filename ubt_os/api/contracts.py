@@ -112,6 +112,53 @@ class N8nWorkflowMutationResponse(ApiModel):
     status: Literal["ok"] = "ok"
 
 
+class DashboardCountMetric(StrEnum):
+    ACCOUNTS = "accounts"
+    VIDEOS = "videos"
+    REVENUE_EVENTS = "revenue-events"
+    KB_CURRENT = "kb-current"
+    STRATEGY_BRIEFS = "strategy-briefs"
+    ACCOUNTS_TIKTOK = "accounts-tiktok"
+    ACCOUNTS_FACEBOOK = "accounts-facebook"
+    ACCOUNTS_INSTAGRAM = "accounts-instagram"
+    ACCOUNTS_PINTEREST = "accounts-pinterest"
+    VIDEOS_ORIGINAL = "videos-original"
+
+
+class DashboardRowsView(StrEnum):
+    KB_CURRENT_CATALOG = "kb-current-catalog"
+    VIDEOS_ORIGINAL_RECENT = "videos-original-recent"
+    CONTENT_PLANS_RECENT = "content-plans-recent"
+    ACCOUNTS_PROJECT_MAP = "accounts-project-map"
+    PROJECT_OPTIONS = "project-options"
+    PROJECTS = "projects"
+    ACCOUNTS_BY_PROJECT = "accounts-by-project"
+    VIDEOS_BY_ACCOUNTS = "videos-by-accounts"
+    KB_BY_VERTICAL = "kb-by-vertical"
+    KB_RECENT = "kb-recent"
+    CHAT_BY_PROJECT = "chat-by-project"
+    PLATFORM_ENGAGEMENT = "platform-engagement"
+    POST_METRICS_RECENT = "post-metrics-recent"
+    REVENUE_NET = "revenue-net"
+    ACCOUNTS_RECENT = "accounts-recent"
+
+
+class DashboardSumMetric(StrEnum):
+    REVENUE_NET = "revenue-net"
+
+
+class DashboardCountResponse(ApiModel):
+    count: int = Field(ge=0)
+
+
+class DashboardRowsResponse(ApiModel):
+    rows: list[dict[str, Any]] = Field(default_factory=list, max_length=10_000)
+
+
+class DashboardSumResponse(ApiModel):
+    total: float
+
+
 class ChatHistoryItem(ApiModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=20_000)

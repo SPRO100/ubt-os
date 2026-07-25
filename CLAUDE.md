@@ -147,6 +147,13 @@ Supabase Auth user IDs. Authentication is not sufficient: login, refresh, and
 every cookie-authenticated route enforce this bootstrap authorization gate.
 See `docs/adr/0007-dashboard-bootstrap-user-allowlist.md`.
 
+Dashboard BFF reads use closed enum routes under `/api/v1/dashboard/data/`.
+The browser never supplies a raw table, column, operator, or PostgREST query to
+the server. The gateway builds fixed queries with its server-only
+`SUPABASE_SERVICE_KEY`, bounds responses, and applies a response-field
+allowlist. Mutations remain a separate migration; do not enable RLS until both
+read and write parity are proven. See `docs/adr/0008-dashboard-data-read-bff.md`.
+
 ### Python Package Structure (`ubt_os/`)
 
 ```

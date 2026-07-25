@@ -157,6 +157,95 @@ describe('dashboard BFF client', () => {
     expect(fetchMock.mock.calls[1][1].headers['Idempotency-Key']).toBeTruthy()
   })
 
+  it('maps every current dashboard read to the closed data BFF contract', async () => {
+    const fetchMock = vi.fn().mockImplementation(async url => {
+      if (url.includes('/counts/')) return response(200, { count: 7 })
+      if (url.includes('/sums/')) return response(200, { total: 12.5 })
+      return response(200, { rows: [{ id: 'row-1' }] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    const counts = [
+      ['accounts', ''],
+      ['videos', ''],
+      ['revenue_events', ''],
+      ['kb_entries', '&is_current=eq.true'],
+      ['strategy_briefs', ''],
+      ['accounts', '&platform=eq.tiktok'],
+      ['accounts', '&platform=eq.facebook'],
+      ['accounts', '&platform=eq.instagram'],
+      ['accounts', '&platform=eq.pinterest'],
+      ['videos', '&parent_video_id=is.null'],
+    ]
+    for (const [table, filter] of counts) {
+      const result = await api.countOf(table, filter)
+      expect(result, `count mapping: ${table}|${filter}`).toBe(7)
+    }
+
+    const rows = [
+      ['kb_entries', 'select=entry_key,title,category,vertical,tags,version,changed_by,created_at&is_current=eq.true&order=category.asc,entry_key.asc&limit=200'],
+      ['videos', 'select=id,status,storage_url,duration_sec,created_at,content_plan_id,account_id&parent_video_id=is.null&order=created_at.desc&limit=60'],
+      ['content_plans', 'select=id,title,vertical,format&order=created_at.desc&limit=200'],
+      ['accounts', 'select=id,platform,project_id'],
+      ['vertical_configs', 'select=id,name&order=name.asc'],
+      ['vertical_configs', 'select=id,name,category,config_yaml&order=created_at.asc'],
+      ['accounts', 'select=id,platform,status&project_id=eq.project-1&order=created_at.asc'],
+      ['videos', 'select=id,status,storage_url,duration_sec,account_id,parent_video_id,expires_at,created_at&account_id=in.("account-1","account-2")&order=created_at.desc&limit=200'],
+      ['kb_entries', 'select=entry_key,title,category,vertical&is_current=eq.true&vertical=eq.nutra&order=category.asc,entry_key.asc&limit=100'],
+      ['kb_entries', 'select=entry_key,title,category,vertical&is_current=eq.true&order=created_at.desc&limit=30'],
+      ['chat_messages', 'select=role,content,created_at&vertical_id=eq.project-1&order=created_at.asc&limit=30'],
+      ['v_platform_engagement', 'select=*&order=total_impressions.desc'],
+      ['v_post_metrics_latest', 'select=*&order=fetched_at.desc&limit=20'],
+      ['revenue_events', 'select=net_amount&limit=10000'],
+      ['accounts', 'select=id,platform,status,proxy,publer_profile_id,project_id,account_type,warming_day,warming_phase,created_at&order=created_at.desc&limit=50'],
+    ]
+    for (const [table, query] of rows) {
+      await expect(api.fetchRows(table, query)).resolves.toEqual([
+        { id: 'row-1' },
+      ])
+    }
+
+    await expect(
+      api.sumColumn('revenue_events', 'net_amount'),
+    ).resolves.toBe(12.5)
+
+    const urls = fetchMock.mock.calls.map(call => call[0])
+    expect(urls).toHaveLength(26)
+    expect(urls).toContain('/api/v1/dashboard/data/counts/accounts')
+    expect(urls).toContain('/api/v1/dashboard/data/rows/projects')
+    expect(urls).toContain(
+      '/api/v1/dashboard/data/rows/accounts-by-project?project_id=project-1',
+    )
+    expect(urls).toContain(
+      '/api/v1/dashboard/data/rows/videos-by-accounts?account_id=account-1&account_id=account-2',
+    )
+    expect(urls).toContain(
+      '/api/v1/dashboard/data/rows/kb-by-vertical?vertical=nutra',
+    )
+    expect(urls).toContain(
+      '/api/v1/dashboard/data/rows/chat-by-project?project_id=project-1',
+    )
+    expect(urls).toContain('/api/v1/dashboard/data/sums/revenue-net')
+    expect(urls.every(url => url.startsWith('/api/v1/dashboard/data/'))).toBe(true)
+    expect(fetchMock.mock.calls.every(call => call[1].credentials === 'include')).toBe(true)
+  })
+
+  it('does not fall back to direct Supabase for an unknown BFF read', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    await expect(
+      api.fetchRows('private_secrets', 'select=*'),
+    ).resolves.toEqual([])
+    await expect(
+      api.countOf('private_secrets'),
+    ).resolves.toBe(0)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('rejects a legacy path that is not in the client allowlist', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

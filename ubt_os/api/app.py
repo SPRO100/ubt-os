@@ -20,11 +20,19 @@ from ubt_os.api.errors import (
 )
 from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
-from ubt_os.api.routers import auth, dashboard, health, orchestrator, system
+from ubt_os.api.routers import (
+    auth,
+    dashboard,
+    dashboard_data,
+    health,
+    orchestrator,
+    system,
+)
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
+from ubt_os.services.supabase_data import SupabaseDataClient
 from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
 
 DependencyChecker = Callable[[], DependencyHealth]
@@ -38,6 +46,7 @@ def create_app(
     idempotency_store: IdempotencyStore | None = None,
     dashboard_auth: DashboardAuthProvider | None = None,
     n8n_client: N8nApiClient | None = None,
+    supabase_data_client: SupabaseDataClient | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -72,6 +81,10 @@ def create_app(
         gateway_settings.dashboard_session
     )
     app.state.n8n_client = n8n_client or N8nApiClient(gateway_settings.n8n)
+    app.state.supabase_data_client = (
+        supabase_data_client
+        or SupabaseDataClient(gateway_settings.supabase_data)
+    )
 
     cors_origins = [
         origin
@@ -118,6 +131,11 @@ def create_app(
         dashboard.read_router,
         prefix="/api/v1/dashboard",
         tags=["dashboard"],
+    )
+    app.include_router(
+        dashboard_data.router,
+        prefix="/api/v1/dashboard/data",
+        tags=["dashboard-data"],
     )
 
     protected = APIRouter(

@@ -188,8 +188,137 @@ export function notifyApiError(source, err) {
   }
 }
 
+const DASHBOARD_COUNT_METRICS = Object.freeze({
+  "accounts|": "accounts",
+  "videos|": "videos",
+  "revenue_events|": "revenue-events",
+  "kb_entries|&is_current=eq.true": "kb-current",
+  "strategy_briefs|": "strategy-briefs",
+  "accounts|&platform=eq.tiktok": "accounts-tiktok",
+  "accounts|&platform=eq.facebook": "accounts-facebook",
+  "accounts|&platform=eq.instagram": "accounts-instagram",
+  "accounts|&platform=eq.pinterest": "accounts-pinterest",
+  "videos|&parent_video_id=is.null": "videos-original",
+});
+
+const DASHBOARD_ROW_VIEWS = new Map([
+  [
+    "kb_entries|select=entry_key,title,category,vertical,tags,version,changed_by,created_at&is_current=eq.true&order=category.asc,entry_key.asc&limit=200",
+    "kb-current-catalog",
+  ],
+  [
+    "videos|select=id,status,storage_url,duration_sec,created_at,content_plan_id,account_id&parent_video_id=is.null&order=created_at.desc&limit=60",
+    "videos-original-recent",
+  ],
+  [
+    "content_plans|select=id,title,vertical,format&order=created_at.desc&limit=200",
+    "content-plans-recent",
+  ],
+  [
+    "accounts|select=id,platform,project_id",
+    "accounts-project-map",
+  ],
+  [
+    "vertical_configs|select=id,name&order=name.asc",
+    "project-options",
+  ],
+  [
+    "vertical_configs|select=id,name,category,config_yaml&order=created_at.asc",
+    "projects",
+  ],
+  [
+    "v_platform_engagement|select=*&order=total_impressions.desc",
+    "platform-engagement",
+  ],
+  [
+    "v_post_metrics_latest|select=*&order=fetched_at.desc&limit=20",
+    "post-metrics-recent",
+  ],
+  [
+    "revenue_events|select=net_amount&limit=10000",
+    "revenue-net",
+  ],
+  [
+    "accounts|select=id,platform,status,proxy,publer_profile_id,project_id,account_type,warming_day,warming_phase,created_at&order=created_at.desc&limit=50",
+    "accounts-recent",
+  ],
+]);
+
+function dashboardRowsRequest(table, query) {
+  const fixed = DASHBOARD_ROW_VIEWS.get(`${table}|${query}`);
+  if (fixed) return { view: fixed, params: new URLSearchParams() };
+
+  let match = query.match(
+    /^select=id,platform,status&project_id=eq\.([^&]+)&order=created_at\.asc$/,
+  );
+  if (table === "accounts" && match) {
+    return {
+      view: "accounts-by-project",
+      params: new URLSearchParams({ project_id: match[1] }),
+    };
+  }
+
+  match = query.match(
+    /^select=id,status,storage_url,duration_sec,account_id,parent_video_id,expires_at,created_at&account_id=in\.\((.*)\)&order=created_at\.desc&limit=200$/,
+  );
+  if (table === "videos" && match) {
+    const params = new URLSearchParams();
+    for (const value of match[1].split(",")) {
+      const identifier = value.match(/^"([^"]+)"$/)?.[1];
+      if (!identifier) throw new Error("Unsupported dashboard data query");
+      params.append("account_id", identifier);
+    }
+    return { view: "videos-by-accounts", params };
+  }
+
+  match = query.match(
+    /^select=entry_key,title,category,vertical&is_current=eq\.true&vertical=eq\.([^&]+)&order=category\.asc,entry_key\.asc&limit=100$/,
+  );
+  if (table === "kb_entries" && match) {
+    return {
+      view: "kb-by-vertical",
+      params: new URLSearchParams({ vertical: match[1] }),
+    };
+  }
+
+  if (
+    table === "kb_entries"
+    && query === "select=entry_key,title,category,vertical&is_current=eq.true&order=created_at.desc&limit=30"
+  ) {
+    return { view: "kb-recent", params: new URLSearchParams() };
+  }
+
+  match = query.match(
+    /^select=role,content,created_at&vertical_id=eq\.([^&]+)&order=created_at\.asc&limit=30$/,
+  );
+  if (table === "chat_messages" && match) {
+    return {
+      view: "chat-by-project",
+      params: new URLSearchParams({ project_id: match[1] }),
+    };
+  }
+
+  throw new Error("Unsupported dashboard data query");
+}
+
+function dashboardDataPath(kind, name, params = new URLSearchParams()) {
+  const query = params.toString();
+  return `/dashboard/data/${kind}/${name}${query ? `?${query}` : ""}`;
+}
+
 export async function countOf(table, filter = "") {
   try {
+    if (DASHBOARD_BFF_ENABLED) {
+      const metric = DASHBOARD_COUNT_METRICS[`${table}|${filter}`];
+      if (!metric) throw new Error("Unsupported dashboard count query");
+      const response = await bffFetchWithSession(
+        dashboardDataPath("counts", metric),
+        {},
+        10000,
+      );
+      const data = await requireJson(response);
+      return data.count;
+    }
     const res = await fetchWithTimeout(
       `${SUPABASE_URL}/rest/v1/${table}?select=id${filter}`,
       { headers: { ...headers, Prefer: "count=exact" } }
@@ -201,6 +330,16 @@ export async function countOf(table, filter = "") {
 
 export async function fetchRows(table, query) {
   try {
+    if (DASHBOARD_BFF_ENABLED) {
+      const request = dashboardRowsRequest(table, query);
+      const response = await bffFetchWithSession(
+        dashboardDataPath("rows", request.view, request.params),
+        {},
+        15000,
+      );
+      const data = await requireJson(response);
+      return data.rows || [];
+    }
     const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { headers });
     return res.ok ? await res.json() : [];
   } catch (e) { notifyApiError(`fetch:${table}`, e); return []; }
@@ -210,6 +349,18 @@ export async function fetchRows(table, query) {
 // подсчёт (если агрегаты не включены в проекте Supabase).
 export async function sumColumn(table, column, filter = "") {
   try {
+    if (DASHBOARD_BFF_ENABLED) {
+      if (table !== "revenue_events" || column !== "net_amount" || filter) {
+        throw new Error("Unsupported dashboard sum query");
+      }
+      const response = await bffFetchWithSession(
+        dashboardDataPath("sums", "revenue-net"),
+        {},
+        15000,
+      );
+      const data = await requireJson(response);
+      return Number(data.total) || 0;
+    }
     const res = await fetchWithTimeout(
       `${SUPABASE_URL}/rest/v1/${table}?select=total:${column}.sum()${filter}`,
       { headers }
