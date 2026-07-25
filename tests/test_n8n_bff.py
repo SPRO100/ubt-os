@@ -30,6 +30,7 @@ def _settings(**overrides: str) -> GatewaySettings:
         "SESSION_COOKIE_SECURE": "true",
         "N8N_API_BASE_URL": "http://n8n.internal:5678/api/v1",
         "N8N_API_KEY": "server-n8n-key",
+        "DASHBOARD_ALLOWED_USER_IDS": USER_ID,
     }
     environ.update(overrides)
     return GatewaySettings.from_env(environ)

@@ -531,9 +531,15 @@ legacy Agents credential. Rollout и rollback описаны в
 поэтапное включение и rollback описаны в
 [`ADR 0006`](docs/adr/0006-server-side-n8n-control.md).
 
+Production BFF дополнительно требует `DASHBOARD_ALLOWED_USER_IDS` — allowlist
+неизменяемых Supabase Auth user IDs. Проверка выполняется при login, refresh и
+на каждом cookie-authenticated запросе; детали и rollback находятся в
+[`ADR 0007`](docs/adr/0007-dashboard-bootstrap-user-allowlist.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
+- [ ] `DASHBOARD_ALLOWED_USER_IDS` содержит только подтверждённых операторов
 - [ ] BFF включается только после TLS; `SESSION_COOKIE_SECURE=true`
 - [ ] Трафик через nginx + TLS ([`deploy/nginx.conf`](deploy/nginx.conf), `certbot`)
 - [ ] Порты 3000/5678/8080/4000 закрыты в firewall, наружу только 80/443

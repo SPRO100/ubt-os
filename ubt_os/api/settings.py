@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from math import ceil
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -66,6 +67,23 @@ def _is_service_role_key(value: str) -> bool:
     return isinstance(payload, dict) and payload.get("role") == "service_role"
 
 
+def _dashboard_user_ids(value: str) -> frozenset[str]:
+    identifiers = frozenset(
+        item.strip()
+        for item in value.split(",")
+        if item.strip()
+    )
+    if any(
+        len(identifier) > 200
+        or re.fullmatch(r"[A-Za-z0-9._:-]+", identifier) is None
+        for identifier in identifiers
+    ):
+        raise ValueError(
+            "DASHBOARD_ALLOWED_USER_IDS must contain comma-separated user IDs"
+        )
+    return identifiers
+
+
 @dataclass(frozen=True, slots=True)
 class DashboardSessionSettings:
     supabase_url: str | None
@@ -73,6 +91,7 @@ class DashboardSessionSettings:
     auth_timeout_seconds: float
     cookie_secure: bool
     refresh_max_age_seconds: int
+    allowed_user_ids: frozenset[str]
     access_cookie_name: str = "ubt_access"
     refresh_cookie_name: str = "ubt_refresh"
 
@@ -136,6 +155,9 @@ class GatewaySettings:
             default=True,
             environ=source,
         )
+        allowed_user_ids = _dashboard_user_ids(
+            source.get("DASHBOARD_ALLOWED_USER_IDS", "")
+        )
         if security.flags.dashboard_bff:
             if not supabase_url or not publishable_key:
                 raise ValueError(
@@ -172,6 +194,11 @@ class GatewaySettings:
                 raise ValueError(
                     "SESSION_COOKIE_SECURE cannot be disabled in strict auth mode"
                 )
+            if security.flags.security_strict_auth and not allowed_user_ids:
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires DASHBOARD_ALLOWED_USER_IDS "
+                    "in strict auth mode"
+                )
             if not security.has_credentials:
                 raise ValueError(
                     "DASHBOARD_BFF_ENABLED requires WEBHOOK_SECRET or "
@@ -195,6 +222,7 @@ class GatewaySettings:
                     source.get("SESSION_REFRESH_MAX_AGE_SECONDS"),
                     30 * 24 * 60 * 60,
                 ),
+                allowed_user_ids=allowed_user_ids,
             ),
             n8n=N8nSettings(
                 api_base_url=n8n_api_base_url,

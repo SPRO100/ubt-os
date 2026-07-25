@@ -18,6 +18,7 @@ from ubt_os.services.supabase_auth import (
 )
 
 TRUSTED_ORIGIN = "https://app.example.com"
+USER_ID = "8b58fd08-4b75-46b9-965d-c61c4c4dce8a"
 
 
 def _settings(**overrides: str) -> GatewaySettings:
@@ -31,6 +32,7 @@ def _settings(**overrides: str) -> GatewaySettings:
         "AGENTS_API_TOKEN": "gateway-token",
         "SESSION_COOKIE_SECURE": "true",
         "LEGACY_API_BASE_URL": "http://legacy.internal:8080",
+        "DASHBOARD_ALLOWED_USER_IDS": USER_ID,
     }
     environ.update(overrides)
     return GatewaySettings.from_env(environ)
@@ -39,7 +41,7 @@ def _settings(**overrides: str) -> GatewaySettings:
 class FakeDashboardAuth:
     def __init__(self) -> None:
         self.user = AuthenticatedUser(
-            id="8b58fd08-4b75-46b9-965d-c61c4c4dce8a",
+            id=USER_ID,
             email="owner@example.com",
         )
         self.session = AuthenticatedSession(
@@ -125,6 +127,24 @@ def test_login_sets_secure_httponly_cookies_without_exposing_tokens():
     assert auth.sign_in_calls == [("owner@example.com", "correct-password")]
 
 
+def test_dashboard_user_allowlist_is_trimmed_deduplicated_and_validated():
+    settings = _settings(
+        DASHBOARD_ALLOWED_USER_IDS=f" {USER_ID},second-user,{USER_ID} "
+    )
+
+    assert settings.dashboard_session.allowed_user_ids == {
+        USER_ID,
+        "second-user",
+    }
+
+    try:
+        _settings(DASHBOARD_ALLOWED_USER_IDS="valid-user,bad user")
+    except ValueError as exc:
+        assert "DASHBOARD_ALLOWED_USER_IDS" in str(exc)
+    else:
+        raise AssertionError("invalid dashboard user ID was accepted")
+
+
 def test_login_requires_exact_trusted_origin_before_credentials_are_checked():
     auth = FakeDashboardAuth()
     with _client(auth) as client:
@@ -143,6 +163,29 @@ def test_login_requires_exact_trusted_origin_before_credentials_are_checked():
     assert untrusted.status_code == 403
     assert untrusted.json()["error"]["code"] == "untrusted_origin"
     assert auth.sign_in_calls == []
+
+
+def test_login_rejects_authenticated_user_outside_server_allowlist():
+    auth = FakeDashboardAuth()
+    auth.user = AuthenticatedUser(
+        id="unauthorized-user",
+        email="intruder@example.com",
+    )
+    auth.session = AuthenticatedSession(
+        access_token="unauthorized-access-token",
+        refresh_token="unauthorized-refresh-token",
+        expires_in=3600,
+        user=auth.user,
+    )
+
+    with _client(auth) as client:
+        response = _login(client)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "dashboard_access_denied"
+    assert "intruder@example.com" not in response.text
+    assert response.headers.get_list("set-cookie") == []
+    assert auth.sign_out_calls == ["unauthorized-access-token"]
 
 
 def test_session_is_verified_with_supabase_on_each_read():
@@ -181,6 +224,27 @@ def test_missing_or_invalid_session_is_rejected():
     assert "invalid-token" not in invalid.text
 
 
+def test_valid_session_outside_server_allowlist_cannot_reach_dashboard():
+    auth = FakeDashboardAuth()
+    auth.user = AuthenticatedUser(
+        id="unauthorized-user",
+        email="intruder@example.com",
+    )
+    with _client(auth) as client:
+        client.cookies.set(
+            "ubt_access",
+            "valid-but-unauthorized-token",
+            domain="app.example.com",
+            path="/",
+        )
+        response = client.get("/api/v1/auth/session")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "dashboard_access_denied"
+    assert "intruder@example.com" not in response.text
+    assert auth.get_user_calls == ["valid-but-unauthorized-token"]
+
+
 def test_refresh_rotates_both_cookies_without_returning_tokens():
     auth = FakeDashboardAuth()
     with _client(auth) as client:
@@ -196,6 +260,33 @@ def test_refresh_rotates_both_cookies_without_returning_tokens():
     assert "refresh-token-secret" not in response.text
     assert auth.refresh_calls == ["refresh-token-secret"]
     assert len(response.headers.get_list("set-cookie")) == 2
+
+
+def test_refresh_rejects_user_removed_from_server_allowlist():
+    auth = FakeDashboardAuth()
+    with _client(auth) as client:
+        assert _login(client).status_code == 200
+        auth.user = AuthenticatedUser(
+            id="removed-user",
+            email="removed@example.com",
+        )
+        auth.session = AuthenticatedSession(
+            access_token="removed-access-token",
+            refresh_token="removed-refresh-token",
+            expires_in=3600,
+            user=auth.user,
+        )
+        response = client.post(
+            "/api/v1/auth/refresh",
+            headers=_origin_headers(),
+        )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "dashboard_access_denied"
+    assert "removed@example.com" not in response.text
+    assert response.headers.get_list("set-cookie") == []
+    assert auth.refresh_calls == ["refresh-token-secret"]
+    assert auth.sign_out_calls == ["removed-access-token"]
 
 
 def test_logout_revokes_provider_session_and_clears_local_cookies():
@@ -246,6 +337,7 @@ def test_bff_settings_fail_closed_without_safe_cookie_and_origin_configuration()
         "SECURITY_STRICT_AUTH": "true",
         "SUPABASE_URL": "https://project.supabase.co",
         "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+        "DASHBOARD_ALLOWED_USER_IDS": USER_ID,
     }
 
     for overrides, message in [
@@ -272,6 +364,13 @@ def test_bff_settings_fail_closed_without_safe_cookie_and_origin_configuration()
         (
             {"CORS_ALLOW_ORIGINS": "https://app.example.com/path"},
             "HTTPS browser origins",
+        ),
+        (
+            {
+                "CORS_ALLOW_ORIGINS": TRUSTED_ORIGIN,
+                "DASHBOARD_ALLOWED_USER_IDS": "",
+            },
+            "DASHBOARD_ALLOWED_USER_IDS",
         ),
     ]:
         try:

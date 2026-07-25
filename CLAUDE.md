@@ -142,6 +142,11 @@ n8n allowlist and never renders its legacy key form or direct admin links in
 BFF mode. See `docs/adr/0005-dashboard-bff-client-rollout.md` and
 `docs/adr/0006-server-side-n8n-control.md`.
 
+Strict BFF deployments must also set `DASHBOARD_ALLOWED_USER_IDS` to immutable
+Supabase Auth user IDs. Authentication is not sufficient: login, refresh, and
+every cookie-authenticated route enforce this bootstrap authorization gate.
+See `docs/adr/0007-dashboard-bootstrap-user-allowlist.md`.
+
 ### Python Package Structure (`ubt_os/`)
 
 ```
