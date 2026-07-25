@@ -1,0 +1,31 @@
+"""Static deployment-contract checks for the versioned API gateway."""
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_compose_keeps_gateway_internal_and_feature_flagged():
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    api = compose["services"]["api"]
+    nginx = compose["services"]["nginx"]
+
+    assert api["command"] == ["python", "-m", "ubt_os.api"]
+    assert api["expose"] == ["8081"]
+    assert "ports" not in api
+    assert api["environment"]["NEW_API_ENABLED"].endswith(":-false}")
+    assert api["environment"]["LEGACY_API_BASE_URL"].endswith(
+        ":-http://agents:8080}"
+    )
+    assert "api" in nginx["depends_on"]
+
+
+def test_nginx_routes_api_v1_to_gateway_before_legacy_regex():
+    config = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    gateway_location = config.index("location ^~ /api/v1/")
+    legacy_location = config.index("location ~* ^/(run|strategy")
+
+    assert gateway_location < legacy_location
+    assert "proxy_pass http://api:8081;" in config
+    assert "client_max_body_size 15m;" in config

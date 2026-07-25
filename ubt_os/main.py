@@ -19,6 +19,7 @@ from typing import Any
 import json
 
 from ubt_os.core.logging_config import setup_logging, set_request_id
+from ubt_os.core.database import get_db as _create_db_client
 from ubt_os.core.security import (
     SecuritySettings,
     is_authorized,
@@ -41,11 +42,7 @@ _METRICS: dict[str, int] = {
 def _get_db():
     """Ленивый Supabase-клиент. Создаётся только при обработке запроса,
     а не при старте сервера (FIX #6)."""
-    from supabase import create_client
-    return create_client(
-        os.environ["SUPABASE_URL"],
-        os.environ["SUPABASE_SERVICE_KEY"],
-    )
+    return _create_db_client()
 
 
 # ── Определение вертикали проекта для оркестратора ──────────────────────────
@@ -1232,46 +1229,17 @@ class WebhookHandler(BaseHTTPRequestHandler):
 
     async def _run_health_check(self):
         """GET /health/check-all — проверка доступности Supabase и Redis."""
-        status = {"supabase": "unknown", "redis": "unknown"}
-        try:
-            db = _get_db()
-            db.table("accounts").select("id").limit(1).execute()
-            status["supabase"] = "ok"
-        except Exception:
-            logger.warning("Health check: Supabase unavailable", exc_info=True)
-            status["supabase"] = "error"
+        from ubt_os.services.health import check_dependencies
 
-        try:
-            import redis
-            r = redis.from_url(os.environ["REDIS_URL"])
-            r.ping()
-            status["redis"] = "ok"
-        except Exception:
-            logger.warning("Health check: Redis unavailable", exc_info=True)
-            status["redis"] = "error"
-
-        self._respond(200, status)
+        status = check_dependencies(db_factory=_get_db)
+        self._respond(200, status.as_dict())
 
     async def _run_health_check_post(self, body: dict) -> dict:
         """POST /health/check-all — POST-обёртка для совместимости с n8n.
         GET-версия по-прежнему работает для браузеров/curl."""
-        status = {"supabase": "unknown", "redis": "unknown"}
-        try:
-            db = _get_db()
-            db.table("accounts").select("id").limit(1).execute()
-            status["supabase"] = "ok"
-        except Exception:
-            logger.warning("Health check: Supabase unavailable", exc_info=True)
-            status["supabase"] = "error"
-        try:
-            import redis
-            r = redis.from_url(os.environ["REDIS_URL"])
-            r.ping()
-            status["redis"] = "ok"
-        except Exception:
-            logger.warning("Health check: Redis unavailable", exc_info=True)
-            status["redis"] = "error"
-        return status
+        from ubt_os.services.health import check_dependencies
+
+        return check_dependencies(db_factory=_get_db).as_dict()
 
     async def _run_emergency_pause(self, body: dict) -> dict:
         """POST /system/emergency-pause — ставит все активные аккаунты на паузу.

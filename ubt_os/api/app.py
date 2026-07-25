@@ -1,0 +1,127 @@
+"""FastAPI application factory for the versioned strangler gateway."""
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from ubt_os import __version__
+from ubt_os.api.dependencies import require_authenticated, require_new_api_enabled
+from ubt_os.api.errors import (
+    ApiProblem,
+    api_problem_handler,
+    http_exception_handler,
+    unhandled_exception_handler,
+    validation_error_handler,
+)
+from ubt_os.api.legacy import LegacyApiClient
+from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
+from ubt_os.api.routers import health, orchestrator, system
+from ubt_os.api.settings import GatewaySettings
+from ubt_os.services.health import DependencyHealth, check_dependencies
+from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
+
+DependencyChecker = Callable[[], DependencyHealth]
+
+
+def create_app(
+    settings: GatewaySettings | None = None,
+    *,
+    dependency_checker: DependencyChecker | None = None,
+    legacy_client: LegacyApiClient | None = None,
+    idempotency_store: IdempotencyStore | None = None,
+) -> FastAPI:
+    gateway_settings = GatewaySettings.from_env() if settings is None else settings
+    owns_idempotency_store = idempotency_store is None
+    mutation_store = idempotency_store or RedisIdempotencyStore(
+        gateway_settings.redis_url,
+        gateway_settings.idempotency_ttl_seconds,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        if owns_idempotency_store and isinstance(
+            mutation_store,
+            RedisIdempotencyStore,
+        ):
+            await mutation_store.aclose()
+
+    app = FastAPI(
+        title="UBT OS API",
+        summary="Versioned gateway for the incremental UBT OS migration",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.state.gateway_settings = gateway_settings
+    app.state.dependency_checker = dependency_checker or check_dependencies
+    app.state.legacy_client = legacy_client or LegacyApiClient(gateway_settings)
+    app.state.idempotency_store = mutation_store
+
+    cors_origins = [
+        origin
+        for origin in gateway_settings.security.cors_allowed_origins
+        if origin != "*"
+    ]
+    if (
+        "*" in gateway_settings.security.cors_allowed_origins
+        and not gateway_settings.security.flags.security_strict_auth
+    ):
+        cors_origins.append("*")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Request-Id",
+            "X-Webhook-Signature",
+        ],
+    )
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_bytes=gateway_settings.security.max_request_body_bytes,
+    )
+    app.add_middleware(RequestContextMiddleware)
+
+    app.add_exception_handler(ApiProblem, api_problem_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
+
+    app.include_router(health.public_router, prefix="/api/v1", tags=["health"])
+
+    protected = APIRouter(
+        prefix="/api/v1",
+        dependencies=[
+            Depends(require_new_api_enabled),
+            Depends(require_authenticated),
+        ],
+    )
+    protected.include_router(health.protected_router, tags=["health"])
+    protected.include_router(system.router, tags=["system"])
+    protected.include_router(orchestrator.router, tags=["orchestrator"])
+
+    @protected.get(
+        "/openapi.json",
+        include_in_schema=False,
+        summary="Protected OpenAPI schema",
+    )
+    async def openapi_schema(request: Request) -> dict:
+        return request.app.openapi()
+
+    app.include_router(protected)
+    return app
+
+
+app = create_app()

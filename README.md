@@ -422,7 +422,10 @@ pip install -r deploy/requirements.txt
 # 4. Запустить агентский сервер (:8080)
 python -m ubt_os.main
 
-# 5. Dashboard (React 18 + Vite)
+# 5. Опционально: versioned API gateway (:8081, флаг выключен по умолчанию)
+python -m ubt_os.api
+
+# 6. Dashboard (React 18 + Vite)
 cd dashboard && npm install && npm run dev
 ```
 
@@ -452,6 +455,13 @@ CORS_ALLOW_ORIGINS=https://... # явный allowlist доменов dashboard
 SECURITY_STRICT_AUTH=true      # default-deny при отсутствии ключей
 MAX_REQUEST_BODY_BYTES=15728640
 
+# Versioned API gateway (Phase 1)
+NEW_API_ENABLED=false           # включать только после staging-проверок
+API_PORT=8081
+LEGACY_API_BASE_URL=http://agents:8080
+LEGACY_API_TIMEOUT_SECONDS=180
+IDEMPOTENCY_TTL_SECONDS=86400
+
 # Возможности
 PUBLER_API_KEY=...             # A26 публикация
 HIGGSFIELD_API_KEY=...         # A30 видео
@@ -476,6 +486,14 @@ DEEPGRAM_API_KEY=...           # A34 word-тайминги для субтитр
 все маршруты, кроме `GET /health/live`, возвращают `401`. Старое открытое
 поведение доступно только как аварийный rollback через
 `SECURITY_STRICT_AUTH=false`. **Чек-лист продакшена:**
+
+Новый gateway обслуживает только `/api/v1/*` и не заменяет legacy одним
+переключением. Его защищённые маршруты скрыты, пока
+`NEW_API_ENABLED=false`. `POST /api/v1/orchestrator/chat` требует
+`Idempotency-Key`: повтор с тем же телом возвращает сохранённый ответ, а
+повтор с другим телом — `409`. OpenAPI доступен после аутентификации по
+`GET /api/v1/openapi.json`. Порядок rollout/rollback описан в
+[`ADR 0002`](docs/adr/0002-api-v1-strangler-gateway.md).
 
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
