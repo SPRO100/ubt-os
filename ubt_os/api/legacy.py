@@ -29,6 +29,13 @@ DASHBOARD_ACTION_PATHS: Final[dict[DashboardAction, str]] = {
     DashboardAction.CAPTION: "/caption",
 }
 
+DASHBOARD_ENVIRONMENT_KEYS: Final[tuple[str, ...]] = (
+    "ANTHROPIC_API_KEY",
+    "HIGGSFIELD_API_KEY",
+    "PUBLER_API_KEY",
+    "ELEVENLABS_API_KEY",
+)
+
 
 class LegacyApiClient:
     def __init__(
@@ -104,6 +111,45 @@ class LegacyApiClient:
             )
         return data
 
+    async def _get_json(
+        self,
+        path: str,
+        *,
+        trace_id: str,
+    ) -> dict:
+        headers = {
+            "X-Request-Id": trace_id,
+            **self._auth_headers(b""),
+        }
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.settings.legacy_api_base_url,
+                timeout=self.settings.legacy_timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.get(path, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+        except (httpx.HTTPError, json.JSONDecodeError):
+            logger.warning(
+                "Legacy API request failed",
+                extra={"upstream_path": path, "trace_id": trace_id},
+                exc_info=True,
+            )
+            raise ApiProblem(
+                502,
+                "legacy_upstream_error",
+                "Legacy API is unavailable",
+            ) from None
+
+        if not isinstance(data, dict):
+            raise ApiProblem(
+                502,
+                "legacy_invalid_response",
+                "Legacy API returned an invalid response",
+            )
+        return data
+
     async def orchestrator_chat(
         self,
         request: OrchestratorChatRequest,
@@ -130,3 +176,11 @@ class LegacyApiClient:
             payload,
             trace_id=trace_id,
         )
+
+    async def dashboard_environment(self, *, trace_id: str) -> dict[str, bool]:
+        """Return only the allowlisted presence bits needed by the dashboard."""
+        data = await self._get_json("/health/env", trace_id=trace_id)
+        return {
+            key: data.get(key) is True
+            for key in DASHBOARD_ENVIRONMENT_KEYS
+        }

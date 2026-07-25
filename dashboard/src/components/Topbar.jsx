@@ -1,6 +1,14 @@
 import { useState, useEffect } from 'react'
 
-export default function Topbar({ title, sub, supaOk, redisOk, onMenu }) {
+export default function Topbar({
+  title,
+  sub,
+  supaOk,
+  redisOk,
+  onMenu,
+  userEmail,
+  onLogout,
+}) {
   const [now, setNow] = useState(new Date())
 
   useEffect(() => {
@@ -39,6 +47,16 @@ export default function Topbar({ title, sub, supaOk, redisOk, onMenu }) {
         <div className="topbar-btn mono" style={{ fontSize: 12, color: 'var(--indigo)', letterSpacing: '.05em' }}>
           {time}
         </div>
+        {userEmail && (
+          <button
+            className="topbar-btn"
+            onClick={onLogout}
+            title={`Выйти из ${userEmail}`}
+          >
+            <span className="topbar-user">{userEmail}</span>
+            Выйти
+          </button>
+        )}
       </div>
     </div>
   )

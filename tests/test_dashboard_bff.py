@@ -16,6 +16,7 @@ from ubt_os.api.contracts import DashboardAction
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.legacy import DASHBOARD_ACTION_PATHS, LegacyApiClient
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.services.health import DependencyHealth
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
 TRUSTED_ORIGIN = "https://app.example.com"
@@ -57,6 +58,7 @@ class FakeLegacyClient:
         self.response = response or {"status": "ok", "job_id": "job-1"}
         self.error = error
         self.calls: list[tuple[DashboardAction, dict[str, Any], str]] = []
+        self.environment_calls: list[str] = []
 
     async def dashboard_action(
         self,
@@ -69,6 +71,15 @@ class FakeLegacyClient:
         if self.error:
             raise self.error
         return self.response
+
+    async def dashboard_environment(self, *, trace_id: str) -> dict[str, bool]:
+        self.environment_calls.append(trace_id)
+        return {
+            "ANTHROPIC_API_KEY": True,
+            "HIGGSFIELD_API_KEY": False,
+            "PUBLER_API_KEY": True,
+            "ELEVENLABS_API_KEY": False,
+        }
 
 
 class FakeIdempotencyStore:
@@ -106,9 +117,12 @@ def _client(
     legacy: FakeLegacyClient | None = None,
     idempotency: FakeIdempotencyStore | None = None,
     settings: GatewaySettings | None = None,
+    health: DependencyHealth | None = None,
 ) -> TestClient:
     app = create_app(
         settings or _settings(),
+        dependency_checker=lambda: health
+        or DependencyHealth(supabase="ok", redis="ok"),
         dashboard_auth=auth or FakeDashboardAuth(),  # type: ignore[arg-type]
         legacy_client=legacy or FakeLegacyClient(),  # type: ignore[arg-type]
         idempotency_store=idempotency or FakeIdempotencyStore(),
@@ -148,6 +162,47 @@ def test_dashboard_action_requires_verified_session():
     assert response.json()["error"]["code"] == "session_required"
     assert auth.get_user_calls == []
     assert legacy.calls == []
+
+
+def test_dashboard_health_is_cookie_authenticated_and_does_not_require_origin():
+    with _client(
+        health=DependencyHealth(supabase="error", redis="ok"),
+    ) as client:
+        denied = client.get("/api/v1/dashboard/health")
+        _authenticate(client)
+        response = client.get(
+            "/api/v1/dashboard/health",
+            headers={"X-Request-Id": "trace-health-1"},
+        )
+
+    assert denied.status_code == 401
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "degraded",
+        "dependencies": {"supabase": "error", "redis": "ok"},
+        "trace_id": "trace-health-1",
+    }
+
+
+def test_dashboard_environment_is_cookie_authenticated_and_allowlisted():
+    legacy = FakeLegacyClient()
+    with _client(legacy=legacy) as client:
+        _authenticate(client)
+        response = client.get(
+            "/api/v1/dashboard/environment",
+            headers={"X-Request-Id": "trace-environment-1"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "configured": {
+            "ANTHROPIC_API_KEY": True,
+            "HIGGSFIELD_API_KEY": False,
+            "PUBLER_API_KEY": True,
+            "ELEVENLABS_API_KEY": False,
+        }
+    }
+    assert legacy.environment_calls == ["trace-environment-1"]
 
 
 def test_dashboard_action_requires_exact_trusted_origin():
@@ -359,3 +414,41 @@ async def test_legacy_dashboard_adapter_sanitizes_upstream_failure():
     assert exc_info.value.status_code == 502
     assert exc_info.value.code == "legacy_upstream_error"
     assert "secret internal database exception" not in exc_info.value.message
+
+
+@pytest.mark.asyncio
+async def test_legacy_environment_adapter_uses_fixed_path_and_filters_keys():
+    secret = "server-webhook-secret"
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(
+            200,
+            json={
+                "ANTHROPIC_API_KEY": True,
+                "HIGGSFIELD_API_KEY": False,
+                "PUBLER_API_KEY": 1,
+                "ELEVENLABS_API_KEY": True,
+                "SUPABASE_SERVICE_KEY": True,
+                "UNEXPECTED_SECRET": True,
+            },
+        )
+
+    adapter = LegacyApiClient(
+        _settings(AGENTS_API_TOKEN="", WEBHOOK_SECRET=secret),
+        transport=httpx.MockTransport(handler),
+    )
+    result = await adapter.dashboard_environment(trace_id="trace-env-1")
+
+    request = captured["request"]
+    expected = hmac.new(secret.encode(), b"", hashlib.sha256).hexdigest()
+    assert request.method == "GET"
+    assert request.url.path == "/health/env"
+    assert request.headers["x-webhook-signature"] == expected
+    assert result == {
+        "ANTHROPIC_API_KEY": True,
+        "HIGGSFIELD_API_KEY": False,
+        "PUBLER_API_KEY": False,
+        "ELEVENLABS_API_KEY": True,
+    }

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --port 3000",
     "build": "vite build",
+    "build:bff": "vite build --mode bff --outDir dist-bff",
+    "check:bff-bundle": "npm run build:bff && node scripts/check-bff-bundle.mjs",
     "preview": "vite preview --port 3000",
     "lint": "eslint .",
     "test": "vitest run"

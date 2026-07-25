@@ -36,3 +36,18 @@ def test_nginx_routes_api_v1_to_gateway_before_legacy_regex():
     assert "zone=auth_login:10m rate=5r/m;" in config
     assert "location = /api/v1/auth/login" in config
     assert "client_max_body_size 16k;" in config
+
+
+def test_dashboard_bff_client_rollout_is_disabled_by_default():
+    env_example = (ROOT / "dashboard" / ".env.example").read_text(encoding="utf-8")
+    accounts = (
+        ROOT / "dashboard" / "src" / "components" / "sections" / "Accounts.jsx"
+    ).read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "VITE_DASHBOARD_BFF_ENABLED=false" in env_example
+    assert "AGENTS_SERVER" not in accounts
+    assert "agentsHeaders" not in accounts
+    assert "npm run check:bff-bundle" in workflow

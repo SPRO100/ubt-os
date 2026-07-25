@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 
 from ubt_os.api.contracts import (
     DashboardAction,
     DashboardActionRequest,
     DashboardActionResponse,
+    DashboardEnvironmentResponse,
+    ReadinessResponse,
 )
 from ubt_os.api.dependencies import (
     require_dashboard_bff_enabled,
@@ -24,6 +26,44 @@ router = APIRouter(
         Depends(require_trusted_origin),
     ],
 )
+read_router = APIRouter(
+    dependencies=[Depends(require_dashboard_bff_enabled)],
+)
+
+
+@read_router.get(
+    "/health",
+    response_model=ReadinessResponse,
+    summary="Read sanitized dashboard dependency health",
+)
+def dashboard_health(
+    request: Request,
+    response: Response,
+    _user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ReadinessResponse:
+    health = request.app.state.dependency_checker()
+    if not health.ready:
+        response.status_code = 503
+    return ReadinessResponse(
+        status="ready" if health.ready else "degraded",
+        dependencies=health.as_dict(),
+        trace_id=trace_id_for(request),
+    )
+
+
+@read_router.get(
+    "/environment",
+    response_model=DashboardEnvironmentResponse,
+    summary="Read allowlisted legacy environment presence",
+)
+async def dashboard_environment(
+    request: Request,
+    _user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> DashboardEnvironmentResponse:
+    configured = await request.app.state.legacy_client.dashboard_environment(
+        trace_id=trace_id_for(request),
+    )
+    return DashboardEnvironmentResponse(configured=configured)
 
 
 @router.post(
