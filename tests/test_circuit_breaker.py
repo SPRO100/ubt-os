@@ -1,5 +1,4 @@
 """Unit-тесты для Circuit Breaker (FIX #2)."""
-import asyncio
 import pytest
 from unittest.mock import AsyncMock, patch
 
@@ -40,13 +39,14 @@ async def test_circuit_resets_on_success():
 
 @pytest.mark.asyncio
 async def test_circuit_half_open_after_timeout():
-    import time
     cb = CircuitBreaker("test", failure_threshold=1, recovery_timeout=0.001)
-    with patch("ubt_os.core.circuit_breaker._send_telegram_alert", new_callable=AsyncMock):
+    with (
+        patch("ubt_os.core.circuit_breaker.time.monotonic", side_effect=[100.0, 100.01]),
+        patch("ubt_os.core.circuit_breaker._send_telegram_alert", new_callable=AsyncMock),
+    ):
         cb.record_failure()
-    assert cb._state == CircuitState.OPEN
-    await asyncio.sleep(0.01)
-    assert cb.state == CircuitState.HALF
+        assert cb._state == CircuitState.OPEN
+        assert cb.state == CircuitState.HALF
 
 
 @pytest.mark.asyncio

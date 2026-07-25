@@ -103,11 +103,19 @@ services:
       OBSIDIAN_VAULT_PATH:  /app/obsidian-vault
       OBSIDIAN_REMOTE_URL:  ${OBSIDIAN_REMOTE_URL}
       N8N_WEBHOOK_URL:      ${N8N_WEBHOOK_URL}
-      # Аутентификация webhook-сервера — без этих ключей контейнер работает
-      # в dev-режиме и принимает запросы без проверки подписи/токена
+      # Аутентификация webhook-сервера: strict mode по умолчанию блокирует
+      # защищённые маршруты, если ключи не настроены.
       WEBHOOK_SECRET:       ${WEBHOOK_SECRET:-}
       AGENTS_API_TOKEN:     ${AGENTS_API_TOKEN:-}
-      CORS_ALLOW_ORIGIN:    ${CORS_ALLOW_ORIGIN:-*}
+      CORS_ALLOW_ORIGINS:   ${CORS_ALLOW_ORIGINS:-}
+      CORS_ALLOW_ORIGIN:    ${CORS_ALLOW_ORIGIN:-}
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-15728640}
+      SECURITY_STRICT_AUTH: ${SECURITY_STRICT_AUTH:-true}
+      NEW_API_ENABLED:      ${NEW_API_ENABLED:-false}
+      DASHBOARD_BFF_ENABLED: ${DASHBOARD_BFF_ENABLED:-false}
+      RLS_ENFORCED:         ${RLS_ENFORCED:-false}
+      ENCRYPTED_TOKENS_V2:  ${ENCRYPTED_TOKENS_V2:-false}
+      TLS_HSTS_ENABLED:     ${TLS_HSTS_ENABLED:-false}
       # Публикация и внешние API
       PUBLER_API_KEY:              ${PUBLER_API_KEY:-}
       PUBLER_TIKTOK_PROFILE_IDS:   ${PUBLER_TIKTOK_PROFILE_IDS:-}

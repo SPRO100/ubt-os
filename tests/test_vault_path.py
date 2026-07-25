@@ -1,5 +1,7 @@
 """Unit-тесты для защиты от Path Traversal в _safe_vault_path."""
 import os
+from pathlib import Path
+
 import pytest
 from unittest.mock import patch
 
@@ -16,7 +18,7 @@ def safe_path(rel: str):
 
 def test_normal_path_ok():
     p = safe_path("daily/2026-06-25.md")
-    assert str(p).startswith(VAULT)
+    assert p.is_relative_to(Path(VAULT).resolve())
 
 
 def test_nested_path_ok():

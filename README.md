@@ -290,9 +290,9 @@ knowledge_synthesizer (ежедневно 21:00 + воскресенье — с�
   распознанной вертикали (название + категория → slug).
 - **Правило UX**: все карточки-списки сворачиваются в группы через общий
   компонент `CollapsibleCard` (зафиксировано в `CLAUDE.md`).
-- Все вызовы API идут через nginx :80 (без порта `:8080` — мобильные сети его
-  режут); `/orchestrator/chat` вынесен в публичные роуты (`_PUBLIC_PATHS`), чат
-  работает без токена за файрволом.
+- Все вызовы API идут через nginx. Единственный публичный backend-route —
+  `GET /health/live`; `/orchestrator/chat`, диагностика и метрики требуют
+  HMAC или Bearer-аутентификацию.
 
 ### 🔧 Аудит системы + починка CI и трёх скрытых багов (июль 2026)
 
@@ -448,7 +448,9 @@ REDIS_URL=...                  # Upstash Redis
 # Безопасность
 WEBHOOK_SECRET=...             # HMAC-подпись вебхуков n8n
 AGENTS_API_TOKEN=...           # Bearer-токен для dashboard
-CORS_ALLOW_ORIGIN=https://...  # домен dashboard (в проде НЕ "*")
+CORS_ALLOW_ORIGINS=https://... # явный allowlist доменов dashboard
+SECURITY_STRICT_AUTH=true      # default-deny при отсутствии ключей
+MAX_REQUEST_BODY_BYTES=15728640
 
 # Возможности
 PUBLER_API_KEY=...             # A26 публикация
@@ -470,11 +472,14 @@ DEEPGRAM_API_KEY=...           # A34 word-тайминги для субтитр
 | n8n / сервер | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
 | Dashboard / браузер | Bearer-токен | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
 
-Если не задан ни один ключ — сервер работает в **dev-режиме** (без auth) с
-предупреждением в лог. **Чек-лист продакшена:**
+По умолчанию сервер работает в режиме **default-deny**: если ключи не заданы,
+все маршруты, кроме `GET /health/live`, возвращают `401`. Старое открытое
+поведение доступно только как аварийный rollback через
+`SECURITY_STRICT_AUTH=false`. **Чек-лист продакшена:**
 
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
-- [ ] `CORS_ALLOW_ORIGIN` сужен до домена dashboard (не `*`)
+- [ ] `SECURITY_STRICT_AUTH=true`
+- [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
 - [ ] Трафик через nginx + TLS ([`deploy/nginx.conf`](deploy/nginx.conf), `certbot`)
 - [ ] Порты 3000/5678/8080/4000 закрыты в firewall, наружу только 80/443
 - [ ] На таблицах Supabase настроен RLS (фронт на anon-ключе)

@@ -15,11 +15,19 @@ def _sign(secret: str, body: bytes) -> str:
     return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
-# ── dev-режим: ни секрета, ни токена → пропускаем ───────────────────
+# ── default-deny and explicit legacy rollback ─────────────────────────
 
-def test_no_secret_no_token_passes(monkeypatch):
+def test_no_secret_no_token_is_blocked_by_default(monkeypatch):
     monkeypatch.delenv("WEBHOOK_SECRET", raising=False)
     monkeypatch.delenv("AGENTS_API_TOKEN", raising=False)
+    monkeypatch.delenv("SECURITY_STRICT_AUTH", raising=False)
+    assert _handler({})._authorized(b'{"action":"test"}') is False
+
+
+def test_explicit_legacy_auth_rollback_allows_no_credentials(monkeypatch):
+    monkeypatch.delenv("WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("AGENTS_API_TOKEN", raising=False)
+    monkeypatch.setenv("SECURITY_STRICT_AUTH", "false")
     assert _handler({})._authorized(b'{"action":"test"}') is True
 
 
@@ -50,6 +58,12 @@ def test_valid_bearer_token_passes(monkeypatch):
     monkeypatch.delenv("WEBHOOK_SECRET", raising=False)
     monkeypatch.setenv("AGENTS_API_TOKEN", "dash-token")
     assert _handler({"Authorization": "Bearer dash-token"})._authorized(b"{}") is True
+
+
+def test_bearer_scheme_is_case_insensitive(monkeypatch):
+    monkeypatch.delenv("WEBHOOK_SECRET", raising=False)
+    monkeypatch.setenv("AGENTS_API_TOKEN", "dash-token")
+    assert _handler({"authorization": "bearer dash-token"})._authorized(b"{}") is True
 
 
 def test_invalid_bearer_token_blocked(monkeypatch):

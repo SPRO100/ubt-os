@@ -1,0 +1,56 @@
+"""Environment-backed rollout flags for incremental UBT OS migrations."""
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def env_flag(
+    name: str,
+    *,
+    default: bool = False,
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Read a boolean flag, falling back safely when the value is invalid."""
+    source = os.environ if environ is None else environ
+    raw = source.get(name)
+    if raw is None:
+        return default
+
+    normalized = raw.strip().lower()
+    if normalized in _TRUE_VALUES:
+        return True
+    if normalized in _FALSE_VALUES:
+        return False
+    return default
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureFlags:
+    """Phase 1 flags. Defaults preserve legacy features except insecure auth."""
+
+    security_strict_auth: bool = True
+    new_api: bool = False
+    dashboard_bff: bool = False
+    rls_enforced: bool = False
+    encrypted_tokens_v2: bool = False
+    tls_hsts: bool = False
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> FeatureFlags:
+        return cls(
+            security_strict_auth=env_flag(
+                "SECURITY_STRICT_AUTH",
+                default=True,
+                environ=environ,
+            ),
+            new_api=env_flag("NEW_API_ENABLED", environ=environ),
+            dashboard_bff=env_flag("DASHBOARD_BFF_ENABLED", environ=environ),
+            rls_enforced=env_flag("RLS_ENFORCED", environ=environ),
+            encrypted_tokens_v2=env_flag("ENCRYPTED_TOKENS_V2", environ=environ),
+            tls_hsts=env_flag("TLS_HSTS_ENABLED", environ=environ),
+        )
