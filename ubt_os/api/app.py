@@ -20,10 +20,11 @@ from ubt_os.api.errors import (
 )
 from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
-from ubt_os.api.routers import health, orchestrator, system
+from ubt_os.api.routers import auth, health, orchestrator, system
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
+from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
 
 DependencyChecker = Callable[[], DependencyHealth]
 
@@ -34,6 +35,7 @@ def create_app(
     dependency_checker: DependencyChecker | None = None,
     legacy_client: LegacyApiClient | None = None,
     idempotency_store: IdempotencyStore | None = None,
+    dashboard_auth: DashboardAuthProvider | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -64,6 +66,9 @@ def create_app(
     app.state.dependency_checker = dependency_checker or check_dependencies
     app.state.legacy_client = legacy_client or LegacyApiClient(gateway_settings)
     app.state.idempotency_store = mutation_store
+    app.state.dashboard_auth = dashboard_auth or SupabaseAuthClient(
+        gateway_settings.dashboard_session
+    )
 
     cors_origins = [
         origin
@@ -78,7 +83,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
-        allow_credentials=False,
+        allow_credentials=gateway_settings.security.flags.dashboard_bff,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Authorization",
@@ -100,6 +105,7 @@ def create_app(
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(health.public_router, prefix="/api/v1", tags=["health"])
+    app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 
     protected = APIRouter(
         prefix="/api/v1",

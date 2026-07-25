@@ -5,17 +5,28 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import Request, Security
-from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import (
+    APIKeyCookie,
+    APIKeyHeader,
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+)
 
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.core.security import is_authorized
+from ubt_os.services.supabase_auth import AuthenticatedUser
 
 _bearer = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
 _webhook_signature = APIKeyHeader(
     name="X-Webhook-Signature",
     auto_error=False,
     scheme_name="WebhookHMAC",
+)
+_dashboard_session = APIKeyCookie(
+    name="ubt_access",
+    auto_error=False,
+    scheme_name="DashboardSession",
 )
 
 
@@ -32,6 +43,39 @@ async def require_new_api_enabled(request: Request) -> None:
     settings = get_settings(request)
     if not settings.security.flags.new_api:
         raise ApiProblem(404, "api_disabled", "API v1 is disabled")
+
+
+async def require_dashboard_bff_enabled(request: Request) -> None:
+    await require_new_api_enabled(request)
+    if not get_settings(request).security.flags.dashboard_bff:
+        raise ApiProblem(404, "dashboard_bff_disabled", "Dashboard BFF is disabled")
+
+
+async def require_trusted_origin(request: Request) -> None:
+    origin = request.headers.get("Origin", "").strip().rstrip("/")
+    allowed = get_settings(request).security.cors_allowed_origins
+    if not origin or origin == "null" or origin not in allowed:
+        raise ApiProblem(
+            403,
+            "untrusted_origin",
+            "Request origin is not allowed",
+        )
+
+
+async def require_dashboard_session(
+    request: Request,
+    access_token: Annotated[str | None, Security(_dashboard_session)],
+) -> AuthenticatedUser:
+    if not access_token:
+        raise ApiProblem(
+            401,
+            "session_required",
+            "Dashboard session is required",
+            headers={"WWW-Authenticate": "DashboardSession"},
+        )
+    user = await request.app.state.dashboard_auth.get_user(access_token)
+    request.state.dashboard_user = user
+    return user
 
 
 async def require_authenticated(

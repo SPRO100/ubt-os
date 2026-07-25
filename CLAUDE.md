@@ -116,6 +116,14 @@ idempotency for mutations. `POST /api/v1/orchestrator/chat` requires an
 `GET /api/v1/health/live` is public; readiness remains protected and exposes
 only normalized dependency states.
 
+`DASHBOARD_BFF_ENABLED` gates the Supabase-backed dashboard session boundary.
+`POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, and
+`DELETE /api/v1/auth/session` require an exact trusted `Origin`. Access and
+refresh tokens live only in host-only HttpOnly/Secure/SameSite=Strict cookies;
+the API never returns them. `GET /api/v1/auth/session` verifies the access JWT
+through Supabase Auth `/auth/v1/user` on every call. Do not use
+`SUPABASE_SERVICE_KEY` for dashboard authentication.
+
 ### Python Package Structure (`ubt_os/`)
 
 ```
@@ -126,7 +134,7 @@ ubt_os/
 │   ├── contracts.py         # Pydantic request/response/error contracts
 │   ├── middleware.py        # Trace, security headers, body limit
 │   ├── legacy.py            # Fixed-upstream compatibility adapter
-│   └── routers/             # Versioned health, system, orchestrator routes
+│   └── routers/             # Versioned auth, health, system, orchestrator routes
 ├── core/
 │   ├── database.py          # Shared lazy Supabase client factory
 │   ├── agent_api_layer.py   # Single Source of Truth: Reader/Writer classes per table
@@ -143,7 +151,8 @@ ubt_os/
 │   └── logging_config.py    # Structured JSON logging + request_id context var
 ├── services/
 │   ├── health.py            # Sanitized dependency health service
-│   └── idempotency.py       # Redis reservation/replay for API mutations
+│   ├── idempotency.py       # Redis reservation/replay for API mutations
+│   └── supabase_auth.py     # Server-side dashboard session verification
 ├── agents/                  # A13–A36 (13 agents) — see table below
 ├── pipelines/
 │   ├── higgsfield_queue.py  # Redis priority queue for video generation jobs
@@ -352,6 +361,12 @@ Versioned gateway: `API_HOST`/`API_PORT` (defaults `0.0.0.0:8081`),
 `LEGACY_API_BASE_URL` (default `http://agents:8080`),
 `LEGACY_API_TIMEOUT_SECONDS`, `IDEMPOTENCY_TTL_SECONDS`, and
 `NEW_API_ENABLED` (default `false`).
+
+Dashboard session boundary: `DASHBOARD_BFF_ENABLED` (default `false`),
+`SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_AUTH_TIMEOUT_SECONDS`,
+`SESSION_COOKIE_SECURE` (must stay `true` in strict mode), and
+`SESSION_REFRESH_MAX_AGE_SECONDS`. Enabling the BFF also requires an explicit
+`CORS_ALLOW_ORIGINS` and HTTPS `SUPABASE_URL`.
 
 Functionality: `HIGGSFIELD_API_KEY` (A30), `PUBLER_API_KEY` + profile IDs (A26),
 `KEITARO_*`, `TELEGRAM_ALERT_*`, `OBSIDIAN_*`, `LITELLM_*`.
