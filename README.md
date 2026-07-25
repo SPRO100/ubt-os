@@ -290,9 +290,9 @@ knowledge_synthesizer (ежедневно 21:00 + воскресенье — с�
   распознанной вертикали (название + категория → slug).
 - **Правило UX**: все карточки-списки сворачиваются в группы через общий
   компонент `CollapsibleCard` (зафиксировано в `CLAUDE.md`).
-- Все вызовы API идут через nginx :80 (без порта `:8080` — мобильные сети его
-  режут); `/orchestrator/chat` вынесен в публичные роуты (`_PUBLIC_PATHS`), чат
-  работает без токена за файрволом.
+- Все вызовы API идут через nginx. Единственный публичный backend-route —
+  `GET /health/live`; `/orchestrator/chat`, диагностика и метрики требуют
+  HMAC или Bearer-аутентификацию.
 
 ### 🔧 Аудит системы + починка CI и трёх скрытых багов (июль 2026)
 
@@ -422,7 +422,10 @@ pip install -r deploy/requirements.txt
 # 4. Запустить агентский сервер (:8080)
 python -m ubt_os.main
 
-# 5. Dashboard (React 18 + Vite)
+# 5. Опционально: versioned API gateway (:8081, флаг выключен по умолчанию)
+python -m ubt_os.api
+
+# 6. Dashboard (React 18 + Vite)
 cd dashboard && npm install && npm run dev
 ```
 
@@ -448,7 +451,16 @@ REDIS_URL=...                  # Upstash Redis
 # Безопасность
 WEBHOOK_SECRET=...             # HMAC-подпись вебхуков n8n
 AGENTS_API_TOKEN=...           # Bearer-токен для dashboard
-CORS_ALLOW_ORIGIN=https://...  # домен dashboard (в проде НЕ "*")
+CORS_ALLOW_ORIGINS=https://... # явный allowlist доменов dashboard
+SECURITY_STRICT_AUTH=true      # default-deny при отсутствии ключей
+MAX_REQUEST_BODY_BYTES=15728640
+
+# Versioned API gateway (Phase 1)
+NEW_API_ENABLED=false           # включать только после staging-проверок
+API_PORT=8081
+LEGACY_API_BASE_URL=http://agents:8080
+LEGACY_API_TIMEOUT_SECONDS=180
+IDEMPOTENCY_TTL_SECONDS=86400
 
 # Возможности
 PUBLER_API_KEY=...             # A26 публикация
@@ -470,11 +482,22 @@ DEEPGRAM_API_KEY=...           # A34 word-тайминги для субтитр
 | n8n / сервер | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
 | Dashboard / браузер | Bearer-токен | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
 
-Если не задан ни один ключ — сервер работает в **dev-режиме** (без auth) с
-предупреждением в лог. **Чек-лист продакшена:**
+По умолчанию сервер работает в режиме **default-deny**: если ключи не заданы,
+все маршруты, кроме `GET /health/live`, возвращают `401`. Старое открытое
+поведение доступно только как аварийный rollback через
+`SECURITY_STRICT_AUTH=false`. **Чек-лист продакшена:**
+
+Новый gateway обслуживает только `/api/v1/*` и не заменяет legacy одним
+переключением. Его защищённые маршруты скрыты, пока
+`NEW_API_ENABLED=false`. `POST /api/v1/orchestrator/chat` требует
+`Idempotency-Key`: повтор с тем же телом возвращает сохранённый ответ, а
+повтор с другим телом — `409`. OpenAPI доступен после аутентификации по
+`GET /api/v1/openapi.json`. Порядок rollout/rollback описан в
+[`ADR 0002`](docs/adr/0002-api-v1-strangler-gateway.md).
 
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
-- [ ] `CORS_ALLOW_ORIGIN` сужен до домена dashboard (не `*`)
+- [ ] `SECURITY_STRICT_AUTH=true`
+- [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
 - [ ] Трафик через nginx + TLS ([`deploy/nginx.conf`](deploy/nginx.conf), `certbot`)
 - [ ] Порты 3000/5678/8080/4000 закрыты в firewall, наружу только 80/443
 - [ ] На таблицах Supabase настроен RLS (фронт на anon-ключе)

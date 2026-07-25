@@ -11,6 +11,8 @@ supabase==2.31.0
 # Async & HTTP
 httpx==0.28.1
 redis[asyncio]==8.0.0
+fastapi==0.140.0
+uvicorn==0.51.0
 
 # Telegram
 telethon==1.44.0

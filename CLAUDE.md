@@ -63,6 +63,12 @@ Every pipeline handler wraps its work in `pipeline_lock()` (Redis SET NX EX) to
 prevent duplicate execution when n8n fires again before the previous run
 finishes.
 
+Phase 1 adds a strangler path alongside that flow: nginx routes `/api/v1/*` to
+`ubt_os/api/` (FastAPI on internal port 8081). Typed endpoints execute in a
+service or delegate to a fixed legacy upstream; all unversioned paths still go
+directly to `main.py`. `NEW_API_ENABLED=false` hides protected v1 routes
+without changing legacy traffic.
+
 ### Pipeline profiles (`output` param) — don't run agents you don't need
 
 `run_video_pipeline(..., output=...)` picks the chain dynamically. **Mandatory
@@ -93,22 +99,36 @@ Two paths — a request passes if **either** succeeds:
 | n8n / server-to-server | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
 | Dashboard / browser | Bearer token | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
 
-If neither key is set, the server runs in **dev mode** (no auth) and logs a
-warning. CORS origin is configurable via `CORS_ALLOW_ORIGIN` (default `*`;
-restrict to the dashboard domain in production).
+Authentication is **default-deny**. If neither key is set, every protected
+route returns `401`; the only public backend endpoint is `GET /health/live`.
+`SECURITY_STRICT_AUTH=false` restores the old open dev behavior and exists only
+as an emergency rollback. CORS uses the explicit `CORS_ALLOW_ORIGINS`
+comma-separated allowlist; wildcard CORS is ignored while strict auth is on.
+Request bodies are bounded by `MAX_REQUEST_BODY_BYTES` (15 MiB by default).
 
-**Public routes (`_PUBLIC_PATHS` in `do_POST`):** `/orchestrator/chat`,
-`/health/check-all`, `/metrics` bypass auth entirely — the dashboard chat must
-work without a token (the server is firewalled, only nginx :80 is exposed). The
-path is normalized (`split("?")[0].rstrip("/")`) before the check. Do not add
-write/side-effecting routes to this set.
+The public-route inventory lives in `ubt_os/core/security.py`. Do not add
+write/side-effecting or diagnostic routes to it.
+
+The v1 gateway uses the same compatibility credentials but adds Pydantic
+contracts, structured traceable errors, a protected OpenAPI schema, and Redis
+idempotency for mutations. `POST /api/v1/orchestrator/chat` requires an
+`Idempotency-Key` (8–200 URL-safe characters). Only
+`GET /api/v1/health/live` is public; readiness remains protected and exposes
+only normalized dependency states.
 
 ### Python Package Structure (`ubt_os/`)
 
 ```
 ubt_os/
 ├── main.py                  # HTTP webhook server — all n8n routes + auth land here
+├── api/
+│   ├── app.py               # FastAPI factory and protected /api/v1 router
+│   ├── contracts.py         # Pydantic request/response/error contracts
+│   ├── middleware.py        # Trace, security headers, body limit
+│   ├── legacy.py            # Fixed-upstream compatibility adapter
+│   └── routers/             # Versioned health, system, orchestrator routes
 ├── core/
+│   ├── database.py          # Shared lazy Supabase client factory
 │   ├── agent_api_layer.py   # Single Source of Truth: Reader/Writer classes per table
 │   ├── circuit_breaker.py   # CircuitBreaker + call_agent_with_retry + BREAKERS dict
 │   ├── pipeline_lock.py     # Redis distributed lock (async context manager)
@@ -121,6 +141,9 @@ ubt_os/
 │   ├── vertical_loader.py   # Loads vertical YAML configs
 │   ├── media_storage.py     # upload_video() — Supabase Storage, organized by project/account folder
 │   └── logging_config.py    # Structured JSON logging + request_id context var
+├── services/
+│   ├── health.py            # Sanitized dependency health service
+│   └── idempotency.py       # Redis reservation/replay for API mutations
 ├── agents/                  # A13–A36 (13 agents) — see table below
 ├── pipelines/
 │   ├── higgsfield_queue.py  # Redis priority queue for video generation jobs
@@ -296,9 +319,12 @@ LiteLLM spend before each call. Global daily cap via `LITELLM_DAILY_BUDGET`
 | POST | `/accounts/parse-file` | Parse account files (txt/csv/zip) into records |
 | POST | `/system/emergency-pause` | Pause all active accounts (n8n health-monitor) |
 | POST | `/risk/pause-accounts` | Pause accounts with `risk_level=stop` (n8n risk-engine-monitor) |
+| GET | `/health/live` | Public process liveness only |
 | GET/POST | `/health/check-all` | Supabase + Redis connectivity |
 | GET | `/metrics` | Prometheus-format counters |
 | GET | `/health/env` | Env var presence check |
+
+All routes except `GET /health/live` require HMAC or Bearer authentication.
 
 `_safe_vault_path()` protects against path traversal on the Obsidian routes.
 
@@ -318,8 +344,14 @@ When reading Claude responses, prefer `getattr(resp.content[0], "text", "")` —
 See `.env.template` for the full list. Required for all services:
 `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `REDIS_URL`.
 
-Security: `WEBHOOK_SECRET`, `AGENTS_API_TOKEN`, `CORS_ALLOW_ORIGIN`,
+Security: `WEBHOOK_SECRET`, `AGENTS_API_TOKEN`, `CORS_ALLOW_ORIGINS`,
+`SECURITY_STRICT_AUTH` (default `true`), `MAX_REQUEST_BODY_BYTES`,
 `AGENTS_HOST` (default `0.0.0.0`).
+
+Versioned gateway: `API_HOST`/`API_PORT` (defaults `0.0.0.0:8081`),
+`LEGACY_API_BASE_URL` (default `http://agents:8080`),
+`LEGACY_API_TIMEOUT_SECONDS`, `IDEMPOTENCY_TTL_SECONDS`, and
+`NEW_API_ENABLED` (default `false`).
 
 Functionality: `HIGGSFIELD_API_KEY` (A30), `PUBLER_API_KEY` + profile IDs (A26),
 `KEITARO_*`, `TELEGRAM_ALERT_*`, `OBSIDIAN_*`, `LITELLM_*`.

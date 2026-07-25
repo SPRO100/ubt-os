@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { agentsHeaders, getAgentsToken, notifyApiError } from './index'
+import {
+  agentsHeaders,
+  checkHealth,
+  getAgentsToken,
+  getEnvironmentStatus,
+  notifyApiError,
+} from './index'
 
 describe('agentsHeaders', () => {
   beforeEach(() => localStorage.clear())
@@ -26,7 +32,10 @@ describe('agentsHeaders', () => {
 })
 
 describe('notifyApiError', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
   it('dispatches a ubt:api-error event with source and message', () => {
     const handler = vi.fn()
@@ -44,5 +53,32 @@ describe('notifyApiError', () => {
     notifyApiError('count:videos', err)
     expect(handler.mock.calls[0][0].detail.message).toBe('таймаут запроса')
     window.removeEventListener('ubt:api-error', handler)
+  })
+})
+
+describe('protected diagnostics', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('agents_api_token', 'diagnostic-token')
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('authenticates the dependency health request', async () => {
+    const json = vi.fn().mockResolvedValue({ supabase: 'ok', redis: 'ok' })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(checkHealth()).resolves.toEqual({ supabase: 'ok', redis: 'ok' })
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer diagnostic-token')
+  })
+
+  it('authenticates the environment status request', async () => {
+    const json = vi.fn().mockResolvedValue({ ANTHROPIC_API_KEY: true })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getEnvironmentStatus()).resolves.toEqual({ ANTHROPIC_API_KEY: true })
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer diagnostic-token')
   })
 })

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import CollapsibleCard from '../CollapsibleCard'
+import { getEnvironmentStatus } from '../../api'
 
 const PIPELINE_NODES = [
   { id:'A21', name:'content_creator', color:'var(--indigo)', bg:'rgba(99,102,241,.08)' },
@@ -77,8 +78,7 @@ function AgentTable({ rows, cols }) {
 function EnvBadge({ envKey, label }) {
   const [status, setStatus] = useState(null) // null=loading, true=ok, false=missing
   useEffect(() => {
-    fetch('/health/env')
-      .then(r => r.json())
+    getEnvironmentStatus()
       .then(d => setStatus(d[envKey] === true))
       .catch(() => setStatus(null))
   }, [envKey])

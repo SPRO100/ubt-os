@@ -86,9 +86,23 @@ export async function sumColumn(table, column, filter = "") {
 
 export async function checkHealth() {
   try {
-    const res = await fetchWithTimeout(`${AGENTS_SERVER}/health/check-all`, {}, 10000);
+    const res = await fetchWithTimeout(
+      `${AGENTS_SERVER}/health/check-all`,
+      { headers: agentsHeaders() },
+      10000
+    );
     return res.ok ? await res.json() : null;
   } catch { return null; }
+}
+
+export async function getEnvironmentStatus() {
+  const res = await fetchWithTimeout(
+    `${AGENTS_SERVER}/health/env`,
+    { headers: agentsHeaders() },
+    10000
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 export async function runAgentAPI(agent, params) {

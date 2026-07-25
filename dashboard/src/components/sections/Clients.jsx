@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { fetchRows, insertRows, postAgents, SUPABASE_URL, SUPABASE_ANON_KEY, AGENTS_SERVER } from '../../api'
+import { fetchRows, insertRows, postAgents, SUPABASE_URL, SUPABASE_ANON_KEY } from '../../api'
 import CollapsibleCard from '../CollapsibleCard'
 import { deriveVertical } from '../../lib/vertical'
 
@@ -249,15 +249,10 @@ export default function Projects({ onCreateTask }) {
     setHistory(h => [...h, { role: 'user', content: msg }])
     setInput(''); setSending(true); setPendingTask(null); setRunAction(null)
     try {
-      const res = await fetch(`${AGENTS_SERVER}/orchestrator/chat`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postAgents('/orchestrator/chat', {
           vertical_id: current.id, message: msg,
           history: history.slice(-20).map(h => ({ role: h.role, content: h.content })),
-        }),
       })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data  = await res.json()
       const reply = data.reply || data.error || 'Ошибка ответа'
       setHistory(h => [...h, { role: 'assistant', content: reply }])
       if (data.run_action) setRunAction(data.run_action)

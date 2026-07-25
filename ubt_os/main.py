@@ -10,8 +10,6 @@ FIXES в этом файле (Sprint 1):
 """
 from __future__ import annotations
 import asyncio
-import hashlib
-import hmac
 import logging
 import os
 import signal
@@ -21,12 +19,16 @@ from typing import Any
 import json
 
 from ubt_os.core.logging_config import setup_logging, set_request_id
+from ubt_os.core.database import get_db as _create_db_client
+from ubt_os.core.security import (
+    SecuritySettings,
+    is_authorized,
+    is_public_endpoint,
+    normalize_path,
+)
 
 setup_logging()
 logger = logging.getLogger("ubt_os.main")
-
-# Origin, которому разрешён CORS. По умолчанию "*" (dev), в проде задать домен dashboard.
-CORS_ALLOW_ORIGIN = os.getenv("CORS_ALLOW_ORIGIN", "*")
 
 # Простые in-memory счётчики для Prometheus-совместимого /metrics
 _METRICS: dict[str, int] = {
@@ -40,11 +42,7 @@ _METRICS: dict[str, int] = {
 def _get_db():
     """Ленивый Supabase-клиент. Создаётся только при обработке запроса,
     а не при старте сервера (FIX #6)."""
-    from supabase import create_client
-    return create_client(
-        os.environ["SUPABASE_URL"],
-        os.environ["SUPABASE_SERVICE_KEY"],
-    )
+    return _create_db_client()
 
 
 # ── Определение вертикали проекта для оркестратора ──────────────────────────
@@ -248,60 +246,66 @@ class WebhookHandler(BaseHTTPRequestHandler):
         - n8n / серверные вызовы → HMAC-SHA256 подпись (заголовок X-Webhook-Signature, ключ WEBHOOK_SECRET)
         - dashboard / браузер     → Bearer-токен (заголовок Authorization, ключ AGENTS_API_TOKEN)
 
-        Достаточно пройти любой из путей. Если ни WEBHOOK_SECRET, ни
-        AGENTS_API_TOKEN не заданы — пропускаем (dev-режим) с предупреждением.
+        Достаточно пройти любой из путей. Если оба ключа отсутствуют, запрос
+        блокируется по умолчанию. SECURITY_STRICT_AUTH=false временно возвращает
+        legacy dev-режим как аварийный rollback.
         """
-        secret = os.getenv("WEBHOOK_SECRET")
-        token  = os.getenv("AGENTS_API_TOKEN")
+        return is_authorized(self.headers, raw_body, SecuritySettings.from_env())
 
-        if not secret and not token:
-            logger.warning(
-                "ВНИМАНИЕ: ни WEBHOOK_SECRET, ни AGENTS_API_TOKEN не заданы — "
-                "сервер принимает запросы без аутентификации (dev-режим)."
-            )
-            return True
+    def _start_request_context(self) -> str:
+        request_id = self.headers.get("X-Request-Id") or str(uuid.uuid4())[:8]
+        self._request_id = request_id
+        set_request_id(request_id)
+        return request_id
 
-        # Путь 1 — HMAC-подпись (n8n)
-        if secret:
-            sig_header = self.headers.get("X-Webhook-Signature", "")
-            if sig_header:
-                expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
-                if hmac.compare_digest(sig_header, expected):
-                    return True
+    def _read_request_body(self) -> bytes | None:
+        raw_length = self.headers.get("Content-Length")
+        if not raw_length:
+            return b""
+        try:
+            length = int(raw_length)
+        except (TypeError, ValueError):
+            self._respond(400, {"error": "invalid Content-Length"})
+            return None
+        if length < 0:
+            self._respond(400, {"error": "invalid Content-Length"})
+            return None
 
-        # Путь 2 — Bearer-токен (dashboard)
-        if token:
-            auth = self.headers.get("Authorization", "")
-            if auth.startswith("Bearer "):
-                if hmac.compare_digest(auth[7:], token):
-                    return True
+        maximum = SecuritySettings.from_env().max_request_body_bytes
+        if length > maximum:
+            self._respond(413, {"error": "request body too large", "max_bytes": maximum})
+            return None
 
-        return False
+        raw_body = self.rfile.read(length) if length else b""
+        if len(raw_body) != length:
+            self._respond(400, {"error": "incomplete request body"})
+            return None
+        return raw_body
 
     def do_POST(self):
-        length   = int(self.headers.get("Content-Length", 0))
-        raw_body = self.rfile.read(length) if length else b""
+        request_id = self._start_request_context()
+        raw_body = self._read_request_body()
+        if raw_body is None:
+            return
 
         _METRICS["webhook_requests_total"] += 1
 
-        # Пути без авторизации (доступ закрыт файрволлом на уровне сети)
-        _PUBLIC_PATHS = {"/orchestrator/chat", "/health/check-all", "/metrics"}
-        _clean_path = self.path.split("?")[0].rstrip("/") or "/"
-        if _clean_path not in _PUBLIC_PATHS and not self._authorized(raw_body):
+        clean_path = normalize_path(self.path)
+        if not is_public_endpoint("POST", clean_path) and not self._authorized(raw_body):
             _METRICS["webhook_requests_unauthorized"] += 1
-            self._respond(403, {"error": "unauthorized"})
+            self._respond(401, {"error": "unauthorized", "request_id": request_id})
             logger.warning("Webhook: отклонён — провал аутентификации", extra={"path": self.path})
             return
 
-        # Correlation ID: берём из заголовка n8n или генерируем
-        request_id = self.headers.get("X-Request-Id") or str(uuid.uuid4())[:8]
-        set_request_id(request_id)
-
         try:
             body = json.loads(raw_body) if raw_body else {}
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             _METRICS["webhook_requests_error"] += 1
             self._respond(400, {"error": "invalid JSON body"})
+            return
+        if not isinstance(body, dict):
+            _METRICS["webhook_requests_error"] += 1
+            self._respond(400, {"error": "JSON body must be an object"})
             return
         action = body.get("action", "unknown")
 
@@ -347,14 +351,14 @@ class WebhookHandler(BaseHTTPRequestHandler):
             "/risk/pause-accounts":   self._run_risk_pause_accounts,
         }
 
-        handler = routes.get(self.path)
+        handler = routes.get(clean_path)
         if handler:
             try:
                 result = asyncio.run(handler(body))
-            except Exception as exc:
+            except Exception:
                 _METRICS["webhook_requests_error"] += 1
                 logger.exception("Webhook: ошибка обработчика %s", self.path)
-                self._respond(500, {"error": str(exc)})
+                self._respond(500, {"error": "internal server error", "request_id": request_id})
                 return
             _METRICS["webhook_requests_ok"] += 1
             self._respond(200, result if isinstance(result, dict) else {"status": "accepted"})
@@ -363,34 +367,69 @@ class WebhookHandler(BaseHTTPRequestHandler):
             self._respond(404, {"error": "unknown route"})
 
     def do_GET(self):
+        request_id = self._start_request_context()
+        clean_path = normalize_path(self.path)
+        if not is_public_endpoint("GET", clean_path) and not self._authorized(b""):
+            _METRICS["webhook_requests_unauthorized"] += 1
+            self._respond(401, {"error": "unauthorized", "request_id": request_id})
+            return
+
+        if clean_path == "/health/live":
+            self._respond(200, {"status": "ok"})
+            return
         # FIX #1 — health-check маршрут, который дёргает n8n / Railway
-        if self.path == "/health/check-all":
+        if clean_path == "/health/check-all":
             asyncio.run(self._run_health_check())
             return
-        if self.path == "/metrics":
+        if clean_path == "/metrics":
             self._serve_metrics()
             return
-        if self.path == "/health/env":
+        if clean_path == "/health/env":
             self._serve_env_check()
             return
         self._respond(404, {"error": "unknown route"})
 
+    def _send_common_headers(self):
+        settings = SecuritySettings.from_env()
+        origin = settings.allowed_cors_origin(self.headers.get("Origin"))
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        request_id = getattr(self, "_request_id", None)
+        if request_id:
+            self.send_header("X-Request-Id", request_id)
+
     def _respond(self, code: int, data: dict):
+        body = json.dumps(data).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", CORS_ALLOW_ORIGIN)
+        self.send_header("Content-Length", str(len(body)))
+        self._send_common_headers()
         self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        self.wfile.write(body)
 
     def log_message(self, *_):
         pass  # подавляем стандартные логи HTTPServer
 
     def do_OPTIONS(self):
         """PATCH: CORS preflight для POST-запросов с Content-Type: application/json."""
+        self._start_request_context()
+        settings = SecuritySettings.from_env()
+        request_origin = self.headers.get("Origin")
+        if request_origin and not settings.allowed_cors_origin(request_origin):
+            self._respond(403, {"error": "origin not allowed"})
+            return
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", CORS_ALLOW_ORIGIN)
+        self._send_common_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Signature")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, X-Webhook-Signature, X-Request-Id",
+        )
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     # ── Обработчики пайплайнов ────────────────────────────
@@ -1183,47 +1222,24 @@ class WebhookHandler(BaseHTTPRequestHandler):
         body = "\n".join(lines).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(body)))
+        self._send_common_headers()
         self.end_headers()
         self.wfile.write(body)
 
     async def _run_health_check(self):
         """GET /health/check-all — проверка доступности Supabase и Redis."""
-        status = {"supabase": "unknown", "redis": "unknown"}
-        try:
-            db = _get_db()
-            db.table("accounts").select("id").limit(1).execute()
-            status["supabase"] = "ok"
-        except Exception as e:
-            status["supabase"] = f"error: {e}"
+        from ubt_os.services.health import check_dependencies
 
-        try:
-            import redis
-            r = redis.from_url(os.environ["REDIS_URL"])
-            r.ping()
-            status["redis"] = "ok"
-        except Exception as e:
-            status["redis"] = f"error: {e}"
-
-        self._respond(200, status)
+        status = check_dependencies(db_factory=_get_db)
+        self._respond(200, status.as_dict())
 
     async def _run_health_check_post(self, body: dict) -> dict:
         """POST /health/check-all — POST-обёртка для совместимости с n8n.
         GET-версия по-прежнему работает для браузеров/curl."""
-        status = {"supabase": "unknown", "redis": "unknown"}
-        try:
-            db = _get_db()
-            db.table("accounts").select("id").limit(1).execute()
-            status["supabase"] = "ok"
-        except Exception as e:
-            status["supabase"] = f"error: {e}"
-        try:
-            import redis
-            r = redis.from_url(os.environ["REDIS_URL"])
-            r.ping()
-            status["redis"] = "ok"
-        except Exception as e:
-            status["redis"] = f"error: {e}"
-        return status
+        from ubt_os.services.health import check_dependencies
+
+        return check_dependencies(db_factory=_get_db).as_dict()
 
     async def _run_emergency_pause(self, body: dict) -> dict:
         """POST /system/emergency-pause — ставит все активные аккаунты на паузу.
@@ -1338,6 +1354,12 @@ def main():
     # По умолчанию слушаем все интерфейсы (нужно в контейнере за nginx).
     # В проде за reverse-proxy можно ограничить до 127.0.0.1 через AGENTS_HOST.
     host = os.getenv("AGENTS_HOST", "0.0.0.0")  # nosec B104 — доступ ограничен nginx + firewall + auth
+    security = SecuritySettings.from_env()
+    if security.flags.security_strict_auth and not security.has_credentials:
+        logger.error(
+            "Strict auth is enabled but WEBHOOK_SECRET and AGENTS_API_TOKEN are empty; "
+            "all protected endpoints will reject requests"
+        )
     logger.info(f"UBT OS запущен на {host}:{port}")
     server = ThreadingHTTPServer((host, port), WebhookHandler)
 
