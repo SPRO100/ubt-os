@@ -20,7 +20,7 @@ from ubt_os.api.errors import (
 )
 from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
-from ubt_os.api.routers import auth, health, orchestrator, system
+from ubt_os.api.routers import auth, dashboard, health, orchestrator, system
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
@@ -106,6 +106,11 @@ def create_app(
 
     app.include_router(health.public_router, prefix="/api/v1", tags=["health"])
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+    app.include_router(
+        dashboard.router,
+        prefix="/api/v1/dashboard",
+        tags=["dashboard"],
+    )
 
     protected = APIRouter(
         prefix="/api/v1",

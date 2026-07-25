@@ -5,14 +5,29 @@ import hashlib
 import hmac
 import json
 import logging
+from typing import Final
 
 import httpx
 
-from ubt_os.api.contracts import OrchestratorChatRequest
+from ubt_os.api.contracts import DashboardAction, OrchestratorChatRequest
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import GatewaySettings
 
 logger = logging.getLogger("ubt_os.api.legacy")
+
+DASHBOARD_ACTION_PATHS: Final[dict[DashboardAction, str]] = {
+    DashboardAction.AGENTS_RUN: "/agents/run",
+    DashboardAction.ACCOUNTS_PARSE_FILE: "/accounts/parse-file",
+    DashboardAction.ACCOUNTS_DELETE_CASCADE: "/accounts/delete-cascade",
+    DashboardAction.VIDEO_DELETE: "/video/delete",
+    DashboardAction.VIDEO_UNIQUALIZE: "/video/uniqualize",
+    DashboardAction.ORCHESTRATOR_CHAT: "/orchestrator/chat",
+    DashboardAction.RUN_PIPELINE: "/run/pipeline",
+    DashboardAction.RUN_NUTRA: "/run/nutra",
+    DashboardAction.RUN_UBT: "/run/ubt",
+    DashboardAction.TTS: "/tts",
+    DashboardAction.CAPTION: "/caption",
+}
 
 
 class LegacyApiClient:
@@ -38,14 +53,18 @@ class LegacyApiClient:
             return {"X-Webhook-Signature": signature}
         return {}
 
-    async def orchestrator_chat(
+    async def _post_json(
         self,
-        request: OrchestratorChatRequest,
+        path: str,
+        payload: dict,
         *,
         trace_id: str,
     ) -> dict:
-        payload = request.model_dump(mode="json", exclude_none=True)
-        raw_body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+        raw_body = json.dumps(
+            payload,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode()
         headers = {
             "Content-Type": "application/json",
             "X-Request-Id": trace_id,
@@ -59,24 +78,55 @@ class LegacyApiClient:
                 transport=self.transport,
             ) as client:
                 response = await client.post(
-                    "/orchestrator/chat",
+                    path,
                     content=raw_body,
                     headers=headers,
                 )
             response.raise_for_status()
             data = response.json()
         except (httpx.HTTPError, json.JSONDecodeError):
-            logger.warning("Legacy orchestrator request failed", exc_info=True)
+            logger.warning(
+                "Legacy API request failed",
+                extra={"upstream_path": path, "trace_id": trace_id},
+                exc_info=True,
+            )
             raise ApiProblem(
                 502,
                 "legacy_upstream_error",
-                "Legacy orchestrator is unavailable",
+                "Legacy API is unavailable",
             ) from None
 
         if not isinstance(data, dict):
             raise ApiProblem(
                 502,
                 "legacy_invalid_response",
-                "Legacy orchestrator returned an invalid response",
+                "Legacy API returned an invalid response",
             )
         return data
+
+    async def orchestrator_chat(
+        self,
+        request: OrchestratorChatRequest,
+        *,
+        trace_id: str,
+    ) -> dict:
+        payload = request.model_dump(mode="json", exclude_none=True)
+        return await self._post_json(
+            "/orchestrator/chat",
+            payload,
+            trace_id=trace_id,
+        )
+
+    async def dashboard_action(
+        self,
+        action: DashboardAction,
+        payload: dict,
+        *,
+        trace_id: str,
+    ) -> dict:
+        """Execute one explicitly allowlisted legacy dashboard operation."""
+        return await self._post_json(
+            DASHBOARD_ACTION_PATHS[action],
+            payload,
+            trace_id=trace_id,
+        )

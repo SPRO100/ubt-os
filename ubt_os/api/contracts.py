@@ -1,6 +1,7 @@
 """Pydantic request and response contracts for API v1."""
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -62,6 +63,30 @@ class DashboardSessionResponse(ApiModel):
     authenticated: Literal[True] = True
     user: DashboardUser
     expires_in: int | None = Field(default=None, gt=0)
+
+
+class DashboardAction(StrEnum):
+    """Fixed legacy operations available through the dashboard BFF."""
+
+    AGENTS_RUN = "agents-run"
+    ACCOUNTS_PARSE_FILE = "accounts-parse-file"
+    ACCOUNTS_DELETE_CASCADE = "accounts-delete-cascade"
+    VIDEO_DELETE = "video-delete"
+    VIDEO_UNIQUALIZE = "video-uniqualize"
+    ORCHESTRATOR_CHAT = "orchestrator-chat"
+    RUN_PIPELINE = "run-pipeline"
+    RUN_NUTRA = "run-nutra"
+    RUN_UBT = "run-ubt"
+    TTS = "tts"
+    CAPTION = "caption"
+
+
+class DashboardActionRequest(ApiModel):
+    payload: dict[str, Any] = Field(default_factory=dict, max_length=100)
+
+
+class DashboardActionResponse(ApiModel):
+    result: dict[str, Any]
 
 
 class ChatHistoryItem(ApiModel):
