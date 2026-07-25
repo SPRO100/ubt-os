@@ -89,6 +89,10 @@ class DashboardActionResponse(ApiModel):
     result: dict[str, Any]
 
 
+class DashboardEnvironmentResponse(ApiModel):
+    configured: dict[str, bool]
+
+
 class ChatHistoryItem(ApiModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=20_000)

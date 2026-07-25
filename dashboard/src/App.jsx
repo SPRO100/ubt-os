@@ -62,7 +62,7 @@ function sectionFromHash() {
   return VALID_SECTIONS.has(h) ? h : 'dashboard'
 }
 
-export default function App() {
+export default function App({ session = null, onLogout = null }) {
   const [section, setSection] = useState(sectionFromHash)
   const [health,  setHealth]  = useState(null)
   const [tasks,   setTasks]   = useState(loadTasks)
@@ -161,7 +161,15 @@ export default function App() {
         onClose={() => setMenuOpen(false)}
       />
       <div className="main">
-        <Topbar title={title} sub={sub} supaOk={supaOk} redisOk={redisOk} onMenu={() => setMenuOpen(true)} />
+        <Topbar
+          title={title}
+          sub={sub}
+          supaOk={supaOk}
+          redisOk={redisOk}
+          onMenu={() => setMenuOpen(true)}
+          userEmail={session?.user?.email}
+          onLogout={onLogout}
+        />
         {apiError && (
           <div className="api-error-banner" role="alert">
             <span>⚠️ Проблема со связью: {apiError}</span>

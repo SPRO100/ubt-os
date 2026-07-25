@@ -69,3 +69,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify BFF production bundle
+        run: npm run check:bff-bundle

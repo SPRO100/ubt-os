@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchRows, insertRows, deleteRow, patchWhere, postAgents, AGENTS_SERVER, agentsHeaders } from '../../api'
+import { fetchRows, insertRows, deleteRow, patchWhere, postAgents, runAgentAPI } from '../../api'
 import CollapsibleCard from '../CollapsibleCard'
 import { GEO_OPTIONS } from '../../lib/vertical'
 
@@ -98,11 +98,10 @@ export default function Accounts() {
       if (doWarmup) {
         setMsg('Регистрирую в A28…')
         try {
-          const wr = await fetch(`${AGENTS_SERVER}/agents/run`, {
-            method:'POST', headers: agentsHeaders({'Content-Type':'application/json'}),
-            body: JSON.stringify({ agent:'warmup_manager', params:{ action:'register', account_id:acctId, geo, account_type:acctType, platform, proxy_type: proxy ? proxy.split(':')[0] : 'none' } }),
+          await runAgentAPI('warmup_manager', {
+            action:'register', account_id:acctId, geo, account_type:acctType,
+            platform, proxy_type: proxy ? proxy.split(':')[0] : 'none',
           })
-          if (!wr.ok) throw new Error(`HTTP ${wr.status}`)
           setMsg('✅ Добавлен + прогрев A28 запущен')
         } catch(we) {
           setMsg(`✅ Добавлен (A28 недоступен: ${we.message})`)
@@ -139,9 +138,11 @@ export default function Accounts() {
         let done = 0
         for (const r of records) {
           try {
-            const wr = await fetch(`${AGENTS_SERVER}/agents/run`, { method:'POST', headers: agentsHeaders({'Content-Type':'application/json'}),
-              body: JSON.stringify({ agent:'warmup_manager', params:{ action:'register', account_id:r.id, geo:r.geo, account_type:r.account_type, platform:r.platform, proxy_type: r.proxy ? r.proxy.split(':')[0] : 'none' } }) })
-            if (!wr.ok) throw new Error(`HTTP ${wr.status}`)
+            await runAgentAPI('warmup_manager', {
+              action:'register', account_id:r.id, geo:r.geo,
+              account_type:r.account_type, platform:r.platform,
+              proxy_type: r.proxy ? r.proxy.split(':')[0] : 'none',
+            })
           } catch(we) { setBulkProg(p => p + ` (A28 err: ${we.message})`) }
           done++
           setBulkProg(`A28 прогрев: ${done}/${records.length}`)
@@ -169,13 +170,11 @@ export default function Accounts() {
         b64 += String.fromCharCode(...bytes.subarray(i, i + chunk))
       }
       b64 = btoa(b64)
-      const token = localStorage.getItem('agents_api_token') || ''
-      const res = await fetch(`${AGENTS_SERVER}/accounts/parse-file`, {
-        method: 'POST',
-        headers: agentsHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ filename: file.name, content: b64, platform: filePlatform || null }),
+      const data = await postAgents('/accounts/parse-file', {
+        filename: file.name,
+        content: b64,
+        platform: filePlatform || null,
       })
-      const data = await res.json()
       if (data.error) { setFileMsg('❌ ' + data.error); return }
       setFileParsed(data)
       setFileMsg(`Распознано ${data.parsed} из ${data.raw_lines} строк`)
@@ -193,16 +192,12 @@ export default function Accounts() {
         let done = 0
         for (const r of fileParsed.accounts) {
           try {
-            const wr = await fetch(`${AGENTS_SERVER}/agents/run`, {
-              method: 'POST', headers: agentsHeaders({ 'Content-Type': 'application/json' }),
-              body: JSON.stringify({ agent: 'warmup_manager', params: {
-                action: 'register', account_id: r.id, geo: r.geo,
-                account_type: r.account_type, platform: r.platform,
-                proxy_type: r.proxy ? r.proxy.split(':')[0] : 'none',
-              }}),
+            await runAgentAPI('warmup_manager', {
+              action: 'register', account_id: r.id, geo: r.geo,
+              account_type: r.account_type, platform: r.platform,
+              proxy_type: r.proxy ? r.proxy.split(':')[0] : 'none',
             })
-            if (!wr.ok) throw new Error(`HTTP ${wr.status}`)
-          } catch(we) { /* продолжаем */ }
+          } catch { /* продолжаем */ }
           done++
           if (done % 10 === 0) setFileMsg(`A28 прогрев: ${done}/${fileParsed.accounts.length}`)
         }

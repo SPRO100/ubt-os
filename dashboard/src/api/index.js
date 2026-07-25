@@ -4,9 +4,12 @@
 const env = import.meta.env;
 const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
+export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
+export const API_BASE = stripSlash(env.VITE_API_BASE || "/api/v1");
 export const SUPABASE_URL = stripSlash(env.VITE_SUPABASE_URL || "https://ricuoztdelapexfpqsux.supabase.co");
 export const SUPABASE_ANON_KEY = env.VITE_SUPABASE_ANON_KEY || "sb_publishable_f_z6goLZoPN68j2N71wX6g_r6jNjrJt";
-export const AGENTS_SERVER = env.VITE_AGENTS_SERVER !== undefined ? stripSlash(env.VITE_AGENTS_SERVER) : "http://88.218.121.108";
+const LEGACY_AGENTS_SERVER = env.VITE_AGENTS_SERVER !== undefined ? stripSlash(env.VITE_AGENTS_SERVER) : "http://88.218.121.108";
+export const AGENTS_SERVER = DASHBOARD_BFF_ENABLED ? "" : LEGACY_AGENTS_SERVER;
 // N8N_URL — прямая ссылка на админку n8n (кнопки "Открыть n8n →", импорт/редактирование
 // воркфлоу); порт 5678 не проксируется nginx, должен быть доступен напрямую.
 export const N8N_URL = env.VITE_N8N_URL !== undefined ? stripSlash(env.VITE_N8N_URL) : "http://88.218.121.108:5678";
@@ -19,7 +22,9 @@ export const getN8nApiKey = () => localStorage.getItem('n8n_api_key') || '';
 
 // Bearer-токен для защищённого UBT Agents API (совпадает с AGENTS_API_TOKEN на сервере).
 // Задать: localStorage.setItem('agents_api_token', 'your-token')
-export const getAgentsToken = () => localStorage.getItem('agents_api_token') || '';
+export const getAgentsToken = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? () => ""
+  : () => localStorage.getItem("agents_api_token") || "";
 
 // Заголовки авторизации для вызовов UBT Agents API.
 export function agentsHeaders(extra = {}) {
@@ -36,6 +41,139 @@ function fetchWithTimeout(url, options = {}, ms = 8000) {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), ms);
   return fetch(url, { ...options, signal: ctrl.signal }).finally(() => clearTimeout(id));
+}
+
+async function responseJson(response) {
+  try { return await response.json() } catch { return null }
+}
+
+function responseProblem(response, data) {
+  const error = new Error(data?.error?.message || `HTTP ${response.status}`);
+  error.status = response.status;
+  error.code = data?.error?.code || "request_failed";
+  return error;
+}
+
+async function requireJson(response, acceptedStatuses = []) {
+  const data = await responseJson(response);
+  if (!response.ok && !acceptedStatuses.includes(response.status)) {
+    throw responseProblem(response, data);
+  }
+  return data;
+}
+
+function bffFetch(path, options = {}, ms = 8000) {
+  return fetchWithTimeout(
+    `${API_BASE}${path}`,
+    { ...options, credentials: "include" },
+    ms,
+  );
+}
+
+function notifySessionExpired() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("ubt:session-expired"));
+  }
+}
+
+async function refreshForRetry() {
+  const response = await bffFetch("/auth/refresh", { method: "POST" }, 10000);
+  return response.ok;
+}
+
+async function bffFetchWithSession(path, options = {}, ms = 8000) {
+  let response = await bffFetch(path, options, ms);
+  if (response.status !== 401) return response;
+
+  try {
+    if (await refreshForRetry()) {
+      response = await bffFetch(path, options, ms);
+      if (response.status !== 401) return response;
+    }
+  } catch {
+    // The caller receives the original 401 after the gate is notified.
+  }
+  notifySessionExpired();
+  return response;
+}
+
+export async function getDashboardSession() {
+  let response = await bffFetch("/auth/session", {}, 10000);
+  if (response.status === 401) {
+    try {
+      if (await refreshForRetry()) {
+        response = await bffFetch("/auth/session", {}, 10000);
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (response.status === 401) return null;
+  return requireJson(response);
+}
+
+export async function loginDashboard(email, password) {
+  const response = await bffFetch(
+    "/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    },
+    15000,
+  );
+  return requireJson(response);
+}
+
+export async function refreshDashboardSession() {
+  const response = await bffFetch("/auth/refresh", { method: "POST" }, 10000);
+  return requireJson(response);
+}
+
+export async function logoutDashboard() {
+  const response = await bffFetch("/auth/session", { method: "DELETE" }, 10000);
+  if (!response.ok) {
+    throw responseProblem(response, await responseJson(response));
+  }
+}
+
+export function createIdempotencyKey() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `dashboard-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export const DASHBOARD_ACTIONS = Object.freeze({
+  "/agents/run": "agents-run",
+  "/accounts/parse-file": "accounts-parse-file",
+  "/accounts/delete-cascade": "accounts-delete-cascade",
+  "/video/delete": "video-delete",
+  "/video/uniqualize": "video-uniqualize",
+  "/orchestrator/chat": "orchestrator-chat",
+  "/run/pipeline": "run-pipeline",
+  "/run/nutra": "run-nutra",
+  "/run/ubt": "run-ubt",
+  "/tts": "tts",
+  "/caption": "caption",
+});
+
+export async function postDashboardAction(action, payload, ms = 120000) {
+  if (!Object.values(DASHBOARD_ACTIONS).includes(action)) {
+    throw new Error("Unsupported dashboard action");
+  }
+  const response = await bffFetchWithSession(
+    `/dashboard/actions/${action}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": createIdempotencyKey(),
+      },
+      body: JSON.stringify({ payload }),
+    },
+    ms,
+  );
+  const data = await requireJson(response);
+  return data.result;
 }
 
 // Сигнализирует UI об ошибке запроса (App показывает баннер). Не ломает поток —
@@ -86,6 +224,11 @@ export async function sumColumn(table, column, filter = "") {
 
 export async function checkHealth() {
   try {
+    if (DASHBOARD_BFF_ENABLED) {
+      const response = await bffFetchWithSession("/dashboard/health", {}, 10000);
+      const data = await requireJson(response, [503]);
+      return data?.dependencies || null;
+    }
     const res = await fetchWithTimeout(
       `${AGENTS_SERVER}/health/check-all`,
       { headers: agentsHeaders() },
@@ -96,6 +239,11 @@ export async function checkHealth() {
 }
 
 export async function getEnvironmentStatus() {
+  if (DASHBOARD_BFF_ENABLED) {
+    const response = await bffFetchWithSession("/dashboard/environment", {}, 10000);
+    const data = await requireJson(response);
+    return data.configured;
+  }
   const res = await fetchWithTimeout(
     `${AGENTS_SERVER}/health/env`,
     { headers: agentsHeaders() },
@@ -106,6 +254,9 @@ export async function getEnvironmentStatus() {
 }
 
 export async function runAgentAPI(agent, params) {
+  if (DASHBOARD_BFF_ENABLED) {
+    return postDashboardAction("agents-run", { agent, params });
+  }
   const res = await fetchWithTimeout(
     `${AGENTS_SERVER}/agents/run`,
     {
@@ -124,6 +275,11 @@ export async function runAgentAPI(agent, params) {
 
 // Обобщённый POST на защищённый Agents API (для роутов вне /agents/run).
 export async function postAgents(path, body, ms = 120000) {
+  if (DASHBOARD_BFF_ENABLED) {
+    const action = DASHBOARD_ACTIONS[path];
+    if (!action) throw new Error("Unsupported dashboard action");
+    return postDashboardAction(action, body, ms);
+  }
   const res = await fetchWithTimeout(
     `${AGENTS_SERVER}${path}`,
     {

@@ -517,6 +517,14 @@ cookie-сессия, точный trusted `Origin` и `Idempotency-Key`; legacy 
 добавляется только на сервере. См.
 [`ADR 0004`](docs/adr/0004-dashboard-bff-action-proxy.md).
 
+Dashboard-клиент переключается независимо через
+`VITE_DASHBOARD_BFF_ENABLED`. В BFF-режиме `AuthGate` проверяет
+Supabase-сессию, показывает форму входа, выполняет refresh/logout и отправляет
+agent-вызовы только через cookie-authenticated allowlist. Команда
+`npm run check:bff-bundle` гарантирует, что BFF-сборка не содержит маркеров
+legacy Agents credential. Rollout и rollback описаны в
+[`ADR 0005`](docs/adr/0005-dashboard-bff-client-rollout.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)

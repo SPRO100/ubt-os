@@ -97,7 +97,8 @@ Two paths — a request passes if **either** succeeds:
 | Source | Mechanism | Header | Env key |
 |--------|-----------|--------|---------|
 | n8n / server-to-server | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
-| Dashboard / browser | Bearer token | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
+| Dashboard / browser (legacy rollback) | Bearer token | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
+| Dashboard BFF | Supabase session | HttpOnly cookies | server-side verification |
 
 Authentication is **default-deny**. If neither key is set, every protected
 route returns `401`; the only public backend endpoint is `GET /health/live`.
@@ -130,6 +131,14 @@ cookie, exact trusted `Origin`, and an `Idempotency-Key`. `action` is a closed
 enum mapped to fixed legacy paths; never accept a browser-supplied URL or raw
 path. The gateway adds the legacy credential server-side. See
 `docs/adr/0004-dashboard-bff-action-proxy.md`.
+
+The React client has an independent compile-time
+`VITE_DASHBOARD_BFF_ENABLED` rollout flag. When enabled, `AuthGate` owns login,
+refresh, logout, and session-expiry handling; agent operations, health, and
+allowlisted environment reads use cookie-authenticated BFF routes. Run
+`npm run check:bff-bundle` after auth/client changes: the BFF artifact must not
+contain legacy Agents credential markers. See
+`docs/adr/0005-dashboard-bff-client-rollout.md`.
 
 ### Python Package Structure (`ubt_os/`)
 
@@ -501,6 +510,10 @@ build && cp -r dist/* ../dashboard-static/`, then commit both `dashboard/src`
 and `dashboard-static/`. On the server a plain `git pull` updates the live UI —
 no rebuild needed. All dashboard API calls go through nginx on port 80
 (`AGENTS_SERVER` has no `:8080`).
+
+The default build keeps `VITE_DASHBOARD_BFF_ENABLED=false` for rollback. Use
+`npm run build:bff` only after the server BFF is enabled and verified in the
+target environment; never publish a BFF client before its server flags/TLS.
 
 **Knowledge base:** the dashboard "Записи знаний" tile and the Knowledge section
 read `kb_entries` (versioned, `is_current = true`), NOT the legacy

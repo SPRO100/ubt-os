@@ -111,6 +111,11 @@ def create_app(
         prefix="/api/v1/dashboard",
         tags=["dashboard"],
     )
+    app.include_router(
+        dashboard.read_router,
+        prefix="/api/v1/dashboard",
+        tags=["dashboard"],
+    )
 
     protected = APIRouter(
         prefix="/api/v1",
