@@ -13,6 +13,7 @@ from ubt_os.api.contracts import (
 from ubt_os.api.dependencies import (
     require_dashboard_bff_enabled,
     require_dashboard_session,
+    require_dashboard_user_allowed,
     require_trusted_origin,
 )
 from ubt_os.api.errors import ApiProblem
@@ -95,6 +96,11 @@ async def create_session(
         body.email,
         body.password,
     )
+    try:
+        require_dashboard_user_allowed(request, session.user)
+    except ApiProblem:
+        await request.app.state.dashboard_auth.sign_out(session.access_token)
+        raise
     _set_session_cookies(
         response,
         session,
@@ -133,6 +139,11 @@ async def refresh_session(
             "Dashboard refresh session is required",
         )
     session = await request.app.state.dashboard_auth.refresh(refresh_token)
+    try:
+        require_dashboard_user_allowed(request, session.user)
+    except ApiProblem:
+        await request.app.state.dashboard_auth.sign_out(session.access_token)
+        raise
     _set_session_cookies(response, session, settings)
     return _session_response(session.user, expires_in=session.expires_in)
 

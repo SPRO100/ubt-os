@@ -34,6 +34,7 @@ def _settings(**overrides: str) -> GatewaySettings:
         "AGENTS_API_TOKEN": "gateway-token",
         "SESSION_COOKIE_SECURE": "true",
         "LEGACY_API_BASE_URL": "http://legacy.internal:8080",
+        "DASHBOARD_ALLOWED_USER_IDS": USER_ID,
     }
     environ.update(overrides)
     return GatewaySettings.from_env(environ)
@@ -164,6 +165,22 @@ def test_dashboard_action_requires_verified_session():
     assert legacy.calls == []
 
 
+def test_authenticated_user_outside_allowlist_cannot_reach_dashboard_actions():
+    auth = FakeDashboardAuth("unauthorized-user")
+    legacy = FakeLegacyClient()
+    with _client(auth=auth, legacy=legacy) as client:
+        _authenticate(client)
+        response = client.post(
+            "/api/v1/dashboard/actions/agents-run",
+            headers=_headers(),
+            json={"payload": {"agent": "content_creator", "params": {}}},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "dashboard_access_denied"
+    assert legacy.calls == []
+
+
 def test_dashboard_health_is_cookie_authenticated_and_does_not_require_origin():
     with _client(
         health=DependencyHealth(supabase="error", redis="ok"),
@@ -285,6 +302,7 @@ def test_idempotency_scope_isolated_between_dashboard_users():
             auth=FakeDashboardAuth(user_id),
             legacy=legacy,
             idempotency=store,
+            settings=_settings(DASHBOARD_ALLOWED_USER_IDS=user_id),
         ) as client:
             _authenticate(client)
             response = client.post(

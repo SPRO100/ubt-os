@@ -39,6 +39,23 @@ def get_settings(request: Request) -> GatewaySettings:
     return request.app.state.gateway_settings
 
 
+def require_dashboard_user_allowed(
+    request: Request,
+    user: AuthenticatedUser,
+) -> None:
+    settings = get_settings(request)
+    allowed = settings.dashboard_session.allowed_user_ids
+    if user.id in allowed:
+        return
+    if not allowed and not settings.security.flags.security_strict_auth:
+        return
+    raise ApiProblem(
+        403,
+        "dashboard_access_denied",
+        "Dashboard access is not allowed",
+    )
+
+
 async def require_new_api_enabled(request: Request) -> None:
     settings = get_settings(request)
     if not settings.security.flags.new_api:
@@ -74,6 +91,7 @@ async def require_dashboard_session(
             headers={"WWW-Authenticate": "DashboardSession"},
         )
     user = await request.app.state.dashboard_auth.get_user(access_token)
+    require_dashboard_user_allowed(request, user)
     request.state.dashboard_user = user
     return user
 
