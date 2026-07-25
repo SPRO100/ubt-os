@@ -1,7 +1,7 @@
 # UBT OS — Makefile
 # Использование: make <команда>
 
-.PHONY: help setup db-init up down logs build deploy-railway test lint
+.PHONY: help setup db-init up down logs build deploy-railway run-api test lint
 
 help:
 	@echo "UBT OS — команды деплоя"
@@ -13,6 +13,7 @@ help:
 	@echo "  make logs           — смотреть логи"
 	@echo "  make build          — пересобрать Docker образ"
 	@echo "  make deploy-railway — задеплоить на Railway"
+	@echo "  make run-api        — запустить versioned API gateway (:8081)"
 	@echo "  make test-lock      — протестировать Redis lock"
 	@echo "  make test-budget    — проверить LiteLLM бюджет"
 	@echo "  make fixes-status   — статус применения фиксов"
@@ -96,6 +97,10 @@ logs-litellm:
 
 restart:
 	docker-compose restart agents higgsfield_worker
+
+# ── VERSIONED API GATEWAY ──────────────────────────────────
+run-api:
+	python -m ubt_os.api
 
 # ── ТЕСТЫ ───────────────────────────────────────────────────
 test:
