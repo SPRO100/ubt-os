@@ -462,6 +462,13 @@ LEGACY_API_BASE_URL=http://agents:8080
 LEGACY_API_TIMEOUT_SECONDS=180
 IDEMPOTENCY_TTL_SECONDS=86400
 
+# Dashboard BFF session boundary (выключен до TLS и staging-проверок)
+DASHBOARD_BFF_ENABLED=false
+SUPABASE_PUBLISHABLE_KEY=...
+SUPABASE_AUTH_TIMEOUT_SECONDS=10
+SESSION_COOKIE_SECURE=true
+SESSION_REFRESH_MAX_AGE_SECONDS=2592000
+
 # Возможности
 PUBLER_API_KEY=...             # A26 публикация
 HIGGSFIELD_API_KEY=...         # A30 видео
@@ -495,9 +502,18 @@ DEEPGRAM_API_KEY=...           # A34 word-тайминги для субтитр
 `GET /api/v1/openapi.json`. Порядок rollout/rollback описан в
 [`ADR 0002`](docs/adr/0002-api-v1-strangler-gateway.md).
 
+Следующий security-инкремент добавляет выключенную по умолчанию Supabase
+session boundary: `/api/v1/auth/login`, `/api/v1/auth/refresh` и
+`/api/v1/auth/session`. Access/refresh tokens хранятся только в
+HttpOnly/Secure/SameSite=Strict cookies и проверяются сервером через Supabase
+Auth. Это основа будущего BFF; текущий dashboard пока не переключён и старые
+browser keys этим PR ещё не удаляются. Rollout и ограничения описаны в
+[`ADR 0003`](docs/adr/0003-dashboard-bff-session-boundary.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
+- [ ] BFF включается только после TLS; `SESSION_COOKIE_SECURE=true`
 - [ ] Трафик через nginx + TLS ([`deploy/nginx.conf`](deploy/nginx.conf), `certbot`)
 - [ ] Порты 3000/5678/8080/4000 закрыты в firewall, наружу только 80/443
 - [ ] На таблицах Supabase настроен RLS (фронт на anon-ключе)

@@ -48,6 +48,22 @@ class ApiInfoResponse(ApiModel):
     trace_id: str
 
 
+class DashboardLoginRequest(ApiModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=1024)
+
+
+class DashboardUser(ApiModel):
+    id: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=254)
+
+
+class DashboardSessionResponse(ApiModel):
+    authenticated: Literal[True] = True
+    user: DashboardUser
+    expires_in: int | None = Field(default=None, gt=0)
+
+
 class ChatHistoryItem(ApiModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=20_000)

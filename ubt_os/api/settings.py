@@ -1,12 +1,15 @@
 """Gateway settings composed with the shared security policy."""
 from __future__ import annotations
 
+import base64
+import json
 import os
 from math import ceil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from ubt_os.core.feature_flags import env_flag
 from ubt_os.core.security import SecuritySettings
 
 
@@ -26,6 +29,54 @@ def _positive_int(value: str | None, default: int) -> int:
     return parsed if parsed > 0 else default
 
 
+def _absolute_http_url(value: str, name: str) -> str:
+    normalized = value.rstrip("/")
+    parsed = urlsplit(normalized)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"{name} must be an absolute HTTP(S) URL")
+    return normalized
+
+
+def _valid_browser_origin(origin: str, *, require_https: bool) -> bool:
+    parsed = urlsplit(origin)
+    return bool(
+        parsed.scheme in ({"https"} if require_https else {"http", "https"})
+        and parsed.netloc
+        and parsed.path in {"", "/"}
+        and not parsed.query
+        and not parsed.fragment
+        and parsed.username is None
+        and parsed.password is None
+    )
+
+
+def _is_service_role_key(value: str) -> bool:
+    if value.startswith("sb_secret_"):
+        return True
+    parts = value.split(".")
+    if len(parts) != 3:
+        return False
+    try:
+        padding = "=" * (-len(parts[1]) % 4)
+        payload = json.loads(
+            base64.urlsafe_b64decode(parts[1] + padding).decode("utf-8")
+        )
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(payload, dict) and payload.get("role") == "service_role"
+
+
+@dataclass(frozen=True, slots=True)
+class DashboardSessionSettings:
+    supabase_url: str | None
+    publishable_key: str
+    auth_timeout_seconds: float
+    cookie_secure: bool
+    refresh_max_age_seconds: int
+    access_cookie_name: str = "ubt_access"
+    refresh_cookie_name: str = "ubt_refresh"
+
+
 @dataclass(frozen=True, slots=True)
 class GatewaySettings:
     security: SecuritySettings
@@ -33,14 +84,15 @@ class GatewaySettings:
     legacy_timeout_seconds: float
     redis_url: str | None
     idempotency_ttl_seconds: int
+    dashboard_session: DashboardSessionSettings
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> GatewaySettings:
         source = os.environ if environ is None else environ
-        legacy_url = source.get("LEGACY_API_BASE_URL", "http://agents:8080").rstrip("/")
-        parsed = urlsplit(legacy_url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("LEGACY_API_BASE_URL must be an absolute HTTP(S) URL")
+        legacy_url = _absolute_http_url(
+            source.get("LEGACY_API_BASE_URL", "http://agents:8080"),
+            "LEGACY_API_BASE_URL",
+        )
         legacy_timeout = _positive_float(
             source.get("LEGACY_API_TIMEOUT_SECONDS"),
             180.0,
@@ -49,10 +101,78 @@ class GatewaySettings:
             source.get("IDEMPOTENCY_TTL_SECONDS"),
             86_400,
         )
+        security = SecuritySettings.from_env(source)
+        supabase_url_raw = source.get("SUPABASE_URL", "")
+        supabase_url = (
+            _absolute_http_url(supabase_url_raw, "SUPABASE_URL")
+            if supabase_url_raw
+            else None
+        )
+        publishable_key = (
+            source.get("SUPABASE_PUBLISHABLE_KEY")
+            or source.get("SUPABASE_ANON_KEY")
+            or ""
+        )
+        if _is_service_role_key(publishable_key):
+            raise ValueError("SUPABASE_PUBLISHABLE_KEY must not be a secret key")
+        cookie_secure = env_flag(
+            "SESSION_COOKIE_SECURE",
+            default=True,
+            environ=source,
+        )
+        if security.flags.dashboard_bff:
+            if not supabase_url or not publishable_key:
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires SUPABASE_URL and "
+                    "SUPABASE_PUBLISHABLE_KEY"
+                )
+            if (
+                security.flags.security_strict_auth
+                and urlsplit(supabase_url).scheme != "https"
+            ):
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires HTTPS SUPABASE_URL "
+                    "in strict auth mode"
+                )
+            if (
+                not security.cors_allowed_origins
+                or "*" in security.cors_allowed_origins
+            ):
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires an explicit CORS_ALLOW_ORIGINS"
+                )
+            if not all(
+                _valid_browser_origin(
+                    origin,
+                    require_https=security.flags.security_strict_auth,
+                )
+                for origin in security.cors_allowed_origins
+            ):
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires valid HTTPS browser origins "
+                    "in strict auth mode"
+                )
+            if security.flags.security_strict_auth and not cookie_secure:
+                raise ValueError(
+                    "SESSION_COOKIE_SECURE cannot be disabled in strict auth mode"
+                )
         return cls(
-            security=SecuritySettings.from_env(source),
+            security=security,
             legacy_api_base_url=legacy_url,
             legacy_timeout_seconds=legacy_timeout,
             redis_url=source.get("REDIS_URL") or None,
             idempotency_ttl_seconds=max(requested_ttl, ceil(legacy_timeout) + 60),
+            dashboard_session=DashboardSessionSettings(
+                supabase_url=supabase_url,
+                publishable_key=publishable_key,
+                auth_timeout_seconds=_positive_float(
+                    source.get("SUPABASE_AUTH_TIMEOUT_SECONDS"),
+                    10.0,
+                ),
+                cookie_secure=cookie_secure,
+                refresh_max_age_seconds=_positive_int(
+                    source.get("SESSION_REFRESH_MAX_AGE_SECONDS"),
+                    30 * 24 * 60 * 60,
+                ),
+            ),
         )
