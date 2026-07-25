@@ -124,6 +124,13 @@ the API never returns them. `GET /api/v1/auth/session` verifies the access JWT
 through Supabase Auth `/auth/v1/user` on every call. Do not use
 `SUPABASE_SERVICE_KEY` for dashboard authentication.
 
+`POST /api/v1/dashboard/actions/{action}` is the server-side compatibility
+bridge for current dashboard mutations. It requires the verified dashboard
+cookie, exact trusted `Origin`, and an `Idempotency-Key`. `action` is a closed
+enum mapped to fixed legacy paths; never accept a browser-supplied URL or raw
+path. The gateway adds the legacy credential server-side. See
+`docs/adr/0004-dashboard-bff-action-proxy.md`.
+
 ### Python Package Structure (`ubt_os/`)
 
 ```
@@ -366,7 +373,8 @@ Dashboard session boundary: `DASHBOARD_BFF_ENABLED` (default `false`),
 `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_AUTH_TIMEOUT_SECONDS`,
 `SESSION_COOKIE_SECURE` (must stay `true` in strict mode), and
 `SESSION_REFRESH_MAX_AGE_SECONDS`. Enabling the BFF also requires an explicit
-`CORS_ALLOW_ORIGINS` and HTTPS `SUPABASE_URL`.
+`CORS_ALLOW_ORIGINS`, HTTPS `SUPABASE_URL`, and either `WEBHOOK_SECRET` or
+`AGENTS_API_TOKEN` for the internal legacy hop.
 
 Functionality: `HIGGSFIELD_API_KEY` (A30), `PUBLER_API_KEY` + profile IDs (A26),
 `KEITARO_*`, `TELEGRAM_ALERT_*`, `OBSIDIAN_*`, `LITELLM_*`.

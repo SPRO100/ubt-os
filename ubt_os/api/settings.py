@@ -156,6 +156,11 @@ class GatewaySettings:
                 raise ValueError(
                     "SESSION_COOKIE_SECURE cannot be disabled in strict auth mode"
                 )
+            if not security.has_credentials:
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires WEBHOOK_SECRET or "
+                    "AGENTS_API_TOKEN for the legacy upstream"
+                )
         return cls(
             security=security,
             legacy_api_base_url=legacy_url,

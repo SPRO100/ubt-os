@@ -510,6 +510,13 @@ Auth. Это основа будущего BFF; текущий dashboard пок�
 browser keys этим PR ещё не удаляются. Rollout и ограничения описаны в
 [`ADR 0003`](docs/adr/0003-dashboard-bff-session-boundary.md).
 
+Серверный compatibility-роут
+`POST /api/v1/dashboard/actions/{action}` принимает только закрытый enum
+действий и проксирует их на жёстко заданные legacy-path. Требуется проверенная
+cookie-сессия, точный trusted `Origin` и `Idempotency-Key`; legacy credential
+добавляется только на сервере. См.
+[`ADR 0004`](docs/adr/0004-dashboard-bff-action-proxy.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
