@@ -95,6 +95,7 @@ export default function Infra({ health }) {
           <tbody>
             {[
               ['/','статика dashboard-static/','gzip, SPA fallback (index.html), кэш статики 1ч'],
+              ['/api/v1/dashboard/…','api:8081 (docker, внутренняя сеть)','cookie-authenticated BFF; server-side credentials'],
               ['/run/, /agents/run, /publish/, /orchestrator/…','agents:8080 (docker, внутренняя сеть)','rate 30r/m, 180s timeout (LLM)'],
             ].map(([path,svc,note]) => (
               <tr key={path}>
@@ -106,8 +107,9 @@ export default function Infra({ health }) {
           </tbody>
         </table>
         <div style={{ fontSize:11, color:'var(--faint)', marginTop:8 }}>
-          n8n и LiteLLM через nginx не проксируются — n8n доступен напрямую на :5678,
-          LiteLLM используется только внутри docker-сети агентами.
+          В BFF-режиме dashboard управляет n8n через versioned API, а ключ остаётся
+          на сервере. Legacy n8n-маршрут сохранён только для rollback;
+          LiteLLM используется агентами внутри docker-сети.
         </div>
       </CollapsibleCard>
     </>

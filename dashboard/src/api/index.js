@@ -12,13 +12,16 @@ const LEGACY_AGENTS_SERVER = env.VITE_AGENTS_SERVER !== undefined ? stripSlash(e
 export const AGENTS_SERVER = DASHBOARD_BFF_ENABLED ? "" : LEGACY_AGENTS_SERVER;
 // N8N_URL — прямая ссылка на админку n8n (кнопки "Открыть n8n →", импорт/редактирование
 // воркфлоу); порт 5678 не проксируется nginx, должен быть доступен напрямую.
-export const N8N_URL = env.VITE_N8N_URL !== undefined ? stripSlash(env.VITE_N8N_URL) : "http://88.218.121.108:5678";
+const LEGACY_N8N_URL = env.VITE_N8N_URL !== undefined ? stripSlash(env.VITE_N8N_URL) : "http://88.218.121.108:5678";
+export const N8N_URL = DASHBOARD_BFF_ENABLED ? "" : LEGACY_N8N_URL;
 // N8N_API_BASE — для fetch() из дашборда (список/старт-стоп воркфлоу). Идёт через
 // nginx-прокси (/n8n-api/*, см. deploy/nginx.conf) на тот же origin — без этого
 // браузер бьётся либо в закрытый файрволом порт, либо в CORS от n8n.
 export const N8N_API_BASE = env.VITE_N8N_API_BASE !== undefined ? stripSlash(env.VITE_N8N_API_BASE) : "/n8n-api";
-// Set N8N_API_KEY in localStorage: localStorage.setItem('n8n_api_key', 'your-key')
-export const getN8nApiKey = () => localStorage.getItem('n8n_api_key') || '';
+// Legacy rollback only. The BFF build cannot read or contain the n8n key.
+export const getN8nApiKey = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? () => ""
+  : () => localStorage.getItem("n8n_api_key") || "";
 
 // Bearer-токен для защищённого UBT Agents API (совпадает с AGENTS_API_TOKEN на сервере).
 // Задать: localStorage.setItem('agents_api_token', 'your-token')
@@ -297,6 +300,19 @@ export async function postAgents(path, body, ms = 120000) {
 }
 
 export async function fetchN8nWorkflows() {
+  if (DASHBOARD_BFF_ENABLED) {
+    try {
+      const response = await bffFetchWithSession(
+        "/dashboard/n8n/workflows",
+        {},
+        10000,
+      );
+      const data = await requireJson(response);
+      return { error: null, workflows: data.workflows || [] };
+    } catch (error) {
+      return { error: error.message, workflows: [] };
+    }
+  }
   const key = getN8nApiKey();
   if (!key) return { error: 'no_key', workflows: [] };
   try {
@@ -314,6 +330,18 @@ export async function fetchN8nWorkflows() {
 }
 
 export async function toggleN8nWorkflow(id, active) {
+  if (DASHBOARD_BFF_ENABLED) {
+    const operation = active ? "activate" : "deactivate";
+    const response = await bffFetchWithSession(
+      `/dashboard/n8n/workflows/${encodeURIComponent(id)}/${operation}`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": createIdempotencyKey() },
+      },
+      10000,
+    );
+    return requireJson(response);
+  }
   const key = getN8nApiKey();
   if (!key) throw new Error('no_key');
   const res = await fetchWithTimeout(

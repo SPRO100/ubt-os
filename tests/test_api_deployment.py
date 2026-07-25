@@ -21,6 +21,11 @@ def test_compose_keeps_gateway_internal_and_feature_flagged():
     assert "api" in nginx["depends_on"]
     assert "SUPABASE_PUBLISHABLE_KEY" in api["environment"]
     assert api["environment"]["SESSION_COOKIE_SECURE"].endswith(":-true}")
+    assert api["environment"]["N8N_API_BASE_URL"].endswith(
+        ":-http://n8n:5678/api/v1}"
+    )
+    assert "N8N_API_KEY" in api["environment"]
+    assert "N8N_API_KEY" not in compose["services"]["agents"]["environment"]
 
 
 def test_nginx_routes_api_v1_to_gateway_before_legacy_regex():
@@ -51,3 +56,15 @@ def test_dashboard_bff_client_rollout_is_disabled_by_default():
     assert "AGENTS_SERVER" not in accounts
     assert "agentsHeaders" not in accounts
     assert "npm run check:bff-bundle" in workflow
+
+
+def test_n8n_browser_proxy_is_explicitly_legacy_until_bff_parity():
+    config = (ROOT / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    bundle_guard = (
+        ROOT / "dashboard" / "scripts" / "check-bff-bundle.mjs"
+    ).read_text(encoding="utf-8")
+
+    assert "LEGACY ROLLBACK: browser → n8n REST API" in config
+    assert "location /n8n-api/" in config
+    assert "n8n_api_key" in bundle_guard
+    assert "X-N8N-API-KEY" in bundle_guard

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { fetchN8nWorkflows, toggleN8nWorkflow, N8N_URL, getN8nApiKey } from '../../api'
+import {
+  DASHBOARD_BFF_ENABLED,
+  fetchN8nWorkflows,
+  toggleN8nWorkflow,
+  N8N_URL,
+  getN8nApiKey,
+} from '../../api'
 import CollapsibleCard from '../CollapsibleCard'
 
 // Known workflows — merged with live n8n data by name match
@@ -27,9 +33,10 @@ export default function Pipeline() {
   const [loading,   setLoading]   = useState(false)
   const [toggling,  setToggling]  = useState(null)
   const [lastSync,  setLastSync]  = useState(null)
+  const connected = DASHBOARD_BFF_ENABLED || Boolean(apiKey)
 
   async function load() {
-    if (!getN8nApiKey()) return
+    if (!DASHBOARD_BFF_ENABLED && !getN8nApiKey()) return
     setLoading(true)
     const { error: err, workflows: wf } = await fetchN8nWorkflows()
     setError(err)
@@ -92,7 +99,7 @@ export default function Pipeline() {
   return (
     <>
       {/* API Key setup */}
-      {!apiKey ? (
+      {!connected ? (
         <div className="card">
           <div className="card-header">
             <div className="card-title">🔑 n8n API ключ</div>
@@ -115,10 +122,12 @@ export default function Pipeline() {
               <button className="btn btn-primary" onClick={saveKey} disabled={!keyInput.trim()}>
                 Сохранить
               </button>
-              <a href={`${N8N_URL}/settings/api`} target="_blank" rel="noopener noreferrer"
-                className="btn btn-outline">
-                Открыть n8n →
-              </a>
+              {N8N_URL && (
+                <a href={`${N8N_URL}/settings/api`} target="_blank" rel="noopener noreferrer"
+                  className="btn btn-outline">
+                  Открыть n8n →
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -147,6 +156,12 @@ export default function Pipeline() {
             </div>
           </div>
 
+          {DASHBOARD_BFF_ENABLED && (
+            <div className="note-box" style={{ marginBottom:4 }}>
+              🔐 n8n credential хранится на сервере; браузер получает только статусы воркфлоу.
+            </div>
+          )}
+
           {error && (
             <div className="note-box" style={{ borderColor:'var(--red)', color:'var(--red)', marginBottom:4 }}>
               ⚠️ Ошибка n8n API: {error}
@@ -162,11 +177,13 @@ export default function Pipeline() {
                   border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer' }}>
                 ↻ Обновить
               </button>
-              <a href={`${N8N_URL}/workflows`} target="_blank" rel="noopener noreferrer"
-                style={{ fontSize:11, padding:'3px 10px', borderRadius:6, background:'var(--indigo-bg)',
-                  border:'1px solid var(--indigo-bd)', color:'var(--indigo)', textDecoration:'none' }}>
-                Открыть n8n →
-              </a>
+              {N8N_URL && (
+                <a href={`${N8N_URL}/workflows`} target="_blank" rel="noopener noreferrer"
+                  style={{ fontSize:11, padding:'3px 10px', borderRadius:6, background:'var(--indigo-bg)',
+                    border:'1px solid var(--indigo-bd)', color:'var(--indigo)', textDecoration:'none' }}>
+                  Открыть n8n →
+                </a>
+              )}
             </>}>
               <table>
                 <thead>
@@ -234,19 +251,21 @@ export default function Pipeline() {
           </CollapsibleCard>
 
           {/* Key management */}
-          <CollapsibleCard title="🔑 API ключ n8n" tag="● подключён" tagClass="badge badge-green">
-            <div style={{ display:'flex', gap:8, alignItems:'center' }}>
-              <span style={{ fontSize:12, color:'var(--faint)', fontFamily:"'IBM Plex Mono',monospace" }}>
-                {apiKey.slice(0,8)}{'*'.repeat(Math.max(0, apiKey.length - 8))}
-              </span>
-              <button onClick={clearKey}
-                style={{ fontSize:11, padding:'4px 10px', borderRadius:6,
-                  background:'#ef444418', border:'1px solid #ef444444',
-                  color:'var(--red)', cursor:'pointer' }}>
-                Сбросить ключ
-              </button>
-            </div>
-          </CollapsibleCard>
+          {!DASHBOARD_BFF_ENABLED && (
+            <CollapsibleCard title="🔑 API ключ n8n" tag="● подключён" tagClass="badge badge-green">
+              <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+                <span style={{ fontSize:12, color:'var(--faint)', fontFamily:"'IBM Plex Mono',monospace" }}>
+                  {apiKey.slice(0,8)}{'*'.repeat(Math.max(0, apiKey.length - 8))}
+                </span>
+                <button onClick={clearKey}
+                  style={{ fontSize:11, padding:'4px 10px', borderRadius:6,
+                    background:'#ef444418', border:'1px solid #ef444444',
+                    color:'var(--red)', cursor:'pointer' }}>
+                  Сбросить ключ
+                </button>
+              </div>
+            </CollapsibleCard>
+          )}
         </>
       )}
     </>

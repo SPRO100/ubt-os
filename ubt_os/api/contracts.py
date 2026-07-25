@@ -93,6 +93,25 @@ class DashboardEnvironmentResponse(ApiModel):
     configured: dict[str, bool]
 
 
+class N8nWorkflow(ApiModel):
+    id: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=500)
+    active: bool
+
+
+class N8nWorkflowsResponse(ApiModel):
+    workflows: list[N8nWorkflow] = Field(default_factory=list, max_length=500)
+
+
+class N8nWorkflowOperation(StrEnum):
+    ACTIVATE = "activate"
+    DEACTIVATE = "deactivate"
+
+
+class N8nWorkflowMutationResponse(ApiModel):
+    status: Literal["ok"] = "ok"
+
+
 class ChatHistoryItem(ApiModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=20_000)
