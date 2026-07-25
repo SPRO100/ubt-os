@@ -1,0 +1,179 @@
+"""Server-only Supabase REST adapter for allowlisted dashboard reads."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from decimal import Decimal, InvalidOperation
+from typing import TypeAlias
+
+import httpx
+
+from ubt_os.api.errors import ApiProblem
+from ubt_os.api.settings import SupabaseDataSettings
+
+logger = logging.getLogger("ubt_os.services.supabase_data")
+
+QueryValue: TypeAlias = str | int | float | bool | None
+QueryParams: TypeAlias = list[tuple[str, QueryValue]]
+_TABLE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+
+class SupabaseDataClient:
+    def __init__(
+        self,
+        settings: SupabaseDataSettings,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self.transport = transport
+
+    def _headers(self, *, count: bool = False) -> dict[str, str]:
+        if not self.settings.configured:
+            raise ApiProblem(
+                503,
+                "dashboard_data_not_configured",
+                "Dashboard data service is not configured",
+            )
+        headers = {
+            "apikey": self.settings.service_key,
+            "Authorization": f"Bearer {self.settings.service_key}",
+        }
+        if count:
+            headers["Prefer"] = "count=exact"
+            headers["Range"] = "0-0"
+        return headers
+
+    async def _get(
+        self,
+        table: str,
+        params: QueryParams,
+        *,
+        trace_id: str,
+        count: bool = False,
+    ) -> httpx.Response:
+        if _TABLE_PATTERN.fullmatch(table) is None:
+            raise ApiProblem(
+                500,
+                "dashboard_data_contract_error",
+                "Dashboard data contract is invalid",
+            )
+        headers = {
+            "X-Request-Id": trace_id,
+            **self._headers(count=count),
+        }
+        try:
+            async with httpx.AsyncClient(
+                base_url=f"{self.settings.supabase_url}/rest/v1/",
+                timeout=self.settings.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.get(
+                    table,
+                    params=params,
+                    headers=headers,
+                )
+            response.raise_for_status()
+        except ApiProblem:
+            raise
+        except httpx.HTTPError:
+            logger.warning(
+                "Supabase dashboard read failed",
+                extra={"table": table, "trace_id": trace_id},
+                exc_info=True,
+            )
+            raise ApiProblem(
+                502,
+                "dashboard_data_upstream_error",
+                "Dashboard data service is unavailable",
+            ) from None
+
+        if len(response.content) > self.settings.max_response_bytes:
+            raise ApiProblem(
+                502,
+                "dashboard_data_response_too_large",
+                "Dashboard data response exceeded its limit",
+            )
+        return response
+
+    async def rows(
+        self,
+        table: str,
+        params: QueryParams,
+        *,
+        trace_id: str,
+    ) -> list[dict]:
+        response = await self._get(table, params, trace_id=trace_id)
+        try:
+            payload = response.json()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            ) from None
+        if (
+            not isinstance(payload, list)
+            or len(payload) > 10_000
+            or any(not isinstance(row, dict) for row in payload)
+        ):
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            )
+        return payload
+
+    async def count(
+        self,
+        table: str,
+        params: QueryParams,
+        *,
+        trace_id: str,
+    ) -> int:
+        response = await self._get(
+            table,
+            [("select", "id"), *params],
+            trace_id=trace_id,
+            count=True,
+        )
+        content_range = response.headers.get("content-range", "")
+        try:
+            total = int(content_range.rsplit("/", 1)[1])
+        except (IndexError, ValueError):
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            ) from None
+        if total < 0:
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            )
+        return total
+
+    async def sum_decimal(
+        self,
+        table: str,
+        column: str,
+        *,
+        trace_id: str,
+    ) -> float:
+        rows = await self.rows(
+            table,
+            [("select", column), ("limit", "10000")],
+            trace_id=trace_id,
+        )
+        total = Decimal("0")
+        for row in rows:
+            value = row.get(column)
+            if value is None:
+                continue
+            try:
+                total += Decimal(str(value))
+            except (InvalidOperation, ValueError):
+                continue
+        return float(total)

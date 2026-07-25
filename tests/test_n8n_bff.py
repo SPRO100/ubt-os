@@ -26,6 +26,7 @@ def _settings(**overrides: str) -> GatewaySettings:
         "CORS_ALLOW_ORIGINS": TRUSTED_ORIGIN,
         "SUPABASE_URL": "https://project.supabase.co",
         "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+        "SUPABASE_SERVICE_KEY": "service-role-test",
         "AGENTS_API_TOKEN": "gateway-token",
         "SESSION_COOKIE_SECURE": "true",
         "N8N_API_BASE_URL": "http://n8n.internal:5678/api/v1",

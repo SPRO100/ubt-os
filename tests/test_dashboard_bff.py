@@ -31,6 +31,7 @@ def _settings(**overrides: str) -> GatewaySettings:
         "CORS_ALLOW_ORIGINS": TRUSTED_ORIGIN,
         "SUPABASE_URL": "https://project.supabase.co",
         "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+        "SUPABASE_SERVICE_KEY": "service-role-test",
         "AGENTS_API_TOKEN": "gateway-token",
         "SESSION_COOKIE_SECURE": "true",
         "LEGACY_API_BASE_URL": "http://legacy.internal:8080",

@@ -97,6 +97,18 @@ class DashboardSessionSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class SupabaseDataSettings:
+    supabase_url: str | None
+    service_key: str
+    timeout_seconds: float
+    max_response_bytes: int
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.supabase_url and self.service_key)
+
+
+@dataclass(frozen=True, slots=True)
 class N8nSettings:
     api_base_url: str
     api_key: str
@@ -115,6 +127,7 @@ class GatewaySettings:
     redis_url: str | None
     idempotency_ttl_seconds: int
     dashboard_session: DashboardSessionSettings
+    supabase_data: SupabaseDataSettings
     n8n: N8nSettings
 
     @classmethod
@@ -144,6 +157,7 @@ class GatewaySettings:
             or source.get("SUPABASE_ANON_KEY")
             or ""
         )
+        service_key = source.get("SUPABASE_SERVICE_KEY", "").strip()
         n8n_api_base_url = _absolute_http_url(
             source.get("N8N_API_BASE_URL", "http://n8n:5678/api/v1"),
             "N8N_API_BASE_URL",
@@ -163,6 +177,15 @@ class GatewaySettings:
                 raise ValueError(
                     "DASHBOARD_BFF_ENABLED requires SUPABASE_URL and "
                     "SUPABASE_PUBLISHABLE_KEY"
+                )
+            if not service_key:
+                raise ValueError(
+                    "DASHBOARD_BFF_ENABLED requires SUPABASE_SERVICE_KEY "
+                    "for server-side data access"
+                )
+            if service_key == publishable_key:
+                raise ValueError(
+                    "SUPABASE_SERVICE_KEY must differ from the publishable key"
                 )
             if (
                 security.flags.security_strict_auth
@@ -223,6 +246,18 @@ class GatewaySettings:
                     30 * 24 * 60 * 60,
                 ),
                 allowed_user_ids=allowed_user_ids,
+            ),
+            supabase_data=SupabaseDataSettings(
+                supabase_url=supabase_url,
+                service_key=service_key,
+                timeout_seconds=_positive_float(
+                    source.get("SUPABASE_DATA_TIMEOUT_SECONDS"),
+                    15.0,
+                ),
+                max_response_bytes=_positive_int(
+                    source.get("SUPABASE_DATA_MAX_RESPONSE_BYTES"),
+                    2 * 1024 * 1024,
+                ),
             ),
             n8n=N8nSettings(
                 api_base_url=n8n_api_base_url,
