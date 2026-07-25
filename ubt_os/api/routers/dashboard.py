@@ -3,13 +3,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Path, Request, Response
 
 from ubt_os.api.contracts import (
     DashboardAction,
     DashboardActionRequest,
     DashboardActionResponse,
     DashboardEnvironmentResponse,
+    N8nWorkflow,
+    N8nWorkflowMutationResponse,
+    N8nWorkflowOperation,
+    N8nWorkflowsResponse,
     ReadinessResponse,
 )
 from ubt_os.api.dependencies import (
@@ -66,6 +70,23 @@ async def dashboard_environment(
     return DashboardEnvironmentResponse(configured=configured)
 
 
+@read_router.get(
+    "/n8n/workflows",
+    response_model=N8nWorkflowsResponse,
+    summary="List sanitized n8n workflows",
+)
+async def list_n8n_workflows(
+    request: Request,
+    _user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> N8nWorkflowsResponse:
+    workflows = await request.app.state.n8n_client.list_workflows(
+        trace_id=trace_id_for(request),
+    )
+    return N8nWorkflowsResponse(
+        workflows=[N8nWorkflow.model_validate(item) for item in workflows],
+    )
+
+
 @router.post(
     "/actions/{action}",
     response_model=DashboardActionResponse,
@@ -104,3 +125,50 @@ async def execute_dashboard_action(
         operation=execute,
     )
     return DashboardActionResponse.model_validate(data)
+
+
+@router.post(
+    "/n8n/workflows/{workflow_id}/{operation}",
+    response_model=N8nWorkflowMutationResponse,
+    summary="Activate or deactivate an n8n workflow",
+)
+async def set_n8n_workflow_active(
+    workflow_id: Annotated[
+        str,
+        Path(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9_-]+$"),
+    ],
+    operation: N8nWorkflowOperation,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    idempotency_key: Annotated[
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=8,
+            max_length=200,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+        ),
+    ],
+) -> N8nWorkflowMutationResponse:
+    async def execute() -> dict:
+        await request.app.state.n8n_client.set_workflow_active(
+            workflow_id,
+            active=operation is N8nWorkflowOperation.ACTIVATE,
+            trace_id=trace_id_for(request),
+        )
+        return N8nWorkflowMutationResponse().model_dump(mode="json")
+
+    payload = {
+        "workflow_id": workflow_id,
+        "operation": operation.value,
+    }
+    data = await request.app.state.idempotency_store.execute(
+        route=(
+            f"/api/v1/dashboard/n8n/workflows/{workflow_id}/{operation.value}"
+            f"/users/{user.id}"
+        ),
+        key=idempotency_key,
+        payload=payload,
+        operation=execute,
+    )
+    return N8nWorkflowMutationResponse.model_validate(data)

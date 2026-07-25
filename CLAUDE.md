@@ -137,8 +137,10 @@ The React client has an independent compile-time
 refresh, logout, and session-expiry handling; agent operations, health, and
 allowlisted environment reads use cookie-authenticated BFF routes. Run
 `npm run check:bff-bundle` after auth/client changes: the BFF artifact must not
-contain legacy Agents credential markers. See
-`docs/adr/0005-dashboard-bff-client-rollout.md`.
+contain legacy Agents or n8n credential markers. Pipeline uses the server-side
+n8n allowlist and never renders its legacy key form or direct admin links in
+BFF mode. See `docs/adr/0005-dashboard-bff-client-rollout.md` and
+`docs/adr/0006-server-side-n8n-control.md`.
 
 ### Python Package Structure (`ubt_os/`)
 

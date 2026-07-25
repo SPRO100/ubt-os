@@ -129,6 +129,34 @@ describe('dashboard BFF client', () => {
     ])
   })
 
+  it('uses the n8n BFF without reading or attaching a browser API key', async () => {
+    localStorage.setItem('n8n_api_key', 'browser-n8n-secret')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(200, {
+        workflows: [{ id: 'wf-1', name: 'health-monitor', active: true }],
+      }))
+      .mockResolvedValueOnce(response(200, { status: 'ok' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    expect(api.getN8nApiKey()).toBe('')
+    await expect(api.fetchN8nWorkflows()).resolves.toEqual({
+      error: null,
+      workflows: [{ id: 'wf-1', name: 'health-monitor', active: true }],
+    })
+    await expect(api.toggleN8nWorkflow('wf-1', false)).resolves.toEqual({
+      status: 'ok',
+    })
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      '/api/v1/dashboard/n8n/workflows',
+      '/api/v1/dashboard/n8n/workflows/wf-1/deactivate',
+    ])
+    expect(fetchMock.mock.calls[0][1].headers).toBeUndefined()
+    expect(fetchMock.mock.calls[1][1].headers['X-N8N-API-KEY']).toBeUndefined()
+    expect(fetchMock.mock.calls[1][1].headers['Idempotency-Key']).toBeTruthy()
+  })
+
   it('rejects a legacy path that is not in the client allowlist', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

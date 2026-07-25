@@ -78,6 +78,17 @@ class DashboardSessionSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class N8nSettings:
+    api_base_url: str
+    api_key: str
+    timeout_seconds: float
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key)
+
+
+@dataclass(frozen=True, slots=True)
 class GatewaySettings:
     security: SecuritySettings
     legacy_api_base_url: str
@@ -85,6 +96,7 @@ class GatewaySettings:
     redis_url: str | None
     idempotency_ttl_seconds: int
     dashboard_session: DashboardSessionSettings
+    n8n: N8nSettings
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> GatewaySettings:
@@ -112,6 +124,10 @@ class GatewaySettings:
             source.get("SUPABASE_PUBLISHABLE_KEY")
             or source.get("SUPABASE_ANON_KEY")
             or ""
+        )
+        n8n_api_base_url = _absolute_http_url(
+            source.get("N8N_API_BASE_URL", "http://n8n:5678/api/v1"),
+            "N8N_API_BASE_URL",
         )
         if _is_service_role_key(publishable_key):
             raise ValueError("SUPABASE_PUBLISHABLE_KEY must not be a secret key")
@@ -178,6 +194,14 @@ class GatewaySettings:
                 refresh_max_age_seconds=_positive_int(
                     source.get("SESSION_REFRESH_MAX_AGE_SECONDS"),
                     30 * 24 * 60 * 60,
+                ),
+            ),
+            n8n=N8nSettings(
+                api_base_url=n8n_api_base_url,
+                api_key=source.get("N8N_API_KEY", "").strip(),
+                timeout_seconds=_positive_float(
+                    source.get("N8N_API_TIMEOUT_SECONDS"),
+                    10.0,
                 ),
             ),
         )

@@ -525,6 +525,12 @@ agent-вызовы только через cookie-authenticated allowlist. Ко�
 legacy Agents credential. Rollout и rollback описаны в
 [`ADR 0005`](docs/adr/0005-dashboard-bff-client-rollout.md).
 
+В том же BFF-режиме раздел Pipeline получает только `id/name/active` через
+серверный allowlist. `N8N_API_KEY` хранится в окружении API gateway, а форма
+ключа и прямые ссылки на n8n control plane не попадают в BFF-сборку. Ротация,
+поэтапное включение и rollback описаны в
+[`ADR 0006`](docs/adr/0006-server-side-n8n-control.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
