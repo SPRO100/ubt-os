@@ -19,7 +19,8 @@ from typing import Any, Optional
 import httpx
 from supabase import create_client, Client
 
-from ubt_os.utils.supabase_utils import rows, one_row
+from ubt_os.services.integration_credentials import IntegrationCredentialStore
+from ubt_os.utils.supabase_utils import one_row
 
 logger = logging.getLogger("ubt_os.social_publisher")
 
@@ -568,6 +569,7 @@ class DirectSocialPublisher:
 
     def __init__(self, db: Client):
         self.db = db
+        self._credential_store = IntegrationCredentialStore(db)
 
     async def publish(self, job_id: str) -> dict:
         job = one_row(
@@ -617,23 +619,11 @@ class DirectSocialPublisher:
         return await self._handle_failure(job, attempt, result.error or "unknown error")
 
     def _get_credentials(self, account_id: str, platform: str) -> dict:
-        res = rows(
-            self.db.table("direct_publish_accounts")
-            .select("access_token,refresh_token,platform_user_id,extra_data")
-            .eq("account_id", account_id)
-            .eq("platform", platform)
-            .limit(1)
-            .execute()
+        return self._credential_store.get(
+            account_id,
+            platform,
+            active_only=False,
         )
-        if not res:
-            return {}
-        row = res[0]
-        creds = {
-            "access_token":  row.get("access_token"),
-            "refresh_token": row.get("refresh_token"),
-        }
-        creds.update(row.get("extra_data") or {})
-        return creds
 
     async def _handle_failure(self, job: dict, attempt: int, error: str) -> dict:
         job_id = job["id"]

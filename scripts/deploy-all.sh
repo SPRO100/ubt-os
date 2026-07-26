@@ -10,6 +10,7 @@ git switch main
 git pull --ff-only origin main
 
 bash "${script_dir}/tls-preflight.sh"
+bash "${script_dir}/integration-token-preflight.sh"
 bash "${script_dir}/publish-dashboard-bff.sh"
 docker compose build api agents higgsfield_worker
 docker compose up -d
