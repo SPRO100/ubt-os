@@ -46,6 +46,7 @@ class FeatureFlags:
     project_brain_v4: bool = False
     content_v3: bool = False
     publication_v6: bool = False
+    attribution_v7: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> FeatureFlags:
@@ -73,4 +74,5 @@ class FeatureFlags:
             project_brain_v4=env_flag("PROJECT_BRAIN_V4", environ=environ),
             content_v3=env_flag("CONTENT_V3", environ=environ),
             publication_v6=env_flag("PUBLICATION_V6", environ=environ),
+            attribution_v7=env_flag("ATTRIBUTION_V7", environ=environ),
         )

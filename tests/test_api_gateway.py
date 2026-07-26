@@ -196,6 +196,8 @@ def test_authenticated_system_info_reports_rollout_state():
     assert body["flags"]["orchestrator_v3"] is False
     assert body["flags"]["project_brain_v4"] is False
     assert body["flags"]["content_v3"] is False
+    assert body["flags"]["publication_v6"] is False
+    assert body["flags"]["attribution_v7"] is False
     assert body["trace_id"] == "trace-info-1"
 
 

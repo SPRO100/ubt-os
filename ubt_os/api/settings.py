@@ -8,6 +8,8 @@ import re
 from math import ceil
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from urllib.parse import urlsplit
 
 from ubt_os.core.feature_flags import env_flag
@@ -120,6 +122,14 @@ class N8nSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class AttributionPrivacySettings:
+    hash_key: str = field(repr=False)
+    trust_proxy_headers: bool
+    internal_networks: tuple[IPv4Network | IPv6Network, ...]
+    allowed_source_keys: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class GatewaySettings:
     security: SecuritySettings
     legacy_api_base_url: str
@@ -129,6 +139,7 @@ class GatewaySettings:
     dashboard_session: DashboardSessionSettings
     supabase_data: SupabaseDataSettings
     n8n: N8nSettings
+    attribution_privacy: AttributionPrivacySettings
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> GatewaySettings:
@@ -172,6 +183,38 @@ class GatewaySettings:
         allowed_user_ids = _dashboard_user_ids(
             source.get("DASHBOARD_ALLOWED_USER_IDS", "")
         )
+        attribution_hash_key = source.get("ATTRIBUTION_HASH_KEY", "")
+        allowed_source_keys = frozenset(
+            item.strip().lower()
+            for item in source.get("ATTRIBUTION_SOURCE_KEYS", "").split(",")
+            if item.strip()
+        )
+        if any(
+            re.fullmatch(r"[a-z][a-z0-9_.-]{1,79}", item) is None
+            for item in allowed_source_keys
+        ):
+            raise ValueError(
+                "ATTRIBUTION_SOURCE_KEYS must contain valid adapter keys"
+            )
+        internal_networks: list[IPv4Network | IPv6Network] = []
+        try:
+            for raw_network in source.get(
+                "TRACKING_INTERNAL_NETWORKS",
+                "",
+            ).split(","):
+                if raw_network.strip():
+                    internal_networks.append(
+                        ip_network(raw_network.strip(), strict=False)
+                    )
+        except ValueError:
+            raise ValueError(
+                "TRACKING_INTERNAL_NETWORKS must contain valid CIDR ranges"
+            ) from None
+        if security.flags.attribution_v7 and len(attribution_hash_key) < 32:
+            raise ValueError(
+                "ATTRIBUTION_V7 requires ATTRIBUTION_HASH_KEY "
+                "with at least 32 characters"
+            )
         if security.flags.dashboard_bff:
             if not supabase_url or not publishable_key:
                 raise ValueError(
@@ -266,5 +309,14 @@ class GatewaySettings:
                     source.get("N8N_API_TIMEOUT_SECONDS"),
                     10.0,
                 ),
+            ),
+            attribution_privacy=AttributionPrivacySettings(
+                hash_key=attribution_hash_key,
+                trust_proxy_headers=env_flag(
+                    "TRACKING_TRUST_PROXY_HEADERS",
+                    environ=source,
+                ),
+                internal_networks=tuple(internal_networks),
+                allowed_source_keys=allowed_source_keys,
             ),
         )
