@@ -36,6 +36,10 @@ mypy ubt_os/ --ignore-missing-imports
 
 # Security scan (excludes obsidian_cron.py intentionally)
 bandit -r ubt_os/ -ll -x ubt_os/utils/obsidian_cron.py
+pip-audit -r deploy/requirements.txt --progress-spinner off
+
+# Dashboard production dependency advisories
+cd dashboard && npm audit --omit=dev --audit-level=high
 
 # Start the agent server
 python -m ubt_os.main
@@ -48,7 +52,8 @@ docker compose up -d
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every push: **ruff → mypy → pytest →
-bandit**. All must stay green.
+bandit + pip-audit → dashboard npm audit/lint/test/build/bundle guard**. All
+must stay green. Dependabot checks Python, npm, and GitHub Actions weekly.
 
 ---
 
