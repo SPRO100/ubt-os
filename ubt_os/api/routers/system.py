@@ -26,6 +26,7 @@ async def info(request: Request) -> ApiInfoResponse:
             encrypted_tokens_v2=flags.encrypted_tokens_v2,
             tls_hsts=flags.tls_hsts,
             webhook_signature_v2=flags.webhook_signature_v2,
+            security_audit_v2=flags.security_audit_v2,
         ),
         trace_id=trace_id_for(request),
     )
