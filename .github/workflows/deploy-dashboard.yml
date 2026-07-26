@@ -1,15 +1,27 @@
 name: Deploy Dashboard
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "dashboard/**"
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type deploy-production-bff"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-dashboard
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      inputs.confirmation == 'deploy-production-bff'
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v4
 
@@ -19,11 +31,12 @@ jobs:
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
 
-      - name: Build React app
+      - name: Verify BFF production artifact
         working-directory: dashboard
         run: |
           npm ci
-          npm run build
+          npm test -- --run
+          npm run check:bff-bundle
 
       - name: Deploy to server via SSH
         uses: appleboy/ssh-action@v1
@@ -32,17 +45,9 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           script: |
-            set -e
+            set -Eeuo pipefail
             cd /opt/ubt-os
-            # dashboard-static — артефакты сборки; сбрасываем, чтобы pull не падал
-            git checkout -- dashboard-static/ 2>/dev/null || true
-            git fetch origin main
-            git checkout main
-            git pull origin main
-            cd dashboard
-            # vite лежит в devDependencies — ставим всё, без --omit=dev
-            npm ci
-            npm run build
-            # nginx (docker) и ubt-dashboard (systemd) раздают dashboard-static/
-            cp -r dist/* ../dashboard-static/
-            echo "Dashboard deployed OK"
+            set -a
+            . ./.env
+            set +a
+            bash scripts/deploy-dashboard.sh

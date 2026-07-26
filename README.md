@@ -561,6 +561,15 @@ Legacy build сохранён отдельно для rollback до RLS. См.
 [`ADR 0010`](docs/adr/0010-phase1-rls-deny-by-default.md) и
 [`RLS runbook`](docs/runbooks/rls-rollout.md).
 
+Production ingress использует только
+[`deploy/nginx-tls.conf.template`](deploy/nginx-tls.conf.template): HTTP
+оставлен для ACME и `308` redirect, dashboard/API работают на TLS 1.2/1.3,
+LiteLLM и остальные control-plane порты не публикуются. HSTS включается
+отдельно после проверки сертификата и renewal. Автоматический deploy по push
+отключён; production workflow требует ручного подтверждения и всегда
+публикует BFF bundle. См. [`ADR 0011`](docs/adr/0011-tls-and-closed-control-plane.md)
+и [`TLS runbook`](docs/runbooks/tls-control-plane-rollout.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
