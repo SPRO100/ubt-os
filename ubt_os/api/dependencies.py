@@ -79,6 +79,16 @@ async def require_domain_v2_enabled(request: Request) -> None:
         raise ApiProblem(404, "domain_v2_disabled", "Domain API is disabled")
 
 
+async def require_orchestrator_v3_enabled(request: Request) -> None:
+    await require_domain_v2_enabled(request)
+    if not get_settings(request).security.flags.orchestrator_v3:
+        raise ApiProblem(
+            404,
+            "orchestrator_v3_disabled",
+            "Orchestrator control plane is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins

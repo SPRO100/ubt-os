@@ -693,6 +693,19 @@ described in
 [`ADR 0017`](docs/adr/0017-server-tasks-durable-jobs.md) and the
 [`Phase 2 operations runbook`](docs/runbooks/phase2-operations-rollout.md).
 
+### Policy-aware orchestrator control plane (Phase 3)
+
+`deploy/18_orchestrator_control_plane.sql` adds Strategy Lab and project-bound
+threads, immutable-policy action checks, autonomy levels, approvals, execution
+records, append-only audit, and workspace emergency pause. Approved or bounded
+actions become durable `orchestrator.action` jobs. The dedicated claim RPC
+returns no work while paused, and the worker executes only registered handlers.
+
+The rollout is disabled by default with `ORCHESTRATOR_V3=false`. Migration,
+canary, runtime rollback, and empty-only compensation are described in
+[`ADR 0018`](docs/adr/0018-orchestrator-control-plane.md) and the
+[`Phase 3 runbook`](docs/runbooks/orchestrator-control-rollout.md).
+
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:
 аутентификация (dual-auth), compliance-regex (L1), парсинг JSON из LLM,
 circuit breaker, логирование, vault-path, warmup manager (A28, Supabase

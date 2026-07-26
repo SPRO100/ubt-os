@@ -1,31 +1,11 @@
 """Postgres-backed durable job lease operations for server workers."""
 from __future__ import annotations
 
-import re
 from typing import Any
 from uuid import UUID
 
 from ubt_os.api.errors import ApiProblem
-
-_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]+")
-_CREDENTIAL_URL = re.compile(
-    r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@"
-)
-_SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(authorization|cookie|password|secret|token|api[_-]?key)"
-    r"\s*[:=]\s*[^\s,;]+"
-)
-_LONG_SECRET_SHAPE = re.compile(r"\b[A-Za-z0-9_-]{40,}\b")
-
-
-def sanitize_job_error_summary(value: str) -> str:
-    """Bound and redact provider/connection details before persistence."""
-    normalized = _CONTROL_CHARACTERS.sub(" ", value).strip()
-    normalized = _CREDENTIAL_URL.sub(r"\1[redacted]@", normalized)
-    normalized = _SECRET_ASSIGNMENT.sub(r"\1=[redacted]", normalized)
-    normalized = _LONG_SECRET_SHAPE.sub("[redacted]", normalized)
-    normalized = " ".join(normalized.split())
-    return (normalized or "Worker operation failed")[:2000]
+from ubt_os.services.job_errors import sanitize_job_error_summary
 
 
 class DurableJobStore:
@@ -68,6 +48,23 @@ class DurableJobStore:
                 "p_worker_id": worker_id,
                 "p_lease_seconds": lease_seconds,
                 "p_job_type": job_type,
+            },
+            trace_id=trace_id,
+        )
+
+    async def claim_orchestrator_action(
+        self,
+        *,
+        worker_id: str,
+        lease_seconds: int = 60,
+        trace_id: str,
+    ) -> dict[str, Any] | None:
+        """Claim only policy-approved work while honoring emergency pause."""
+        return await self._optional_one(
+            "claim_orchestrator_action_v3",
+            {
+                "p_worker_id": worker_id,
+                "p_lease_seconds": lease_seconds,
             },
             trace_id=trace_id,
         )
