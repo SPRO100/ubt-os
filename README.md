@@ -79,7 +79,7 @@ Redis; база знаний — в Obsidian Vault с git-синхронизац
 
 - **🤖 Лаконичный цикл, без шума** — 13 агентов покрывают путь от идеи до конверсии, без ручного труда и без лишних поисковых/аналитических прогонов.
 - **🛡 Безопасность контента** — трёхуровневый Compliance Gate (regex L1 → Claude L2/L3) ловит запрещённые клеймы до публикации.
-- **🔐 Защищённый API** — двойная аутентификация (HMAC для n8n + Bearer для dashboard), настраиваемый CORS.
+- **🔐 Защищённый API** — timestamped HMAC с одноразовым Redis nonce для server-to-server вызовов, Bearer rollback внутри control plane и настраиваемый CORS.
 - **♻️ Отказоустойчивость** — circuit breaker, distributed lock, dead-letter queue, budget guard против перерасхода токенов.
 - **📈 Риски** — risk-скоринг аккаунтов в реальном времени, авто-пауза при критичных сигналах.
 - **🧠 Синтез знаний раз в день** — A18 в конце дня (21:00) анализирует наши собственные результаты и пишет новое знание в `kb_entries`.
@@ -452,7 +452,10 @@ SUPABASE_SERVICE_KEY=...       # service_role key (только сервер!)
 REDIS_URL=...                  # Upstash Redis
 
 # Безопасность
-WEBHOOK_SECRET=...             # HMAC-подпись вебхуков n8n
+WEBHOOK_SECRET=...             # HMAC-подпись server-to-server запросов
+WEBHOOK_SIGNATURE_V2=false     # true после signed-request canary
+WEBHOOK_MAX_CLOCK_SKEW_SECONDS=300
+WEBHOOK_REPLAY_TTL_SECONDS=660
 AGENTS_API_TOKEN=...           # Bearer-токен для dashboard
 CORS_ALLOW_ORIGINS=https://... # явный allowlist доменов dashboard
 SECURITY_STRICT_AUTH=true      # default-deny при отсутствии ключей
@@ -489,7 +492,7 @@ DEEPGRAM_API_KEY=...           # A34 word-тайминги для субтитр
 
 | Источник | Механизм | Заголовок | Ключ |
 |----------|----------|-----------|------|
-| n8n / сервер | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
+| n8n / сервер | Timestamped HMAC-SHA256 + Redis nonce | `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Nonce` | `WEBHOOK_SECRET` |
 | Dashboard / браузер | Bearer-токен | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
 
 По умолчанию сервер работает в режиме **default-deny**: если ключи не заданы,

@@ -38,6 +38,7 @@ class RolloutFlagsResponse(ApiModel):
     rls_enforced: bool
     encrypted_tokens_v2: bool
     tls_hsts: bool
+    webhook_signature_v2: bool
 
 
 class ApiInfoResponse(ApiModel):

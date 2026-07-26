@@ -35,6 +35,10 @@ from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.supabase_data import SupabaseDataClient
 from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
+from ubt_os.services.webhook_replay import (
+    AsyncRedisWebhookReplayStore,
+    AsyncWebhookReplayStore,
+)
 
 DependencyChecker = Callable[[], DependencyHealth]
 
@@ -45,6 +49,7 @@ def create_app(
     dependency_checker: DependencyChecker | None = None,
     legacy_client: LegacyApiClient | None = None,
     idempotency_store: IdempotencyStore | None = None,
+    webhook_replay_store: AsyncWebhookReplayStore | None = None,
     dashboard_auth: DashboardAuthProvider | None = None,
     n8n_client: N8nApiClient | None = None,
     supabase_data_client: SupabaseDataClient | None = None,
@@ -55,6 +60,10 @@ def create_app(
         gateway_settings.redis_url,
         gateway_settings.idempotency_ttl_seconds,
     )
+    owns_webhook_replay_store = webhook_replay_store is None
+    replay_store = webhook_replay_store or AsyncRedisWebhookReplayStore(
+        gateway_settings.redis_url,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -64,6 +73,11 @@ def create_app(
             RedisIdempotencyStore,
         ):
             await mutation_store.aclose()
+        if owns_webhook_replay_store and isinstance(
+            replay_store,
+            AsyncRedisWebhookReplayStore,
+        ):
+            await replay_store.aclose()
 
     app = FastAPI(
         title="UBT OS API",
@@ -78,6 +92,7 @@ def create_app(
     app.state.dependency_checker = dependency_checker or check_dependencies
     app.state.legacy_client = legacy_client or LegacyApiClient(gateway_settings)
     app.state.idempotency_store = mutation_store
+    app.state.webhook_replay_store = replay_store
     app.state.dashboard_auth = dashboard_auth or SupabaseAuthClient(
         gateway_settings.dashboard_session
     )
@@ -108,6 +123,8 @@ def create_app(
             "Idempotency-Key",
             "X-Request-Id",
             "X-Webhook-Signature",
+            "X-Webhook-Timestamp",
+            "X-Webhook-Nonce",
         ],
     )
     app.add_middleware(

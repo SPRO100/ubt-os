@@ -22,9 +22,13 @@ from ubt_os.core.logging_config import setup_logging, set_request_id
 from ubt_os.core.database import get_db as _create_db_client
 from ubt_os.core.security import (
     SecuritySettings,
-    is_authorized,
     is_public_endpoint,
     normalize_path,
+    verify_authorization,
+)
+from ubt_os.services.webhook_replay import (
+    RedisWebhookReplayStore,
+    WebhookReplayUnavailable,
 )
 
 setup_logging()
@@ -240,17 +244,59 @@ def _parse_file_bytes(raw_bytes: bytes, filename: str,
 class WebhookHandler(BaseHTTPRequestHandler):
     """Принимает POST-запросы от n8n и запускает нужный пайплайн."""
 
+    webhook_replay_store: RedisWebhookReplayStore | None = None
+
     def _authorized(self, raw_body: bytes) -> bool:
         """Двойная аутентификация POST-запросов:
 
-        - n8n / серверные вызовы → HMAC-SHA256 подпись (заголовок X-Webhook-Signature, ключ WEBHOOK_SECRET)
+        - n8n / серверные вызовы → timestamped HMAC-SHA256 + Redis nonce
+          (X-Webhook-Signature / Timestamp / Nonce, ключ WEBHOOK_SECRET)
         - dashboard / браузер     → Bearer-токен (заголовок Authorization, ключ AGENTS_API_TOKEN)
 
-        Достаточно пройти любой из путей. Если оба ключа отсутствуют, запрос
-        блокируется по умолчанию. SECURITY_STRICT_AUTH=false временно возвращает
-        legacy dev-режим как аварийный rollback.
+        Достаточно пройти любой из путей. WEBHOOK_SIGNATURE_V2=false сохраняет
+        legacy raw-body HMAC на время миграции. Если оба ключа отсутствуют,
+        запрос блокируется по умолчанию. SECURITY_STRICT_AUTH=false временно
+        возвращает legacy dev-режим как аварийный rollback.
         """
-        return is_authorized(self.headers, raw_body, SecuritySettings.from_env())
+        self._auth_failure = (401, "unauthorized")
+        settings = SecuritySettings.from_env()
+        verification = verify_authorization(
+            self.headers,
+            raw_body,
+            settings,
+            method=getattr(self, "command", "POST"),
+            target=getattr(self, "path", "/"),
+        )
+        if not verification.authorized:
+            return False
+        if verification.kind != "hmac-v1":
+            return True
+        if verification.replay_key is None or self.webhook_replay_store is None:
+            self._auth_failure = (
+                503,
+                "webhook_replay_protection_unavailable",
+            )
+            return False
+        try:
+            claimed = self.webhook_replay_store.reserve(
+                verification.replay_key,
+                settings.webhook_replay_ttl_seconds,
+            )
+        except WebhookReplayUnavailable:
+            self._auth_failure = (
+                503,
+                "webhook_replay_protection_unavailable",
+            )
+            return False
+        if not claimed:
+            self._auth_failure = (409, "webhook_replay_detected")
+            return False
+        return True
+
+    def _reject_authentication(self, request_id: str) -> None:
+        code, error = getattr(self, "_auth_failure", (401, "unauthorized"))
+        _METRICS["webhook_requests_unauthorized"] += 1
+        self._respond(code, {"error": error, "request_id": request_id})
 
     def _start_request_context(self) -> str:
         request_id = self.headers.get("X-Request-Id") or str(uuid.uuid4())[:8]
@@ -292,8 +338,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
 
         clean_path = normalize_path(self.path)
         if not is_public_endpoint("POST", clean_path) and not self._authorized(raw_body):
-            _METRICS["webhook_requests_unauthorized"] += 1
-            self._respond(401, {"error": "unauthorized", "request_id": request_id})
+            self._reject_authentication(request_id)
             logger.warning("Webhook: отклонён — провал аутентификации", extra={"path": self.path})
             return
 
@@ -370,8 +415,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
         request_id = self._start_request_context()
         clean_path = normalize_path(self.path)
         if not is_public_endpoint("GET", clean_path) and not self._authorized(b""):
-            _METRICS["webhook_requests_unauthorized"] += 1
-            self._respond(401, {"error": "unauthorized", "request_id": request_id})
+            self._reject_authentication(request_id)
             return
 
         if clean_path == "/health/live":
@@ -427,7 +471,8 @@ class WebhookHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, Authorization, X-Webhook-Signature, X-Request-Id",
+            "Content-Type, Authorization, X-Webhook-Signature, "
+            "X-Webhook-Timestamp, X-Webhook-Nonce, X-Request-Id",
         )
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1361,6 +1406,8 @@ def main():
             "all protected endpoints will reject requests"
         )
     logger.info(f"UBT OS запущен на {host}:{port}")
+    replay_store = RedisWebhookReplayStore(os.getenv("REDIS_URL"))
+    WebhookHandler.webhook_replay_store = replay_store
     server = ThreadingHTTPServer((host, port), WebhookHandler)
 
     def _shutdown(signum, frame):
@@ -1373,8 +1420,13 @@ def main():
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
 
-    server.serve_forever()
-    logger.info("UBT OS: сервер остановлен")
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        replay_store.close()
+        WebhookHandler.webhook_replay_store = None
+        logger.info("UBT OS: сервер остановлен")
 
 
 if __name__ == "__main__":

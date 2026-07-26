@@ -16,7 +16,9 @@ from ubt_os.api.contracts import OrchestratorChatRequest
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.core.security import signed_webhook_headers
 from ubt_os.services.health import DependencyHealth, check_dependencies
+from ubt_os.services.webhook_replay import WebhookReplayUnavailable
 
 
 def _settings(**overrides: str) -> GatewaySettings:
@@ -84,12 +86,29 @@ class FakeIdempotencyStore:
         return result
 
 
+class FakeWebhookReplayStore:
+    def __init__(self, *, unavailable: bool = False) -> None:
+        self.keys: set[str] = set()
+        self.unavailable = unavailable
+
+    async def reserve(self, key: str, ttl_seconds: int) -> bool:
+        if self.unavailable:
+            raise WebhookReplayUnavailable(
+                "Webhook replay store is unavailable"
+            )
+        if key in self.keys:
+            return False
+        self.keys.add(key)
+        return True
+
+
 def _client(
     settings: GatewaySettings | None = None,
     *,
     health: DependencyHealth | None = None,
     legacy: FakeLegacyClient | None = None,
     idempotency: FakeIdempotencyStore | None = None,
+    webhook_replay: FakeWebhookReplayStore | None = None,
     raise_server_exceptions: bool = True,
 ) -> TestClient:
     result = health or DependencyHealth(supabase="ok", redis="ok")
@@ -98,6 +117,7 @@ def _client(
         dependency_checker=lambda: result,
         legacy_client=legacy or FakeLegacyClient(),  # type: ignore[arg-type]
         idempotency_store=idempotency or FakeIdempotencyStore(),
+        webhook_replay_store=webhook_replay or FakeWebhookReplayStore(),
     )
     return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
@@ -170,6 +190,7 @@ def test_authenticated_system_info_reports_rollout_state():
     assert body["api_version"] == "v1"
     assert body["legacy_compatibility"] is True
     assert body["flags"]["new_api"] is True
+    assert body["flags"]["webhook_signature_v2"] is False
     assert body["trace_id"] == "trace-info-1"
 
 
@@ -224,6 +245,107 @@ def test_orchestrator_contract_accepts_existing_hmac():
         )
 
     assert response.status_code == 200
+
+
+def test_orchestrator_accepts_signed_webhook_once_and_rejects_replay():
+    secret = "webhook-secret"
+    settings = _settings(
+        AGENTS_API_TOKEN="",
+        WEBHOOK_SECRET=secret,
+        WEBHOOK_SIGNATURE_V2="true",
+    )
+    payload = {"vertical_id": "project-1", "message": "Запусти", "history": []}
+    raw_body = json.dumps(payload, separators=(",", ":")).encode()
+    headers = {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "signed-request-1",
+        **signed_webhook_headers(
+            secret,
+            raw_body,
+            method="POST",
+            target="/api/v1/orchestrator/chat",
+            nonce="gateway-replay-test-0001",
+        ),
+    }
+    replay_store = FakeWebhookReplayStore()
+
+    with _client(settings, webhook_replay=replay_store) as client:
+        first = client.post(
+            "/api/v1/orchestrator/chat",
+            headers=headers,
+            content=raw_body,
+        )
+        replay = client.post(
+            "/api/v1/orchestrator/chat",
+            headers=headers,
+            content=raw_body,
+        )
+
+    assert first.status_code == 200
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "webhook_replay_detected"
+
+
+def test_signed_webhook_fails_closed_when_replay_store_is_unavailable():
+    secret = "webhook-secret"
+    settings = _settings(
+        AGENTS_API_TOKEN="",
+        WEBHOOK_SECRET=secret,
+        WEBHOOK_SIGNATURE_V2="true",
+    )
+    raw_body = b'{"vertical_id":"project-1","message":"run"}'
+    headers = {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "signed-request-2",
+        **signed_webhook_headers(
+            secret,
+            raw_body,
+            method="POST",
+            target="/api/v1/orchestrator/chat",
+            nonce="gateway-unavailable-0001",
+        ),
+    }
+
+    with _client(
+        settings,
+        webhook_replay=FakeWebhookReplayStore(unavailable=True),
+    ) as client:
+        response = client.post(
+            "/api/v1/orchestrator/chat",
+            headers=headers,
+            content=raw_body,
+        )
+
+    assert response.status_code == 503
+    assert (
+        response.json()["error"]["code"]
+        == "webhook_replay_protection_unavailable"
+    )
+
+
+def test_signature_rollout_flag_rejects_raw_body_legacy_hmac():
+    secret = "webhook-secret"
+    settings = _settings(
+        AGENTS_API_TOKEN="",
+        WEBHOOK_SECRET=secret,
+        WEBHOOK_SIGNATURE_V2="true",
+    )
+    raw_body = b'{"vertical_id":"project-1","message":"run"}'
+    signature = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+
+    with _client(settings) as client:
+        response = client.post(
+            "/api/v1/orchestrator/chat",
+            headers={
+                "Content-Type": "application/json",
+                "Idempotency-Key": "legacy-hmac-disabled-1",
+                "X-Webhook-Signature": signature,
+            },
+            content=raw_body,
+        )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
 
 
 def test_orchestrator_requires_idempotency_key():
