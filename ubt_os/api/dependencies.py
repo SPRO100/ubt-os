@@ -119,6 +119,16 @@ async def require_publication_v6_enabled(request: Request) -> None:
         )
 
 
+async def require_attribution_v7_enabled(request: Request) -> None:
+    await require_publication_v6_enabled(request)
+    if not get_settings(request).security.flags.attribution_v7:
+        raise ApiProblem(
+            404,
+            "attribution_v7_disabled",
+            "Attribution and economics are disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins

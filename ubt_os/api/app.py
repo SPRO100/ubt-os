@@ -21,6 +21,7 @@ from ubt_os.api.errors import (
 from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
 from ubt_os.api.routers import (
+    attribution,
     auth,
     dashboard,
     dashboard_data,
@@ -36,6 +37,9 @@ from ubt_os.api.routers import (
 )
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
+from ubt_os.services.attribution import AttributionStore
+from ubt_os.services.attribution_adapters import AttributionAdapterRegistry
+from ubt_os.services.attribution_privacy import AttributionPrivacy
 from ubt_os.services.content_v3 import ContentV3Store
 from ubt_os.services.domain import DomainStore
 from ubt_os.services.durable_jobs import DurableJobStore
@@ -78,6 +82,8 @@ def create_app(
     project_brain_store: ProjectBrainStore | None = None,
     content_v3_store: ContentV3Store | None = None,
     publication_store: PublicationStore | None = None,
+    attribution_store: AttributionStore | None = None,
+    attribution_adapter_registry: AttributionAdapterRegistry | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -148,6 +154,13 @@ def create_app(
     )
     app.state.content_v3_store = content_v3_store or ContentV3Store(data_client)
     app.state.publication_store = publication_store or PublicationStore(data_client)
+    app.state.attribution_store = attribution_store or AttributionStore(data_client)
+    app.state.attribution_privacy = AttributionPrivacy(
+        gateway_settings.attribution_privacy
+    )
+    app.state.attribution_adapter_registry = (
+        attribution_adapter_registry or AttributionAdapterRegistry()
+    )
 
     cors_origins = [
         origin
@@ -189,6 +202,10 @@ def create_app(
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(health.public_router, prefix="/api/v1", tags=["health"])
+    app.include_router(
+        attribution.public_router,
+        tags=["attribution-v7"],
+    )
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(
         dashboard.router,
@@ -251,6 +268,21 @@ def create_app(
         publication.mutation_router,
         prefix="/api/v1",
         tags=["publication-v6"],
+    )
+    app.include_router(
+        attribution.read_router,
+        prefix="/api/v1",
+        tags=["attribution-v7"],
+    )
+    app.include_router(
+        attribution.mutation_router,
+        prefix="/api/v1",
+        tags=["attribution-v7"],
+    )
+    app.include_router(
+        attribution.ingest_router,
+        prefix="/api/v1",
+        tags=["attribution-v7"],
     )
 
     protected = APIRouter(

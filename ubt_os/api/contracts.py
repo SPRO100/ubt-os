@@ -44,6 +44,8 @@ class RolloutFlagsResponse(ApiModel):
     orchestrator_v3: bool
     project_brain_v4: bool
     content_v3: bool
+    publication_v6: bool
+    attribution_v7: bool
 
 
 class ApiInfoResponse(ApiModel):

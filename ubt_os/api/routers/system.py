@@ -31,6 +31,8 @@ async def info(request: Request) -> ApiInfoResponse:
             orchestrator_v3=flags.orchestrator_v3,
             project_brain_v4=flags.project_brain_v4,
             content_v3=flags.content_v3,
+            publication_v6=flags.publication_v6,
+            attribution_v7=flags.attribution_v7,
         ),
         trace_id=trace_id_for(request),
     )
