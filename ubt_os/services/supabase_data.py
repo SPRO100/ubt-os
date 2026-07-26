@@ -255,6 +255,104 @@ class SupabaseDataClient:
             trace_id=trace_id,
         )
 
+    async def call_rpc(
+        self,
+        function_name: str,
+        arguments: dict[str, Any],
+        *,
+        trace_id: str,
+    ) -> list[dict[str, Any]]:
+        if _TABLE_PATTERN.fullmatch(function_name) is None:
+            raise ApiProblem(
+                500,
+                "dashboard_data_contract_error",
+                "Dashboard data contract is invalid",
+            )
+        headers = {
+            "X-Request-Id": trace_id,
+            "Content-Type": "application/json",
+            "Prefer": "return=representation",
+            **self._headers(),
+        }
+        try:
+            async with httpx.AsyncClient(
+                base_url=f"{self.settings.supabase_url}/rest/v1/",
+                timeout=self.settings.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.post(
+                    f"rpc/{function_name}",
+                    headers=headers,
+                    json=arguments,
+                )
+            response.raise_for_status()
+        except ApiProblem:
+            raise
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            logger.warning(
+                "Supabase RPC rejected",
+                extra={
+                    "function": function_name,
+                    "status_code": status_code,
+                    "trace_id": trace_id,
+                },
+            )
+            if status_code == 409:
+                raise ApiProblem(
+                    409,
+                    "dashboard_data_conflict",
+                    "Dashboard data conflicts with an existing record",
+                ) from None
+            if status_code in {400, 404, 422}:
+                raise ApiProblem(
+                    422,
+                    "dashboard_data_mutation_rejected",
+                    "Dashboard data mutation was rejected",
+                ) from None
+            raise ApiProblem(
+                502,
+                "dashboard_data_upstream_error",
+                "Dashboard data service is unavailable",
+            ) from None
+        except httpx.HTTPError:
+            logger.warning(
+                "Supabase RPC failed",
+                extra={"function": function_name, "trace_id": trace_id},
+                exc_info=True,
+            )
+            raise ApiProblem(
+                502,
+                "dashboard_data_upstream_error",
+                "Dashboard data service is unavailable",
+            ) from None
+
+        if len(response.content) > self.settings.max_response_bytes:
+            raise ApiProblem(
+                502,
+                "dashboard_data_response_too_large",
+                "Dashboard data response exceeded its limit",
+            )
+        try:
+            payload = response.json()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            ) from None
+        if (
+            not isinstance(payload, list)
+            or len(payload) > 100
+            or any(not isinstance(row, dict) for row in payload)
+        ):
+            raise ApiProblem(
+                502,
+                "dashboard_data_invalid_response",
+                "Dashboard data service returned an invalid response",
+            )
+        return payload
+
     async def rows(
         self,
         table: str,

@@ -25,12 +25,14 @@ from ubt_os.api.routers import (
     dashboard,
     dashboard_data,
     dashboard_mutations,
+    domain,
     health,
     orchestrator,
     system,
 )
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
+from ubt_os.services.domain import DomainStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.security_audit import (
@@ -61,6 +63,7 @@ def create_app(
     supabase_data_client: SupabaseDataClient | None = None,
     security_audit_writer: SecurityAuditWriter | None = None,
     telegram_identity_store: TelegramIdentityStore | None = None,
+    domain_store: DomainStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -121,6 +124,7 @@ def create_app(
     app.state.supabase_data_client = data_client
     app.state.security_audit_writer = audit_writer
     app.state.telegram_identity_store = identity_store
+    app.state.domain_store = domain_store or DomainStore(data_client)
 
     cors_origins = [
         origin
@@ -183,6 +187,8 @@ def create_app(
         prefix="/api/v1/dashboard/data",
         tags=["dashboard-data"],
     )
+    app.include_router(domain.read_router, prefix="/api/v1", tags=["domain"])
+    app.include_router(domain.mutation_router, prefix="/api/v1", tags=["domain"])
 
     protected = APIRouter(
         prefix="/api/v1",

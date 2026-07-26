@@ -41,6 +41,7 @@ class FeatureFlags:
     tls_hsts: bool = False
     webhook_signature_v2: bool = False
     security_audit_v2: bool = False
+    domain_v2: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> FeatureFlags:
@@ -63,4 +64,5 @@ class FeatureFlags:
                 "SECURITY_AUDIT_V2",
                 environ=environ,
             ),
+            domain_v2=env_flag("DOMAIN_V2", environ=environ),
         )

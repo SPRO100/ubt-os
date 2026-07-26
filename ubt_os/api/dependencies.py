@@ -73,6 +73,12 @@ async def require_dashboard_bff_enabled(request: Request) -> None:
         raise ApiProblem(404, "dashboard_bff_disabled", "Dashboard BFF is disabled")
 
 
+async def require_domain_v2_enabled(request: Request) -> None:
+    await require_dashboard_bff_enabled(request)
+    if not get_settings(request).security.flags.domain_v2:
+        raise ApiProblem(404, "domain_v2_disabled", "Domain API is disabled")
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins
