@@ -43,6 +43,9 @@ jobs:
       - name: Unit tests
         run: pytest tests/ -v --tb=short
 
+      - name: Validate Phase 1 security evidence
+        run: python -m ubt_os.cli.phase1_security_gate
+
       - name: Validate production nginx TLS template
         run: bash scripts/test-nginx-config.sh
 
