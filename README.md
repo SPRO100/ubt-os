@@ -665,6 +665,20 @@ environment-specific probes in the
 [`external security checklist`](docs/security/phase1-external-security-checklist.md)
 are independently recorded as passed.
 
+### Canonical workspace/project domain (Phase 2)
+
+`deploy/16_domain_foundation.sql` adds workspace tenancy, members/roles,
+canonical projects, markets, campaigns, sources/offers, the extensible
+monetization catalog, and immutable policy versions beside legacy
+`vertical_configs`. The typed `/api/v1/workspaces/...` routes are hidden by
+default with `DOMAIN_V2=false`; mutations are server-side, idempotent,
+workspace-authorized, and audited.
+
+Migration, isolation canary, rollout, and non-destructive rollback are
+described in
+[`ADR 0016`](docs/adr/0016-phase2-domain-foundation.md) and the
+[`domain foundation runbook`](docs/runbooks/domain-foundation-rollout.md).
+
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:
 аутентификация (dual-auth), compliance-regex (L1), парсинг JSON из LLM,
 circuit breaker, логирование, vault-path, warmup manager (A28, Supabase

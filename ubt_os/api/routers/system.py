@@ -27,6 +27,7 @@ async def info(request: Request) -> ApiInfoResponse:
             tls_hsts=flags.tls_hsts,
             webhook_signature_v2=flags.webhook_signature_v2,
             security_audit_v2=flags.security_audit_v2,
+            domain_v2=flags.domain_v2,
         ),
         trace_id=trace_id_for(request),
     )

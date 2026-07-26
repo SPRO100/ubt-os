@@ -137,6 +137,15 @@ IDs to Supabase Auth UUIDs but does not itself grant access; no Telegram
 commands are exposed until workspace membership and policy checks exist. See
 ADR 0015 and `docs/runbooks/security-foundation-rollout.md`.
 
+Phase 2 canonical domain routes are hidden by `DOMAIN_V2=false`. Migration 16
+adds tenant-scoped `workspaces`, canonical `projects`, `markets`, `campaigns`,
+sources/offers, and immutable project policy versions beside legacy
+`vertical_configs`. Writes require the BFF session, trusted Origin,
+idempotency, workspace role, and audit; composite foreign keys also prevent
+cross-workspace relations. Do not dual-write or remove legacy projects until
+separate parity evidence exists. See ADR 0016 and
+`docs/runbooks/domain-foundation-rollout.md`.
+
 The v1 gateway uses the same compatibility credentials but adds Pydantic
 contracts, structured traceable errors, a protected OpenAPI schema, and Redis
 idempotency for mutations. `POST /api/v1/orchestrator/chat` requires an
@@ -419,7 +428,7 @@ Security: `WEBHOOK_SECRET`, `WEBHOOK_SIGNATURE_V2` (default `false`),
 `WEBHOOK_REPLAY_TTL_SECONDS` (default `660`), `AGENTS_API_TOKEN`,
 `CORS_ALLOW_ORIGINS`, `SECURITY_STRICT_AUTH` (default `true`),
 `MAX_REQUEST_BODY_BYTES`, `SECURITY_AUDIT_V2` (default `false`),
-`AGENTS_HOST` (default `0.0.0.0`).
+`DOMAIN_V2` (default `false`), `AGENTS_HOST` (default `0.0.0.0`).
 
 Versioned gateway: `API_HOST`/`API_PORT` (defaults `0.0.0.0:8081`),
 `LEGACY_API_BASE_URL` (default `http://agents:8080`),

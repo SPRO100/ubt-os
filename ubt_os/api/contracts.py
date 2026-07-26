@@ -40,6 +40,7 @@ class RolloutFlagsResponse(ApiModel):
     tls_hsts: bool
     webhook_signature_v2: bool
     security_audit_v2: bool
+    domain_v2: bool
 
 
 class ApiInfoResponse(ApiModel):
