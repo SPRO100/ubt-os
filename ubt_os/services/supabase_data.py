@@ -1,11 +1,11 @@
-"""Server-only Supabase REST adapter for allowlisted dashboard reads."""
+"""Server-only Supabase REST adapter for allowlisted dashboard data access."""
 from __future__ import annotations
 
 import json
 import logging
 import re
 from decimal import Decimal, InvalidOperation
-from typing import TypeAlias
+from typing import Any, Literal, TypeAlias
 
 import httpx
 
@@ -96,6 +96,145 @@ class SupabaseDataClient:
                 "Dashboard data response exceeded its limit",
             )
         return response
+
+    async def _write(
+        self,
+        method: Literal["POST", "PATCH", "DELETE"],
+        table: str,
+        params: QueryParams,
+        *,
+        trace_id: str,
+        body: dict[str, Any] | list[dict[str, Any]] | None = None,
+        prefer: str = "return=minimal",
+    ) -> None:
+        if _TABLE_PATTERN.fullmatch(table) is None:
+            raise ApiProblem(
+                500,
+                "dashboard_data_contract_error",
+                "Dashboard data contract is invalid",
+            )
+        headers = {
+            "X-Request-Id": trace_id,
+            "Content-Type": "application/json",
+            "Prefer": prefer,
+            **self._headers(),
+        }
+        try:
+            async with httpx.AsyncClient(
+                base_url=f"{self.settings.supabase_url}/rest/v1/",
+                timeout=self.settings.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = await client.request(
+                    method,
+                    table,
+                    params=params,
+                    headers=headers,
+                    json=body,
+                )
+            response.raise_for_status()
+        except ApiProblem:
+            raise
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            logger.warning(
+                "Supabase dashboard mutation rejected",
+                extra={
+                    "method": method,
+                    "table": table,
+                    "status_code": status_code,
+                    "trace_id": trace_id,
+                },
+            )
+            if status_code == 409:
+                raise ApiProblem(
+                    409,
+                    "dashboard_data_conflict",
+                    "Dashboard data conflicts with an existing record",
+                ) from None
+            if status_code in {400, 404, 422}:
+                raise ApiProblem(
+                    422,
+                    "dashboard_data_mutation_rejected",
+                    "Dashboard data mutation was rejected",
+                ) from None
+            raise ApiProblem(
+                502,
+                "dashboard_data_upstream_error",
+                "Dashboard data service is unavailable",
+            ) from None
+        except httpx.HTTPError:
+            logger.warning(
+                "Supabase dashboard mutation failed",
+                extra={
+                    "method": method,
+                    "table": table,
+                    "trace_id": trace_id,
+                },
+                exc_info=True,
+            )
+            raise ApiProblem(
+                502,
+                "dashboard_data_upstream_error",
+                "Dashboard data service is unavailable",
+            ) from None
+
+        if len(response.content) > self.settings.max_response_bytes:
+            raise ApiProblem(
+                502,
+                "dashboard_data_response_too_large",
+                "Dashboard data response exceeded its limit",
+            )
+
+    async def insert_rows(
+        self,
+        table: str,
+        rows: dict[str, Any] | list[dict[str, Any]],
+        *,
+        trace_id: str,
+        ignore_duplicates: bool = False,
+    ) -> None:
+        prefer = "return=minimal"
+        if ignore_duplicates:
+            prefer += ",resolution=ignore-duplicates"
+        await self._write(
+            "POST",
+            table,
+            [],
+            trace_id=trace_id,
+            body=rows,
+            prefer=prefer,
+        )
+
+    async def patch_rows(
+        self,
+        table: str,
+        params: QueryParams,
+        body: dict[str, Any],
+        *,
+        trace_id: str,
+    ) -> None:
+        await self._write(
+            "PATCH",
+            table,
+            params,
+            trace_id=trace_id,
+            body=body,
+        )
+
+    async def delete_rows(
+        self,
+        table: str,
+        params: QueryParams,
+        *,
+        trace_id: str,
+    ) -> None:
+        await self._write(
+            "DELETE",
+            table,
+            params,
+            trace_id=trace_id,
+        )
 
     async def rows(
         self,

@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchRows, insertRows, deleteRow, patchWhere, postAgents, runAgentAPI } from '../../api'
+import {
+  assignDashboardAccounts,
+  createDashboardAccount,
+  deleteDashboardAccount,
+  fetchRows,
+  importDashboardAccounts,
+  postAgents,
+  runAgentAPI,
+} from '../../api'
 import CollapsibleCard from '../CollapsibleCard'
 import { GEO_OPTIONS } from '../../lib/vertical'
 
@@ -94,7 +102,7 @@ export default function Accounts() {
     if (!acctId.trim()) { setMsg('❌ Укажи ID аккаунта'); return }
     setMsg('Сохраняю…')
     try {
-      await insertRows('accounts', { id: acctId, platform, status: 'new', proxy: proxy || null, publer_profile_id: publer || null, project_id: projectId || null })
+      await createDashboardAccount({ id: acctId, platform, status: 'new', proxy: proxy || null, publer_profile_id: publer || null, project_id: projectId || null })
       if (doWarmup) {
         setMsg('Регистрирую в A28…')
         try {
@@ -131,7 +139,7 @@ export default function Accounts() {
     if (!records.length) { setBulkMsg('❌ Нет корректных строк'); return }
     setBulkMsg(`Загружаю ${records.length} аккаунтов…`)
     try {
-      await insertRows('accounts', records, 'return=minimal,resolution=ignore-duplicates')
+      await importDashboardAccounts(records)
       setBulkMsg(`✅ Загружено ${records.length} аккаунтов`)
       if (bulkWarmup) {
         setBulkProg(`A28 прогрев: 0/${records.length}`)
@@ -186,7 +194,7 @@ export default function Accounts() {
     setFileImporting(true)
     setFileMsg(`Загружаю ${fileParsed.accounts.length} аккаунтов…`)
     try {
-      await insertRows('accounts', fileParsed.accounts, 'return=minimal,resolution=ignore-duplicates')
+      await importDashboardAccounts(fileParsed.accounts)
       setFileMsg(`✅ Загружено ${fileParsed.accounts.length} аккаунтов`)
       if (fileWarmup) {
         let done = 0
@@ -230,8 +238,7 @@ export default function Accounts() {
     if (!selected.size) return
     setAssigning(true); setAssignMsg('')
     try {
-      const ids = [...selected].map(id => `"${id}"`).join(',')
-      await patchWhere('accounts', `id=in.(${ids})`, { project_id: bulkAssignTo || null })
+      await assignDashboardAccounts([...selected], bulkAssignTo || null)
       setAccounts(prev => prev.map(a => selected.has(a.id) ? { ...a, project_id: bulkAssignTo || null } : a))
       setAssignMsg(`✅ Привязано ${selected.size} аккаунтов`)
       setSelected(new Set())
@@ -250,7 +257,7 @@ export default function Accounts() {
     if (!window.confirm(`Удалить аккаунт «${id}»? Это действие необратимо.`)) return
     setDeletingId(id)
     try {
-      await deleteRow('accounts', id)
+      await deleteDashboardAccount(id)
       forgetAccountLocally(id)
     } catch (e) {
       const isFkError = /23503|foreign key/i.test(e.message)

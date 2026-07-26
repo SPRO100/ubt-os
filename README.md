@@ -543,6 +543,15 @@ PostgREST table/query, а gateway использует server-only
 намеренно вынесены в следующие отдельные rollout-шаги. См.
 [`ADR 0008`](docs/adr/0008-dashboard-data-read-bff.md).
 
+Account/project mutations в BFF-режиме проходят только через семь типизированных
+маршрутов `/api/v1/dashboard/data/*`. Каждый write требует verified allowlisted
+cookie-session, trusted `Origin` и `Idempotency-Key`; gateway сам выбирает
+таблицу/фильтр и использует `SUPABASE_SERVICE_KEY`. Команда
+`npm run check:bff-bundle` также запрещает `/rest/v1`, Supabase URL/key markers
+и `apikey`, поэтому production BFF не содержит прямого PostgREST-доступа.
+Legacy build сохранён отдельно для rollback до RLS. См.
+[`ADR 0009`](docs/adr/0009-dashboard-data-mutation-bff.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)

@@ -129,6 +129,66 @@ describe('dashboard BFF client', () => {
     ])
   })
 
+  it('routes every account and project mutation through typed BFF endpoints', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      response(200, { status: 'ok', submitted: 1, resource_id: null }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    await api.createDashboardAccount({ id: 'account-1', platform: 'tiktok' })
+    await api.importDashboardAccounts([{ id: 'account-2', platform: 'facebook' }])
+    await api.assignDashboardAccounts(['account-1'], 'project-1')
+    await api.deleteDashboardAccount('account@example.com')
+    await api.createDashboardProject({ name: 'Project', category: 'affiliate' })
+    await api.renameDashboardProject('project-1', 'Renamed')
+    await api.deleteDashboardProject('project-1')
+
+    expect(fetchMock.mock.calls.map(call => [call[0], call[1].method])).toEqual([
+      ['/api/v1/dashboard/data/accounts', 'POST'],
+      ['/api/v1/dashboard/data/accounts/import', 'POST'],
+      ['/api/v1/dashboard/data/accounts/assignment', 'PATCH'],
+      ['/api/v1/dashboard/data/accounts/account%40example.com', 'DELETE'],
+      ['/api/v1/dashboard/data/projects', 'POST'],
+      ['/api/v1/dashboard/data/projects/project-1', 'PATCH'],
+      ['/api/v1/dashboard/data/projects/project-1', 'DELETE'],
+    ])
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options.credentials).toBe('include')
+      expect(options.headers['Idempotency-Key']).toBeTruthy()
+      expect(options.headers.apikey).toBeUndefined()
+      expect(options.headers.Authorization).toBeUndefined()
+    }
+  })
+
+  it('retries a mutation after refresh with the same idempotency key', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(401, {
+        error: { code: 'session_invalid', message: 'Session expired' },
+      }))
+      .mockResolvedValueOnce(response(200, {
+        user: { email: 'owner@example.com' },
+      }))
+      .mockResolvedValueOnce(response(200, {
+        status: 'ok',
+        submitted: 1,
+        resource_id: 'account-1',
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    await api.createDashboardAccount({ id: 'account-1', platform: 'tiktok' })
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      '/api/v1/dashboard/data/accounts',
+      '/api/v1/auth/refresh',
+      '/api/v1/dashboard/data/accounts',
+    ])
+    expect(
+      fetchMock.mock.calls[0][1].headers['Idempotency-Key'],
+    ).toBe(fetchMock.mock.calls[2][1].headers['Idempotency-Key'])
+  })
+
   it('uses the n8n BFF without reading or attaching a browser API key', async () => {
     localStorage.setItem('n8n_api_key', 'browser-n8n-secret')
     const fetchMock = vi.fn()

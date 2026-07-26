@@ -11,6 +11,13 @@ const forbidden = [
   '/n8n-api',
   '88.218.121.108:5678',
   'n8n_api_......',
+  '/rest/v1',
+  'VITE_SUPABASE_URL',
+  'VITE_SUPABASE_ANON_KEY',
+  'SUPABASE_ANON_KEY',
+  'sb_publishable_',
+  'ricuoztdelapexfpqsux',
+  'apikey',
 ]
 
 async function filesUnder(directory) {
@@ -33,9 +40,9 @@ for (const asset of assets) {
 }
 
 if (violations.length) {
-  console.error('BFF bundle contains forbidden legacy credential markers:')
+  console.error('BFF bundle contains forbidden browser credential/control-plane markers:')
   for (const violation of violations) console.error(`- ${violation}`)
   process.exitCode = 1
 } else {
-  console.log(`BFF bundle verified: ${assets.length} JavaScript asset(s), no legacy browser credential/control-plane markers.`)
+  console.log(`BFF bundle verified: ${assets.length} JavaScript asset(s), no direct credential/control-plane markers.`)
 }

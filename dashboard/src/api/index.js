@@ -1,23 +1,36 @@
 // Конфигурация через Vite env (VITE_*) с дефолтами на текущий сервер.
 // Переопредели в dashboard/.env (см. .env.example). Для работы за nginx без
 // порта задай VITE_AGENTS_SERVER="" — тогда запросы пойдут на тот же origin.
-const env = import.meta.env;
 const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
 export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
-export const API_BASE = stripSlash(env.VITE_API_BASE || "/api/v1");
-export const SUPABASE_URL = stripSlash(env.VITE_SUPABASE_URL || "https://ricuoztdelapexfpqsux.supabase.co");
-export const SUPABASE_ANON_KEY = env.VITE_SUPABASE_ANON_KEY || "sb_publishable_f_z6goLZoPN68j2N71wX6g_r6jNjrJt";
-const LEGACY_AGENTS_SERVER = env.VITE_AGENTS_SERVER !== undefined ? stripSlash(env.VITE_AGENTS_SERVER) : "http://88.218.121.108";
-export const AGENTS_SERVER = DASHBOARD_BFF_ENABLED ? "" : LEGACY_AGENTS_SERVER;
+export const API_BASE = stripSlash(import.meta.env.VITE_API_BASE || "/api/v1");
+export const SUPABASE_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? ""
+  : stripSlash(import.meta.env.VITE_SUPABASE_URL || "https://ricuoztdelapexfpqsux.supabase.co");
+export const SUPABASE_ANON_KEY = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? ""
+  : import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_f_z6goLZoPN68j2N71wX6g_r6jNjrJt";
+export const AGENTS_SERVER = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? ""
+  : import.meta.env.VITE_AGENTS_SERVER !== undefined
+    ? stripSlash(import.meta.env.VITE_AGENTS_SERVER)
+    : "http://88.218.121.108";
 // N8N_URL — прямая ссылка на админку n8n (кнопки "Открыть n8n →", импорт/редактирование
 // воркфлоу); порт 5678 не проксируется nginx, должен быть доступен напрямую.
-const LEGACY_N8N_URL = env.VITE_N8N_URL !== undefined ? stripSlash(env.VITE_N8N_URL) : "http://88.218.121.108:5678";
-export const N8N_URL = DASHBOARD_BFF_ENABLED ? "" : LEGACY_N8N_URL;
+export const N8N_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? ""
+  : import.meta.env.VITE_N8N_URL !== undefined
+    ? stripSlash(import.meta.env.VITE_N8N_URL)
+    : "http://88.218.121.108:5678";
 // N8N_API_BASE — для fetch() из дашборда (список/старт-стоп воркфлоу). Идёт через
 // nginx-прокси (/n8n-api/*, см. deploy/nginx.conf) на тот же origin — без этого
 // браузер бьётся либо в закрытый файрволом порт, либо в CORS от n8n.
-export const N8N_API_BASE = env.VITE_N8N_API_BASE !== undefined ? stripSlash(env.VITE_N8N_API_BASE) : "/n8n-api";
+export const N8N_API_BASE = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? ""
+  : import.meta.env.VITE_N8N_API_BASE !== undefined
+    ? stripSlash(import.meta.env.VITE_N8N_API_BASE)
+    : "/n8n-api";
 // Legacy rollback only. The BFF build cannot read or contain the n8n key.
 export const getN8nApiKey = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
   ? () => ""
@@ -35,10 +48,12 @@ export function agentsHeaders(extra = {}) {
   return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
 }
 
-const headers = {
-  apikey: SUPABASE_ANON_KEY,
-  Authorization: "Bearer " + SUPABASE_ANON_KEY,
-};
+const headers = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
+  ? {}
+  : {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: "Bearer " + SUPABASE_ANON_KEY,
+    };
 
 function fetchWithTimeout(url, options = {}, ms = 8000) {
   const ctrl = new AbortController();
@@ -143,6 +158,23 @@ export async function logoutDashboard() {
 export function createIdempotencyKey() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return `dashboard-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function dashboardDataMutation(path, method, body, ms = 20000) {
+  const options = {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": createIdempotencyKey(),
+    },
+  };
+  if (body !== undefined) options.body = JSON.stringify(body);
+  const response = await bffFetchWithSession(
+    `/dashboard/data${path}`,
+    options,
+    ms,
+  );
+  return requireJson(response);
 }
 
 export const DASHBOARD_ACTIONS = Object.freeze({
@@ -308,7 +340,7 @@ function dashboardDataPath(kind, name, params = new URLSearchParams()) {
 
 export async function countOf(table, filter = "") {
   try {
-    if (DASHBOARD_BFF_ENABLED) {
+    if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
       const metric = DASHBOARD_COUNT_METRICS[`${table}|${filter}`];
       if (!metric) throw new Error("Unsupported dashboard count query");
       const response = await bffFetchWithSession(
@@ -318,19 +350,20 @@ export async function countOf(table, filter = "") {
       );
       const data = await requireJson(response);
       return data.count;
+    } else {
+      const res = await fetchWithTimeout(
+        `${SUPABASE_URL}/rest/v1/${table}?select=id${filter}`,
+        { headers: { ...headers, Prefer: "count=exact" } }
+      );
+      const range = res.headers.get("content-range");
+      return range ? parseInt(range.split("/")[1] || "0", 10) : 0;
     }
-    const res = await fetchWithTimeout(
-      `${SUPABASE_URL}/rest/v1/${table}?select=id${filter}`,
-      { headers: { ...headers, Prefer: "count=exact" } }
-    );
-    const range = res.headers.get("content-range");
-    return range ? parseInt(range.split("/")[1] || "0", 10) : 0;
   } catch (e) { notifyApiError(`count:${table}`, e); return 0; }
 }
 
 export async function fetchRows(table, query) {
   try {
-    if (DASHBOARD_BFF_ENABLED) {
+    if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
       const request = dashboardRowsRequest(table, query);
       const response = await bffFetchWithSession(
         dashboardDataPath("rows", request.view, request.params),
@@ -339,17 +372,18 @@ export async function fetchRows(table, query) {
       );
       const data = await requireJson(response);
       return data.rows || [];
+    } else {
+      const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { headers });
+      return res.ok ? await res.json() : [];
     }
-    const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { headers });
-    return res.ok ? await res.json() : [];
   } catch (e) { notifyApiError(`fetch:${table}`, e); return []; }
 }
 
 // Сумма по столбцу через серверный aggregate PostgREST с fallback на клиентский
 // подсчёт (если агрегаты не включены в проекте Supabase).
 export async function sumColumn(table, column, filter = "") {
-  try {
-    if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    try {
       if (table !== "revenue_events" || column !== "net_amount" || filter) {
         throw new Error("Unsupported dashboard sum query");
       }
@@ -360,98 +394,110 @@ export async function sumColumn(table, column, filter = "") {
       );
       const data = await requireJson(response);
       return Number(data.total) || 0;
+    } catch (e) {
+      notifyApiError(`sum:${table}`, e);
+      return 0;
     }
-    const res = await fetchWithTimeout(
-      `${SUPABASE_URL}/rest/v1/${table}?select=total:${column}.sum()${filter}`,
-      { headers }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const total = data?.[0]?.total;
-      if (total !== undefined && total !== null) return parseFloat(total) || 0;
+  } else {
+    try {
+      const res = await fetchWithTimeout(
+        `${SUPABASE_URL}/rest/v1/${table}?select=total:${column}.sum()${filter}`,
+        { headers }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const total = data?.[0]?.total;
+        if (total !== undefined && total !== null) return parseFloat(total) || 0;
+      }
+    } catch (e) {
+      notifyApiError(`sum:${table}`, e);
     }
-  } catch (e) { notifyApiError(`sum:${table}`, e); }
-  // Fallback: тянем столбец и суммируем на клиенте (ограничено 10k)
-  const rows = await fetchRows(table, `select=${column}&limit=10000${filter}`);
-  return (rows || []).reduce((s, r) => s + (parseFloat(r[column]) || 0), 0);
+    // Legacy rollback: aggregate may be disabled, so sum the bounded row set.
+    const rows = await fetchRows(table, `select=${column}&limit=10000${filter}`);
+    return (rows || []).reduce((s, r) => s + (parseFloat(r[column]) || 0), 0);
+  }
 }
 
 export async function checkHealth() {
   try {
-    if (DASHBOARD_BFF_ENABLED) {
+    if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
       const response = await bffFetchWithSession("/dashboard/health", {}, 10000);
       const data = await requireJson(response, [503]);
       return data?.dependencies || null;
+    } else {
+      const res = await fetchWithTimeout(
+        `${AGENTS_SERVER}/health/check-all`,
+        { headers: agentsHeaders() },
+        10000
+      );
+      return res.ok ? await res.json() : null;
     }
-    const res = await fetchWithTimeout(
-      `${AGENTS_SERVER}/health/check-all`,
-      { headers: agentsHeaders() },
-      10000
-    );
-    return res.ok ? await res.json() : null;
   } catch { return null; }
 }
 
 export async function getEnvironmentStatus() {
-  if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
     const response = await bffFetchWithSession("/dashboard/environment", {}, 10000);
     const data = await requireJson(response);
     return data.configured;
+  } else {
+    const res = await fetchWithTimeout(
+      `${AGENTS_SERVER}/health/env`,
+      { headers: agentsHeaders() },
+      10000
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
-  const res = await fetchWithTimeout(
-    `${AGENTS_SERVER}/health/env`,
-    { headers: agentsHeaders() },
-    10000
-  );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
 }
 
 export async function runAgentAPI(agent, params) {
-  if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
     return postDashboardAction("agents-run", { agent, params });
+  } else {
+    const res = await fetchWithTimeout(
+      `${AGENTS_SERVER}/agents/run`,
+      {
+        method: "POST",
+        headers: agentsHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ agent, params }),
+      },
+      120000
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => `HTTP ${res.status}`);
+      throw new Error(text || `HTTP ${res.status}`);
+    }
+    return res.json();
   }
-  const res = await fetchWithTimeout(
-    `${AGENTS_SERVER}/agents/run`,
-    {
-      method: "POST",
-      headers: agentsHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ agent, params }),
-    },
-    120000
-  );
-  if (!res.ok) {
-    const text = await res.text().catch(() => `HTTP ${res.status}`);
-    throw new Error(text || `HTTP ${res.status}`);
-  }
-  return res.json();
 }
 
 // Обобщённый POST на защищённый Agents API (для роутов вне /agents/run).
 export async function postAgents(path, body, ms = 120000) {
-  if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
     const action = DASHBOARD_ACTIONS[path];
     if (!action) throw new Error("Unsupported dashboard action");
     return postDashboardAction(action, body, ms);
+  } else {
+    const res = await fetchWithTimeout(
+      `${AGENTS_SERVER}${path}`,
+      {
+        method: "POST",
+        headers: agentsHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(body),
+      },
+      ms
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => `HTTP ${res.status}`);
+      throw new Error(text || `HTTP ${res.status}`);
+    }
+    return res.json();
   }
-  const res = await fetchWithTimeout(
-    `${AGENTS_SERVER}${path}`,
-    {
-      method: "POST",
-      headers: agentsHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify(body),
-    },
-    ms
-  );
-  if (!res.ok) {
-    const text = await res.text().catch(() => `HTTP ${res.status}`);
-    throw new Error(text || `HTTP ${res.status}`);
-  }
-  return res.json();
 }
 
 export async function fetchN8nWorkflows() {
-  if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
     try {
       const response = await bffFetchWithSession(
         "/dashboard/n8n/workflows",
@@ -463,25 +509,26 @@ export async function fetchN8nWorkflows() {
     } catch (error) {
       return { error: error.message, workflows: [] };
     }
-  }
-  const key = getN8nApiKey();
-  if (!key) return { error: 'no_key', workflows: [] };
-  try {
-    const res = await fetchWithTimeout(
-      `${N8N_API_BASE}/api/v1/workflows`,
-      { headers: { 'X-N8N-API-KEY': key } },
-      8000
-    );
-    if (!res.ok) return { error: `HTTP ${res.status}`, workflows: [] };
-    const data = await res.json();
-    return { error: null, workflows: data.data || [] };
-  } catch (e) {
-    return { error: e.message, workflows: [] };
+  } else {
+    const key = getN8nApiKey();
+    if (!key) return { error: 'no_key', workflows: [] };
+    try {
+      const res = await fetchWithTimeout(
+        `${N8N_API_BASE}/api/v1/workflows`,
+        { headers: { 'X-N8N-API-KEY': key } },
+        8000
+      );
+      if (!res.ok) return { error: `HTTP ${res.status}`, workflows: [] };
+      const data = await res.json();
+      return { error: null, workflows: data.data || [] };
+    } catch (e) {
+      return { error: e.message, workflows: [] };
+    }
   }
 }
 
 export async function toggleN8nWorkflow(id, active) {
-  if (DASHBOARD_BFF_ENABLED) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
     const operation = active ? "activate" : "deactivate";
     const response = await bffFetchWithSession(
       `/dashboard/n8n/workflows/${encodeURIComponent(id)}/${operation}`,
@@ -492,16 +539,17 @@ export async function toggleN8nWorkflow(id, active) {
       10000,
     );
     return requireJson(response);
+  } else {
+    const key = getN8nApiKey();
+    if (!key) throw new Error('no_key');
+    const res = await fetchWithTimeout(
+      `${N8N_API_BASE}/api/v1/workflows/${id}/${active ? 'activate' : 'deactivate'}`,
+      { method: 'POST', headers: { 'X-N8N-API-KEY': key } },
+      8000
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
-  const key = getN8nApiKey();
-  if (!key) throw new Error('no_key');
-  const res = await fetchWithTimeout(
-    `${N8N_API_BASE}/api/v1/workflows/${id}/${active ? 'activate' : 'deactivate'}`,
-    { method: 'POST', headers: { 'X-N8N-API-KEY': key } },
-    8000
-  );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
 }
 
 export async function insertRows(table, body, prefer = "return=minimal") {
@@ -544,4 +592,92 @@ export async function patchWhere(table, filterQuery, body) {
   );
   if (!res.ok) throw new Error(await res.text());
   return res;
+}
+
+export async function createDashboardAccount(account) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation("/accounts", "POST", account);
+  } else {
+    return insertRows("accounts", account);
+  }
+}
+
+export async function importDashboardAccounts(accounts) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation("/accounts/import", "POST", { accounts });
+  } else {
+    return insertRows(
+      "accounts",
+      accounts,
+      "return=minimal,resolution=ignore-duplicates",
+    );
+  }
+}
+
+export async function assignDashboardAccounts(accountIds, projectId) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation("/accounts/assignment", "PATCH", {
+      account_ids: accountIds,
+      project_id: projectId || null,
+    });
+  } else {
+    const ids = accountIds.map(id => `"${id}"`).join(",");
+    return patchWhere(
+      "accounts",
+      `id=in.(${ids})`,
+      { project_id: projectId || null },
+    );
+  }
+}
+
+export async function deleteDashboardAccount(accountId) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation(
+      `/accounts/${encodeURIComponent(accountId)}`,
+      "DELETE",
+    );
+  } else {
+    return deleteRow("accounts", accountId);
+  }
+}
+
+export async function createDashboardProject(project) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation("/projects", "POST", {
+      name: project.name,
+      category: project.category,
+    });
+  } else {
+    return insertRows("vertical_configs", {
+      ...project,
+      config_yaml: project.config_yaml || {},
+    });
+  }
+}
+
+export async function renameDashboardProject(projectId, name) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation(
+      `/projects/${encodeURIComponent(projectId)}`,
+      "PATCH",
+      { name },
+    );
+  } else {
+    return patchWhere(
+      "vertical_configs",
+      `id=eq.${encodeURIComponent(projectId)}`,
+      { name },
+    );
+  }
+}
+
+export async function deleteDashboardProject(projectId) {
+  if (import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true") {
+    return dashboardDataMutation(
+      `/projects/${encodeURIComponent(projectId)}`,
+      "DELETE",
+    );
+  } else {
+    return deleteRow("vertical_configs", projectId);
+  }
 }

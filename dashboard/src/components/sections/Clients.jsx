@@ -1,5 +1,11 @@
 import { useEffect, useState, useRef } from 'react'
-import { fetchRows, insertRows, postAgents, SUPABASE_URL, SUPABASE_ANON_KEY } from '../../api'
+import {
+  createDashboardProject,
+  deleteDashboardProject,
+  fetchRows,
+  postAgents,
+  renameDashboardProject,
+} from '../../api'
 import CollapsibleCard from '../CollapsibleCard'
 import { deriveVertical } from '../../lib/vertical'
 
@@ -21,30 +27,6 @@ function expiryLabel(v) {
   }
   const hoursLeft = Math.max(0, Math.round((expires - new Date()) / 3600000))
   return `истекает через ${hoursLeft}ч`
-}
-
-const SB_HEADERS = {
-  apikey: SUPABASE_ANON_KEY,
-  Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
-  'Content-Type': 'application/json',
-}
-
-async function sbPatch(table, id, body) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, {
-    method: 'PATCH',
-    headers: { ...SB_HEADERS, Prefer: 'return=representation' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
-}
-
-async function sbDelete(table, id) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, {
-    method: 'DELETE',
-    headers: SB_HEADERS,
-  })
-  if (!res.ok) throw new Error(await res.text())
 }
 
 function parseTaskFromReply(reply, verticalName) {
@@ -197,7 +179,7 @@ export default function Projects({ onCreateTask }) {
     if (!newName.trim()) return
     setCreating(true)
     try {
-      await insertRows('vertical_configs', {
+      await createDashboardProject({
         name:        newName.trim(),
         category:    newCategory.trim() || 'general',
         config_yaml: {},
@@ -218,7 +200,7 @@ export default function Projects({ onCreateTask }) {
     if (!editName.trim()) { setEditId(null); return }
     setRenaming(true)
     try {
-      await sbPatch('vertical_configs', editId, { name: editName.trim() })
+      await renameDashboardProject(editId, editName.trim())
       setProjects(ps => ps.map(p => p.id === editId ? { ...p, name: editName.trim() } : p))
       if (current?.id === editId) setCurrent(c => ({ ...c, name: editName.trim() }))
     } catch (e) { alert('Ошибка переименования: ' + e.message) }
@@ -233,7 +215,7 @@ export default function Projects({ onCreateTask }) {
   async function confirmDelete() {
     setDeleting(true)
     try {
-      await sbDelete('vertical_configs', deleteId)
+      await deleteDashboardProject(deleteId)
       setProjects(ps => ps.filter(p => p.id !== deleteId))
       if (current?.id === deleteId) {
         setCurrent(null); setHistory([]); setKnowledge([]); setProjAccounts([]); setProjVideos([])

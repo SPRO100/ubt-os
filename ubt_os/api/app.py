@@ -24,6 +24,7 @@ from ubt_os.api.routers import (
     auth,
     dashboard,
     dashboard_data,
+    dashboard_mutations,
     health,
     orchestrator,
     system,
@@ -134,6 +135,11 @@ def create_app(
     )
     app.include_router(
         dashboard_data.router,
+        prefix="/api/v1/dashboard/data",
+        tags=["dashboard-data"],
+    )
+    app.include_router(
+        dashboard_mutations.router,
         prefix="/api/v1/dashboard/data",
         tags=["dashboard-data"],
     )

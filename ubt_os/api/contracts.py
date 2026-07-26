@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ApiModel(BaseModel):
@@ -157,6 +157,101 @@ class DashboardRowsResponse(ApiModel):
 
 class DashboardSumResponse(ApiModel):
     total: float
+
+
+DashboardPlatform = Literal[
+    "tiktok",
+    "youtube",
+    "instagram",
+    "telegram",
+    "facebook",
+    "pinterest",
+]
+DASHBOARD_IDENTIFIER_PATTERN = (
+    r'^[^,()"/\\?#\x00-\x1f]*'
+    r'[^\s,()"/\\?#]'
+    r'[^,()"/\\?#\x00-\x1f]*$'
+)
+
+
+class DashboardAccountInput(ApiModel):
+    id: str = Field(
+        min_length=1,
+        max_length=200,
+        pattern=DASHBOARD_IDENTIFIER_PATTERN,
+    )
+    platform: DashboardPlatform
+    status: Literal["new"] = "new"
+    proxy: str | None = Field(default=None, max_length=2_000)
+    publer_profile_id: str | None = Field(default=None, max_length=500)
+    project_id: str | None = Field(
+        default=None,
+        max_length=200,
+        pattern=DASHBOARD_IDENTIFIER_PATTERN,
+    )
+    account_type: Literal["aged", "new"] | None = None
+    geo: str | None = Field(default=None, min_length=2, max_length=8)
+
+
+class DashboardAccountImportRequest(ApiModel):
+    accounts: list[DashboardAccountInput] = Field(
+        min_length=1,
+        max_length=500,
+    )
+
+
+class DashboardAccountAssignmentRequest(ApiModel):
+    account_ids: list[
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=200,
+                pattern=DASHBOARD_IDENTIFIER_PATTERN,
+            ),
+        ]
+    ] = Field(min_length=1, max_length=500)
+    project_id: str | None = Field(
+        default=None,
+        max_length=200,
+        pattern=DASHBOARD_IDENTIFIER_PATTERN,
+    )
+
+
+class DashboardProjectCreateRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=500)
+    category: str = Field(
+        default="general",
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Project name must not be blank")
+        return value
+
+
+class DashboardProjectRenameRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Project name must not be blank")
+        return value
+
+
+class DashboardDataMutationResponse(ApiModel):
+    status: Literal["ok"] = "ok"
+    submitted: int = Field(ge=1, le=500)
+    resource_id: str | None = Field(default=None, max_length=200)
 
 
 class ChatHistoryItem(ApiModel):
