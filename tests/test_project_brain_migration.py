@@ -380,7 +380,8 @@ def test_postgres_project_brain_provenance_policy_budget_and_rollback():
                     json.dumps(experiment),
                 ),
             ).fetchone()
-            assert learned == (2500, "RUB", True, pytest.approx(0.8))
+            assert learned[0:3] == (2500, "RUB", True)
+            assert float(learned[3]) == pytest.approx(0.8)
             assert connection.execute(
                 "SELECT scope, knowledge_type FROM knowledge_items WHERE id=%s",
                 (EXPERIMENT_ITEM_ID,),
