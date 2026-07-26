@@ -1264,7 +1264,6 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp AS $function$
 DECLARE
     selected_link tracking_links%ROWTYPE;
-    selected_domain tracking_domains%ROWTYPE;
     existing click_events%ROWTYPE;
     bucket_value TIMESTAMPTZ;
     request_count_value INTEGER;
@@ -1288,7 +1287,7 @@ BEGIN
        OR jsonb_typeof(p_technical_metadata) <> 'object' THEN
         RAISE EXCEPTION 'tracking click payload is invalid';
     END IF;
-    SELECT link, domain INTO selected_link, selected_domain
+    SELECT link.* INTO selected_link
     FROM tracking_links link
     JOIN tracking_domains domain
       ON domain.id = link.domain_id
