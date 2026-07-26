@@ -251,8 +251,11 @@ def test_postgres_project_brain_provenance_policy_budget_and_rollback():
                 UUID(CRITICAL_ITEM_ID),
             )
             assert connection.execute(
-                "SELECT count(*), max(id) FROM policy_versions"
-            ).fetchone() == (1, UUID(POLICY_VERSION_ID))
+                "SELECT count(*) FROM policy_versions"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT id FROM policy_versions"
+            ).fetchone() == (UUID(POLICY_VERSION_ID),)
 
             passport = connection.execute(
                 """
