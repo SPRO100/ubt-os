@@ -115,6 +115,7 @@ services:
       DOMAIN_V2:            ${DOMAIN_V2:-false}
       ORCHESTRATOR_V3:      ${ORCHESTRATOR_V3:-false}
       PROJECT_BRAIN_V4:     ${PROJECT_BRAIN_V4:-false}
+      CONTENT_V3:           ${CONTENT_V3:-false}
       TLS_HSTS_ENABLED:     ${TLS_HSTS_ENABLED:-false}
       LEGACY_API_BASE_URL:  ${LEGACY_API_BASE_URL:-http://agents:8080}
       LEGACY_API_TIMEOUT_SECONDS: ${LEGACY_API_TIMEOUT_SECONDS:-180}

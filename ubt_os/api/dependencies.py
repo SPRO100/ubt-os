@@ -99,6 +99,16 @@ async def require_project_brain_v4_enabled(request: Request) -> None:
         )
 
 
+async def require_content_v3_enabled(request: Request) -> None:
+    await require_project_brain_v4_enabled(request)
+    if not get_settings(request).security.flags.content_v3:
+        raise ApiProblem(
+            404,
+            "content_v3_disabled",
+            "Content 3.0 is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins

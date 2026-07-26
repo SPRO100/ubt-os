@@ -50,6 +50,7 @@ def test_feature_flag_defaults_are_fail_closed():
     assert flags.domain_v2 is False
     assert flags.orchestrator_v3 is False
     assert flags.project_brain_v4 is False
+    assert flags.content_v3 is False
 
 
 def test_invalid_security_flag_keeps_secure_default():

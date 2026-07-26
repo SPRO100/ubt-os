@@ -25,6 +25,7 @@ from ubt_os.api.routers import (
     dashboard,
     dashboard_data,
     dashboard_mutations,
+    content_v3,
     domain,
     health,
     orchestrator,
@@ -34,6 +35,7 @@ from ubt_os.api.routers import (
 )
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
+from ubt_os.services.content_v3 import ContentV3Store
 from ubt_os.services.domain import DomainStore
 from ubt_os.services.durable_jobs import DurableJobStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
@@ -72,6 +74,7 @@ def create_app(
     durable_job_store: DurableJobStore | None = None,
     orchestrator_control_store: OrchestratorControlStore | None = None,
     project_brain_store: ProjectBrainStore | None = None,
+    content_v3_store: ContentV3Store | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -140,6 +143,7 @@ def create_app(
     app.state.project_brain_store = (
         project_brain_store or ProjectBrainStore(data_client)
     )
+    app.state.content_v3_store = content_v3_store or ContentV3Store(data_client)
 
     cors_origins = [
         origin
@@ -223,6 +227,16 @@ def create_app(
         project_brain.mutation_router,
         prefix="/api/v1",
         tags=["project-brain"],
+    )
+    app.include_router(
+        content_v3.read_router,
+        prefix="/api/v1",
+        tags=["content-v3"],
+    )
+    app.include_router(
+        content_v3.mutation_router,
+        prefix="/api/v1",
+        tags=["content-v3"],
     )
 
     protected = APIRouter(
