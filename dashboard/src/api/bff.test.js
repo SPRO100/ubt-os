@@ -316,4 +316,89 @@ describe('dashboard BFF client', () => {
     ).rejects.toThrow('Unsupported dashboard action')
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('routes task state and durable job visibility through workspace APIs', async () => {
+    const workspaceId = '11111111-1111-4111-8111-111111111111'
+    const taskId = '22222222-2222-4222-8222-222222222222'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(200, {
+        items: [{ id: workspaceId, name: 'Travel Lab' }],
+        next_cursor: null,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        items: [{ id: taskId, status: 'pending', version: 1 }],
+        next_cursor: null,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        id: taskId,
+        status: 'pending',
+        version: 1,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        task_id: taskId,
+        job_id: 'job-1',
+        task_status: 'queued',
+        job_status: 'queued',
+        task_version: 2,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        id: taskId,
+        status: 'rejected',
+        version: 2,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        id: taskId,
+        status: 'cancelled',
+        version: 3,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        id: taskId,
+        status: 'done',
+        archived_at: '2026-07-26T09:00:00Z',
+        version: 4,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        items: [{ id: 'job-1', task_id: taskId, status: 'queued' }],
+        next_cursor: null,
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadBffApi()
+
+    await api.fetchWorkspaces()
+    await api.fetchWorkspaceTasks(workspaceId)
+    await api.createWorkspaceTask(workspaceId, {
+      title: 'Create white-pilot content',
+    })
+    await api.approveWorkspaceTask(workspaceId, taskId, 1)
+    await api.rejectWorkspaceTask(workspaceId, taskId, 1)
+    await api.cancelWorkspaceTask(workspaceId, taskId, 2)
+    await api.archiveWorkspaceTask(workspaceId, taskId, 3)
+    await api.fetchWorkspaceJobs(workspaceId)
+
+    expect(fetchMock.mock.calls.map(call => [
+      call[0],
+      call[1].method || 'GET',
+    ])).toEqual([
+      ['/api/v1/workspaces?limit=50', 'GET'],
+      [`/api/v1/workspaces/${workspaceId}/tasks?limit=50`, 'GET'],
+      [`/api/v1/workspaces/${workspaceId}/tasks`, 'POST'],
+      [`/api/v1/workspaces/${workspaceId}/tasks/${taskId}/approve`, 'POST'],
+      [`/api/v1/workspaces/${workspaceId}/tasks/${taskId}/reject`, 'POST'],
+      [`/api/v1/workspaces/${workspaceId}/tasks/${taskId}/cancel`, 'POST'],
+      [
+        `/api/v1/workspaces/${workspaceId}/tasks/${taskId}?expected_version=3`,
+        'DELETE',
+      ],
+      [`/api/v1/workspaces/${workspaceId}/jobs?limit=50`, 'GET'],
+    ])
+    const mutations = fetchMock.mock.calls.filter(
+      call => call[1].method && call[1].method !== 'GET',
+    )
+    for (const [, options] of mutations) {
+      expect(options.credentials).toBe('include')
+      expect(options.headers['Idempotency-Key']).toBeTruthy()
+      expect(options.headers.Authorization).toBeUndefined()
+      expect(options.headers.apikey).toBeUndefined()
+    }
+  })
 })

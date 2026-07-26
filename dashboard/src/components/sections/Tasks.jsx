@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { runAgentAPI } from '../../api'
 
 const STATUS_META = {
   pending:    { label: 'Ожидает согласования', color: 'var(--amber)', bg: '#f59e0b18', dot: 'amber' },
-  approved:   { label: 'Согласовано',          color: 'var(--indigo)', bg: '#6366f118', dot: 'indigo' },
-  in_progress:{ label: 'Выполняется',          color: 'var(--green)', bg: '#22c55e18', dot: 'green' },
+  queued:     { label: 'В очереди',            color: 'var(--indigo)', bg: '#6366f118', dot: 'indigo' },
+  running:    { label: 'Выполняется',          color: 'var(--green)', bg: '#22c55e18', dot: 'green' },
   done:       { label: 'Готово',               color: 'var(--green)', bg: '#22c55e18', dot: 'green' },
   rejected:   { label: 'Отклонено',            color: 'var(--red)', bg: '#ef444418', dot: 'red' },
   failed:     { label: 'Ошибка',               color: 'var(--red)', bg: '#ef444418', dot: 'red' },
+  cancelled:  { label: 'Отменено',             color: 'var(--faint)', bg: 'var(--surface2)', dot: 'red' },
 }
 
 const PIPELINE_STEPS = [
@@ -16,13 +16,6 @@ const PIPELINE_STEPS = [
   { id:'comply',    label:'A25 compliance_gate', icon:'🛡️', agent:'compliance_gate' },
   { id:'publish',   label:'A26 publer_publisher',icon:'📤', agent:'publer_publisher' },
 ]
-
-const FORMAT_MAP = {
-  'before': 'before_after_testimonial', 'before-after': 'before_after_testimonial', 'before/after': 'before_after_testimonial',
-  'ugc': 'ugc_reaction', 'story': 'ugc_reaction',
-  'article': 'seo_article', 'vsl': 'seo_article', 'quiz': 'seo_article',
-  'shorts': 'short_hook_problem_solution', 'carousel': 'before_after_testimonial',
-}
 
 function ProgressBar({ steps, currentStep }) {
   return (
@@ -62,7 +55,7 @@ function ProgressBar({ steps, currentStep }) {
   )
 }
 
-function TaskCard({ task, onApprove, onReject, onDelete }) {
+function TaskCard({ task, job, onApprove, onReject, onCancel, onDelete, busy }) {
   const [expanded, setExpanded] = useState(false)
   const meta = STATUS_META[task.status] || STATUS_META.pending
 
@@ -86,7 +79,7 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
               {meta.label}
             </span>
             <span style={{ fontSize:11, color:'var(--faint)' }}>
-              {new Date(task.createdAt).toLocaleString('ru-RU', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}
+              {new Date(task.created_at || task.createdAt).toLocaleString('ru-RU', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}
             </span>
           </div>
 
@@ -107,9 +100,15 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
             </div>
           )}
 
-          {task.status === 'failed' && task.error && (
+          {task.status === 'failed' && (task.error_summary || task.error) && (
             <div style={{ marginTop:8, padding:'6px 10px', background:'#ef444418', borderRadius:6, fontSize:11, color:'var(--red)' }}>
-              ⚠️ {task.error}
+              ⚠️ {task.error_summary || task.error}
+            </div>
+          )}
+          {job && (
+            <div style={{ marginTop:8, fontSize:10, color:'var(--faint)', fontFamily:"'IBM Plex Mono',monospace" }}>
+              job {job.id.slice(-6).toUpperCase()} · {job.status} · попытка {job.attempts_count}/{job.max_attempts}
+              {job.last_error_code ? ` · ${job.last_error_code}` : ''}
             </div>
           )}
         </div>
@@ -122,13 +121,15 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
           </button>
           {task.status === 'pending' && (
             <>
-              <button onClick={() => onApprove(task.id)}
+              <button onClick={() => onApprove(task)}
+                disabled={busy}
                 style={{ fontSize:11, padding:'4px 12px', borderRadius:6,
                   background:'var(--indigo)', border:'none', color:'#fff',
                   cursor:'pointer', fontWeight:600 }}>
                 ✓ Согласовать
               </button>
-              <button onClick={() => onReject(task.id)}
+              <button onClick={() => onReject(task)}
+                disabled={busy}
                 style={{ fontSize:11, padding:'4px 10px', borderRadius:6,
                   background:'var(--surface2)', border:'1px solid #ef444444',
                   color:'var(--red)', cursor:'pointer' }}>
@@ -136,8 +137,18 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
               </button>
             </>
           )}
-          {(task.status === 'done' || task.status === 'rejected' || task.status === 'failed') && (
-            <button onClick={() => onDelete(task.id)}
+          {(task.status === 'queued' || task.status === 'running') && (
+            <button onClick={() => onCancel(task)}
+              disabled={busy}
+              style={{ fontSize:11, padding:'4px 10px', borderRadius:6,
+                background:'var(--surface2)', border:'1px solid #ef444444',
+                color:'var(--red)', cursor:'pointer' }}>
+              Отменить
+            </button>
+          )}
+          {(task.status === 'done' || task.status === 'rejected' || task.status === 'failed' || task.status === 'cancelled') && (
+            <button onClick={() => onDelete(task)}
+              disabled={busy}
               style={{ fontSize:11, padding:'4px 8px', borderRadius:6, background:'transparent',
                 border:'1px solid var(--border)', color:'var(--faint)', cursor:'pointer' }}>
               🗑
@@ -146,8 +157,8 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
         </div>
       </div>
 
-      {task.status === 'in_progress' && (
-        <ProgressBar steps={PIPELINE_STEPS} currentStep={task.step || 0} />
+      {task.status === 'running' && (
+        <ProgressBar steps={PIPELINE_STEPS} currentStep={task.progress_step || task.step || 0} />
       )}
 
       {expanded && (
@@ -161,68 +172,45 @@ function TaskCard({ task, onApprove, onReject, onDelete }) {
   )
 }
 
-export default function Tasks({ tasks = [], onUpdate }) {
+export default function Tasks({
+  tasks = [],
+  jobs = [],
+  workspace = null,
+  loading = false,
+  onApprove,
+  onReject,
+  onCancel,
+  onDelete,
+}) {
+  const [busyId, setBusyId] = useState(null)
+  const [actionError, setActionError] = useState('')
   const counts = {
     pending:     tasks.filter(t => t.status === 'pending').length,
-    in_progress: tasks.filter(t => t.status === 'in_progress').length,
+    in_progress: tasks.filter(t => t.status === 'queued' || t.status === 'running').length,
     done:        tasks.filter(t => t.status === 'done').length,
   }
 
-  async function approve(id) {
-    const task = tasks.find(t => t.id === id)
-    if (!task) return
-
-    const vert = task.params?.vertical || 'nutra'
-    const geo  = task.params?.geo      || 'US'
-    const rawFmt = (task.params?.format || '').toLowerCase()
-    const fmt  = FORMAT_MAP[rawFmt] || 'before_after_testimonial'
-
-    onUpdate(id, { status: 'in_progress', step: 0, approvedAt: new Date().toISOString() })
-
+  async function runAction(task, action) {
+    setBusyId(task.id)
+    setActionError('')
     try {
-      // Step 0: Content creator
-      const contentRes = await runAgentAPI('content_creator', {
-        format: fmt, vertical: vert, geo,
-      })
-      const rawText = contentRes.result || contentRes.content || task.title
-      onUpdate(id, { step: 1 })
-
-      // Step 1: Text humanizer
-      const humanRes = await runAgentAPI('text_humanizer', {
-        text: rawText, geo, vertical: vert,
-      })
-      const cleanText = humanRes.result || rawText
-      onUpdate(id, { step: 2 })
-
-      // Step 2: Compliance gate
-      await runAgentAPI('compliance_gate', {
-        text: cleanText, vertical: vert, geo,
-      })
-      onUpdate(id, { step: 3 })
-
-      // Step 3: Publisher (dry run — real publish requires PUBLER_API_KEY)
-      await runAgentAPI('publer_publisher', {
-        text: cleanText, platform: 'tiktok',
-        affiliate_url: '', vertical: vert, geo, dry_run: true,
-      })
-
-      onUpdate(id, { status: 'done', step: PIPELINE_STEPS.length, doneAt: new Date().toISOString() })
-    } catch (e) {
-      onUpdate(id, { status: 'failed', error: e.message })
+      await action(task)
+    } catch (error) {
+      setActionError(error.message)
+    } finally {
+      setBusyId(null)
     }
   }
 
-  function reject(id) {
-    onUpdate(id, { status: 'rejected' })
-  }
-
-  function remove(id) {
-    onUpdate(id, null)
-  }
-
   const pending  = tasks.filter(t => t.status === 'pending')
-  const active   = tasks.filter(t => t.status === 'in_progress')
-  const finished = tasks.filter(t => t.status === 'done' || t.status === 'rejected' || t.status === 'failed')
+  const active   = tasks.filter(t => t.status === 'queued' || t.status === 'running')
+  const finished = tasks.filter(t => ['done', 'rejected', 'failed', 'cancelled'].includes(t.status))
+  const latestJobByTask = new Map()
+  for (const job of jobs) {
+    if (job.task_id && !latestJobByTask.has(job.task_id)) {
+      latestJobByTask.set(job.task_id, job)
+    }
+  }
 
   return (
     <>
@@ -245,7 +233,34 @@ export default function Tasks({ tasks = [], onUpdate }) {
         ))}
       </div>
 
-      {tasks.length === 0 && (
+      {actionError && (
+        <div className="api-error-banner" role="alert">
+          <span>⚠️ Не удалось изменить задание: {actionError}</span>
+          <button onClick={() => setActionError('')} aria-label="Закрыть уведомление">✕</button>
+        </div>
+      )}
+
+      {!workspace && (
+        <div className="card">
+          <div className="card-body">
+            <div className="note-box" style={{ textAlign:'center', padding:'24px 20px' }}>
+              Сначала создайте canonical workspace через API. Browser-local очередь отключена.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {workspace && (
+        <div style={{ fontSize:11, color:'var(--faint)', marginBottom:12 }}>
+          Workspace: <b style={{ color:'var(--text)' }}>{workspace.name}</b>
+        </div>
+      )}
+
+      {loading && (
+        <div className="card"><div className="card-body">Загрузка заданий…</div></div>
+      )}
+
+      {!loading && workspace && tasks.length === 0 && (
         <div className="card">
           <div className="card-body">
             <div className="note-box" style={{ textAlign:'center', padding:'32px 20px' }}>
@@ -272,7 +287,16 @@ export default function Tasks({ tasks = [], onUpdate }) {
           </div>
           <div className="card-body">
             {pending.map(t => (
-              <TaskCard key={t.id} task={t} onApprove={approve} onReject={reject} onDelete={remove} />
+              <TaskCard
+                key={t.id}
+                task={t}
+                job={latestJobByTask.get(t.id)}
+                busy={busyId === t.id}
+                onApprove={task => runAction(task, onApprove)}
+                onReject={task => runAction(task, onReject)}
+                onCancel={task => runAction(task, onCancel)}
+                onDelete={task => runAction(task, onDelete)}
+              />
             ))}
           </div>
         </div>
@@ -286,7 +310,16 @@ export default function Tasks({ tasks = [], onUpdate }) {
           </div>
           <div className="card-body">
             {active.map(t => (
-              <TaskCard key={t.id} task={t} onApprove={approve} onReject={reject} onDelete={remove} />
+              <TaskCard
+                key={t.id}
+                task={t}
+                job={latestJobByTask.get(t.id)}
+                busy={busyId === t.id}
+                onApprove={task => runAction(task, onApprove)}
+                onReject={task => runAction(task, onReject)}
+                onCancel={task => runAction(task, onCancel)}
+                onDelete={task => runAction(task, onDelete)}
+              />
             ))}
           </div>
         </div>
@@ -300,7 +333,16 @@ export default function Tasks({ tasks = [], onUpdate }) {
           </div>
           <div className="card-body">
             {finished.map(t => (
-              <TaskCard key={t.id} task={t} onApprove={approve} onReject={reject} onDelete={remove} />
+              <TaskCard
+                key={t.id}
+                task={t}
+                job={latestJobByTask.get(t.id)}
+                busy={busyId === t.id}
+                onApprove={task => runAction(task, onApprove)}
+                onReject={task => runAction(task, onReject)}
+                onCancel={task => runAction(task, onCancel)}
+                onDelete={task => runAction(task, onDelete)}
+              />
             ))}
           </div>
         </div>

@@ -1,6 +1,7 @@
 """Server-only Phase 2 domain persistence and membership checks."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -186,3 +187,219 @@ class DomainStore:
         if len(rows) != 1:
             raise ApiProblem(404, "workspace_not_found", "Workspace was not found")
         return rows[0]
+
+    async def list_workspaces(
+        self,
+        *,
+        auth_user_id: str,
+        cursor_created_at: datetime | None,
+        cursor_workspace_id: UUID | None,
+        limit: int,
+        trace_id: str,
+    ) -> list[dict[str, Any]]:
+        return await self._data_client.call_rpc(
+            "list_user_workspaces_v2",
+            {
+                "p_auth_user_id": auth_user_id,
+                "p_cursor_created_at": (
+                    cursor_created_at.isoformat()
+                    if cursor_created_at is not None
+                    else None
+                ),
+                "p_cursor_workspace_id": (
+                    str(cursor_workspace_id)
+                    if cursor_workspace_id is not None
+                    else None
+                ),
+                "p_limit": limit,
+            },
+            trace_id=trace_id,
+        )
+
+    async def create_task(
+        self,
+        *,
+        task_id: UUID,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        auth_user_id: str,
+        task_type: str,
+        title: str,
+        description: str | None,
+        plan: str | None,
+        params: dict[str, Any],
+        trace_id: str,
+    ) -> dict[str, Any]:
+        return await self._one_rpc(
+            "create_task_v2",
+            {
+                "p_task_id": str(task_id),
+                "p_workspace_id": str(workspace_id),
+                "p_project_id": str(project_id) if project_id else None,
+                "p_created_by_auth_user_id": auth_user_id,
+                "p_task_type": task_type,
+                "p_title": title,
+                "p_description": description,
+                "p_plan": plan,
+                "p_params": params,
+            },
+            trace_id=trace_id,
+        )
+
+    @staticmethod
+    def _cursor_filter(
+        cursor_created_at: datetime | None,
+        cursor_id: UUID | None,
+    ) -> tuple[str, str] | None:
+        if cursor_created_at is None or cursor_id is None:
+            return None
+        timestamp = cursor_created_at.isoformat()
+        return (
+            "or",
+            (
+                f"(created_at.lt.{timestamp},"
+                f"and(created_at.eq.{timestamp},id.lt.{cursor_id}))"
+            ),
+        )
+
+    async def list_tasks(
+        self,
+        *,
+        workspace_id: UUID,
+        cursor_created_at: datetime | None,
+        cursor_task_id: UUID | None,
+        limit: int,
+        trace_id: str,
+    ) -> list[dict[str, Any]]:
+        query: list[tuple[str, str | int]] = [
+            (
+                "select",
+                (
+                    "id,workspace_id,project_id,task_type,title,description,"
+                    "plan,params,status,progress_step,error_summary,"
+                    "created_by_auth_user_id,version,archived_at,created_at,"
+                    "updated_at,completed_at"
+                ),
+            ),
+            ("workspace_id", f"eq.{workspace_id}"),
+            ("archived_at", "is.null"),
+            ("order", "created_at.desc,id.desc"),
+            ("limit", limit),
+        ]
+        cursor_filter = self._cursor_filter(
+            cursor_created_at,
+            cursor_task_id,
+        )
+        if cursor_filter is not None:
+            query.append(cursor_filter)
+        return await self._data_client.rows(
+            "tasks",
+            query,
+            trace_id=trace_id,
+        )
+
+    async def approve_task(
+        self,
+        *,
+        task_id: UUID,
+        job_id: UUID,
+        workspace_id: UUID,
+        auth_user_id: str,
+        expected_version: int,
+        job_type: str,
+        idempotency_key: str,
+        concurrency_key: str,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        return await self._one_rpc(
+            "approve_task_v2",
+            {
+                "p_task_id": str(task_id),
+                "p_job_id": str(job_id),
+                "p_workspace_id": str(workspace_id),
+                "p_auth_user_id": auth_user_id,
+                "p_expected_version": expected_version,
+                "p_job_type": job_type,
+                "p_idempotency_key": idempotency_key,
+                "p_concurrency_key": concurrency_key,
+            },
+            trace_id=trace_id,
+        )
+
+    async def transition_task(
+        self,
+        *,
+        task_id: UUID,
+        workspace_id: UUID,
+        auth_user_id: str,
+        expected_version: int,
+        target_status: Literal["rejected", "cancelled"],
+        trace_id: str,
+    ) -> dict[str, Any]:
+        return await self._one_rpc(
+            "transition_task_v2",
+            {
+                "p_task_id": str(task_id),
+                "p_workspace_id": str(workspace_id),
+                "p_auth_user_id": auth_user_id,
+                "p_expected_version": expected_version,
+                "p_target_status": target_status,
+            },
+            trace_id=trace_id,
+        )
+
+    async def archive_task(
+        self,
+        *,
+        task_id: UUID,
+        workspace_id: UUID,
+        auth_user_id: str,
+        expected_version: int,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        return await self._one_rpc(
+            "archive_task_v2",
+            {
+                "p_task_id": str(task_id),
+                "p_workspace_id": str(workspace_id),
+                "p_auth_user_id": auth_user_id,
+                "p_expected_version": expected_version,
+            },
+            trace_id=trace_id,
+        )
+
+    async def list_jobs(
+        self,
+        *,
+        workspace_id: UUID,
+        cursor_created_at: datetime | None,
+        cursor_job_id: UUID | None,
+        limit: int,
+        trace_id: str,
+    ) -> list[dict[str, Any]]:
+        query: list[tuple[str, str | int]] = [
+            (
+                "select",
+                (
+                    "id,workspace_id,project_id,task_id,job_type,"
+                    "handler_version,status,priority,attempts_count,"
+                    "max_attempts,available_at,leased_until,run_deadline_at,"
+                    "last_error_code,last_error_summary,created_at,updated_at,"
+                    "completed_at,cancelled_at"
+                ),
+            ),
+            ("workspace_id", f"eq.{workspace_id}"),
+            ("order", "created_at.desc,id.desc"),
+            ("limit", limit),
+        ]
+        cursor_filter = self._cursor_filter(
+            cursor_created_at,
+            cursor_job_id,
+        )
+        if cursor_filter is not None:
+            query.append(cursor_filter)
+        return await self._data_client.rows(
+            "jobs",
+            query,
+            trace_id=trace_id,
+        )

@@ -68,6 +68,12 @@ Confirm the role and monetization rows exactly match ADR 0016. Confirm
 
 ## 4. Staged deploy
 
+For the current release, complete
+`docs/runbooks/phase2-operations-rollout.md` through its migration and schema
+preflight before using the combined deploy preflight below. This preserves the
+original migration-16 verification while ensuring the now-required
+server-task/job schema is present before `DOMAIN_V2=true`.
+
 First deploy with the routes hidden:
 
 ```bash
