@@ -38,7 +38,10 @@ async def run() -> None:
         worker_id=os.getenv("REPORTING_WORKER_ID")
         or f"{socket.gethostname()}:{os.getpid()}",
         durable_jobs=DurableJobStore(data_client),
-        phase8_store=Phase8Store(data_client),
+        phase8_store=Phase8Store(
+            data_client,
+            white_pilots_v9=flags.white_pilots_v9,
+        ),
         sender=sender,
         lease_seconds=max(
             5,

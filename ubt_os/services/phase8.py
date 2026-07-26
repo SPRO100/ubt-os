@@ -12,8 +12,14 @@ from ubt_os.services.job_errors import sanitize_job_error_summary
 class Phase8Store:
     """Keeps Phase 8 state server-side and tenant-scoped."""
 
-    def __init__(self, data_client: Any) -> None:
+    def __init__(
+        self,
+        data_client: Any,
+        *,
+        white_pilots_v9: bool = False,
+    ) -> None:
         self._data_client = data_client
+        self._white_pilots_v9 = white_pilots_v9
 
     async def _one(
         self,
@@ -496,7 +502,7 @@ class Phase8Store:
         worker_id: str,
         trace_id: str,
     ) -> dict[str, Any]:
-        return await self._one(
+        generated = await self._one(
             "generate_report_v8",
             {
                 "p_job_id": str(job_id),
@@ -504,6 +510,20 @@ class Phase8Store:
                 "p_worker_id": worker_id,
             },
             trace_id=trace_id,
+        )
+        if not self._white_pilots_v9:
+            return generated
+        report_id = generated.get("id")
+        if not report_id:
+            raise ApiProblem(
+                502,
+                "phase8_invalid_response",
+                "Phase 8 service returned an invalid response",
+            )
+        return await self._one(
+            "enhance_white_pilot_report_v9",
+            {"p_report_id": str(report_id)},
+            trace_id=f"{trace_id}-white-pilot",
         )
 
     async def fail_report(
