@@ -4,6 +4,7 @@
 const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
 export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
+export const DASHBOARD_V3 = import.meta.env.VITE_DASHBOARD_V3 === "true";
 export const API_BASE = stripSlash(import.meta.env.VITE_API_BASE || "/api/v1");
 export const SUPABASE_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
   ? ""
@@ -293,6 +294,103 @@ export async function fetchWorkspaceJobs(
     10000,
   );
   return requireJson(response);
+}
+
+async function dashboardV3Read(path, ms = 10000) {
+  if (!DASHBOARD_BFF_ENABLED || !DASHBOARD_V3) {
+    throw new Error("Dashboard V3 server API is unavailable");
+  }
+  const response = await bffFetchWithSession(path, {}, ms);
+  return requireJson(response);
+}
+
+export function fetchTodayV3(workspaceId) {
+  return dashboardV3Read(workspacePath(workspaceId, "/today"));
+}
+
+export function fetchProjectsV3(workspaceId, limit = 100) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return dashboardV3Read(
+    `${workspacePath(workspaceId, "/projects")}?${params.toString()}`,
+  );
+}
+
+export function fetchProject360V3(workspaceId, projectId) {
+  return dashboardV3Read(
+    workspacePath(
+      workspaceId,
+      `/projects/${encodeURIComponent(projectId)}/overview`,
+    ),
+    15000,
+  );
+}
+
+export function fetchAlertsV3(
+  workspaceId,
+  { projectId = null, status = null, cursor = null, limit = 25 } = {},
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (projectId) params.set("project_id", projectId);
+  if (status) params.set("status", status);
+  if (cursor) params.set("cursor", cursor);
+  return dashboardV3Read(
+    `${workspacePath(workspaceId, "/alerts")}?${params.toString()}`,
+  );
+}
+
+export function acknowledgeAlertV3(
+  workspaceId,
+  alertId,
+  expectedVersion,
+) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+    ),
+    "POST",
+    { expected_version: expectedVersion },
+  );
+}
+
+export function resolveAlertV3(workspaceId, alertId, expectedVersion) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/alerts/${encodeURIComponent(alertId)}/resolve`,
+    ),
+    "POST",
+    { expected_version: expectedVersion },
+  );
+}
+
+export function fetchReportsV3(
+  workspaceId,
+  { projectId = null, cursor = null, limit = 25 } = {},
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (projectId) params.set("project_id", projectId);
+  if (cursor) params.set("cursor", cursor);
+  return dashboardV3Read(
+    `${workspacePath(workspaceId, "/reports")}?${params.toString()}`,
+  );
+}
+
+export function fetchReportV3(workspaceId, reportId) {
+  return dashboardV3Read(
+    workspacePath(
+      workspaceId,
+      `/reports/${encodeURIComponent(reportId)}`,
+    ),
+  );
+}
+
+export function scheduleReportV3(workspaceId, request) {
+  return workspaceMutation(
+    workspacePath(workspaceId, "/reports"),
+    "POST",
+    request,
+  );
 }
 
 export const DASHBOARD_ACTIONS = Object.freeze({

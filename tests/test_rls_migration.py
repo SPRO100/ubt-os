@@ -30,7 +30,7 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    assert len(tables) == 115
+    assert len(tables) == 121
     assert {
         "accounts",
         "vertical_configs",
@@ -92,6 +92,12 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "platform_posts",
         "post_metric_snapshots",
         "alerts",
+        "telegram_contexts",
+        "telegram_interactions",
+        "telegram_confirmations",
+        "reports",
+        "report_deliveries",
+        "integration_health",
         "tracking_domains",
         "tracking_links",
         "tracking_rate_buckets",

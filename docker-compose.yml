@@ -122,6 +122,11 @@ services:
       ATTRIBUTION_SOURCE_KEYS: ${ATTRIBUTION_SOURCE_KEYS:-}
       TRACKING_TRUST_PROXY_HEADERS: ${TRACKING_TRUST_PROXY_HEADERS:-false}
       TRACKING_INTERNAL_NETWORKS: ${TRACKING_INTERNAL_NETWORKS:-}
+      TELEGRAM_V2:          ${TELEGRAM_V2:-false}
+      DASHBOARD_V3:         ${DASHBOARD_V3:-false}
+      TELEGRAM_BOT_TOKEN:   ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_API_TIMEOUT_SECONDS: ${TELEGRAM_API_TIMEOUT_SECONDS:-10}
       TLS_HSTS_ENABLED:     ${TLS_HSTS_ENABLED:-false}
       LEGACY_API_BASE_URL:  ${LEGACY_API_BASE_URL:-http://agents:8080}
       LEGACY_API_TIMEOUT_SECONDS: ${LEGACY_API_TIMEOUT_SECONDS:-180}
@@ -201,6 +206,28 @@ services:
       PUBLICATION_LEASE_SECONDS: ${PUBLICATION_LEASE_SECONDS:-60}
       TELEGRAM_ALERT_BOT_TOKEN: ${TELEGRAM_ALERT_BOT_TOKEN:-}
       TELEGRAM_ALERT_CHAT_ID: ${TELEGRAM_ALERT_CHAT_ID:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # ── CANONICAL REPORTING + TELEGRAM DELIVERY (PHASE 8) ───────────────
+  # Inert unless TELEGRAM_V2=true or DASHBOARD_V3=true.
+  reporting-worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: on-failure
+    command: ["python", "-m", "ubt_os.workers.reporting_main"]
+    environment:
+      SUPABASE_URL:         ${SUPABASE_URL}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY}
+      TELEGRAM_V2:          ${TELEGRAM_V2:-false}
+      DASHBOARD_V3:         ${DASHBOARD_V3:-false}
+      TELEGRAM_BOT_TOKEN:   ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_API_TIMEOUT_SECONDS: ${TELEGRAM_API_TIMEOUT_SECONDS:-10}
+      REPORTING_POLL_SECONDS: ${REPORTING_POLL_SECONDS:-2}
+      REPORTING_LEASE_SECONDS: ${REPORTING_LEASE_SECONDS:-60}
     depends_on:
       api:
         condition: service_healthy

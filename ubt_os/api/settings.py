@@ -130,6 +130,18 @@ class AttributionPrivacySettings:
 
 
 @dataclass(frozen=True, slots=True)
+class TelegramBotSettings:
+    bot_token: str = field(repr=False)
+    webhook_secret: str = field(repr=False)
+    api_base_url: str
+    timeout_seconds: float
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.bot_token and self.webhook_secret)
+
+
+@dataclass(frozen=True, slots=True)
 class GatewaySettings:
     security: SecuritySettings
     legacy_api_base_url: str
@@ -140,6 +152,7 @@ class GatewaySettings:
     supabase_data: SupabaseDataSettings
     n8n: N8nSettings
     attribution_privacy: AttributionPrivacySettings
+    telegram_bot: TelegramBotSettings
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> GatewaySettings:
@@ -215,6 +228,28 @@ class GatewaySettings:
                 "ATTRIBUTION_V7 requires ATTRIBUTION_HASH_KEY "
                 "with at least 32 characters"
             )
+        telegram_bot_token = source.get("TELEGRAM_BOT_TOKEN", "").strip()
+        telegram_webhook_secret = source.get(
+            "TELEGRAM_WEBHOOK_SECRET",
+            "",
+        ).strip()
+        if security.flags.telegram_v2:
+            if not telegram_bot_token:
+                raise ValueError(
+                    "TELEGRAM_V2 requires TELEGRAM_BOT_TOKEN"
+                )
+            if (
+                len(telegram_webhook_secret) < 16
+                or len(telegram_webhook_secret) > 256
+                or re.fullmatch(
+                    r"[A-Za-z0-9_-]+",
+                    telegram_webhook_secret,
+                ) is None
+            ):
+                raise ValueError(
+                    "TELEGRAM_V2 requires a 16-256 character "
+                    "TELEGRAM_WEBHOOK_SECRET"
+                )
         if security.flags.dashboard_bff:
             if not supabase_url or not publishable_key:
                 raise ValueError(
@@ -318,5 +353,20 @@ class GatewaySettings:
                 ),
                 internal_networks=tuple(internal_networks),
                 allowed_source_keys=allowed_source_keys,
+            ),
+            telegram_bot=TelegramBotSettings(
+                bot_token=telegram_bot_token,
+                webhook_secret=telegram_webhook_secret,
+                api_base_url=_absolute_http_url(
+                    source.get(
+                        "TELEGRAM_API_BASE_URL",
+                        "https://api.telegram.org",
+                    ),
+                    "TELEGRAM_API_BASE_URL",
+                ),
+                timeout_seconds=_positive_float(
+                    source.get("TELEGRAM_API_TIMEOUT_SECONDS"),
+                    10.0,
+                ),
             ),
         )
