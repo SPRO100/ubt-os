@@ -31,6 +31,7 @@ from ubt_os.api.routers import (
     health,
     orchestrator,
     orchestrator_control,
+    phase8,
     publication,
     project_brain,
     system,
@@ -46,6 +47,7 @@ from ubt_os.services.durable_jobs import DurableJobStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.orchestrator_control import OrchestratorControlStore
+from ubt_os.services.phase8 import Phase8Store
 from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.publication import PublicationStore
 from ubt_os.services.security_audit import (
@@ -56,6 +58,7 @@ from ubt_os.services.security_audit import (
 from ubt_os.services.supabase_data import SupabaseDataClient
 from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
 from ubt_os.services.telegram_identity import TelegramIdentityStore
+from ubt_os.services.telegram_bot import TelegramApiClient, TelegramBotService
 from ubt_os.services.webhook_replay import (
     AsyncRedisWebhookReplayStore,
     AsyncWebhookReplayStore,
@@ -84,6 +87,8 @@ def create_app(
     publication_store: PublicationStore | None = None,
     attribution_store: AttributionStore | None = None,
     attribution_adapter_registry: AttributionAdapterRegistry | None = None,
+    phase8_store: Phase8Store | None = None,
+    telegram_bot_service: TelegramBotService | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -108,6 +113,7 @@ def create_app(
     identity_store = telegram_identity_store or TelegramIdentityStore(
         data_client
     )
+    canonical_phase8_store = phase8_store or Phase8Store(data_client)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -161,6 +167,12 @@ def create_app(
     app.state.attribution_adapter_registry = (
         attribution_adapter_registry or AttributionAdapterRegistry()
     )
+    app.state.phase8_store = canonical_phase8_store
+    app.state.telegram_bot_service = telegram_bot_service or TelegramBotService(
+        identity_store=identity_store,
+        phase8_store=canonical_phase8_store,
+        sender=TelegramApiClient(gateway_settings.telegram_bot),
+    )
 
     cors_origins = [
         origin
@@ -185,6 +197,7 @@ def create_app(
             "X-Webhook-Signature",
             "X-Webhook-Timestamp",
             "X-Webhook-Nonce",
+            "X-Telegram-Bot-Api-Secret-Token",
         ],
     )
     app.add_middleware(
@@ -283,6 +296,21 @@ def create_app(
         attribution.ingest_router,
         prefix="/api/v1",
         tags=["attribution-v7"],
+    )
+    app.include_router(
+        phase8.telegram_router,
+        prefix="/api/v1",
+        tags=["telegram-v2"],
+    )
+    app.include_router(
+        phase8.read_router,
+        prefix="/api/v1",
+        tags=["dashboard-v3"],
+    )
+    app.include_router(
+        phase8.mutation_router,
+        prefix="/api/v1",
+        tags=["dashboard-v3"],
     )
 
     protected = APIRouter(

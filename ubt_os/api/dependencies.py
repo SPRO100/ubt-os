@@ -129,6 +129,26 @@ async def require_attribution_v7_enabled(request: Request) -> None:
         )
 
 
+async def require_telegram_v2_enabled(request: Request) -> None:
+    await require_attribution_v7_enabled(request)
+    if not get_settings(request).security.flags.telegram_v2:
+        raise ApiProblem(
+            404,
+            "telegram_v2_disabled",
+            "Telegram V2 is disabled",
+        )
+
+
+async def require_dashboard_v3_enabled(request: Request) -> None:
+    await require_attribution_v7_enabled(request)
+    if not get_settings(request).security.flags.dashboard_v3:
+        raise ApiProblem(
+            404,
+            "dashboard_v3_disabled",
+            "Dashboard V3 is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins
