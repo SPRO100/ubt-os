@@ -397,3 +397,118 @@ class WorkspaceResponse(DomainModel):
     name: ShortName
     status: Literal["active", "suspended", "archived"]
     role: Literal["owner", "admin", "editor", "viewer"]
+
+
+class WorkspaceListItem(WorkspaceResponse):
+    created_at: datetime
+
+
+class WorkspacePage(DomainModel):
+    items: list[WorkspaceListItem]
+    next_cursor: str | None = None
+
+
+class TaskStatus(StrEnum):
+    PENDING = "pending"
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    REJECTED = "rejected"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class TaskCreateRequest(DomainModel):
+    project_id: UUID | None = None
+    task_type: DomainKey = "content_pipeline"
+    title: DisplayName
+    description: str | None = Field(default=None, max_length=4000)
+    plan: str | None = Field(default=None, max_length=12000)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("description", "plan")
+    @classmethod
+    def normalize_task_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _trimmed(value)
+
+    @field_validator("params")
+    @classmethod
+    def validate_task_params(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_public_json(value, item_budget=500)
+
+
+class TaskDecisionRequest(DomainModel):
+    expected_version: int = Field(ge=1)
+
+
+class TaskResponse(DomainModel):
+    id: UUID
+    workspace_id: UUID
+    project_id: UUID | None = None
+    task_type: DomainKey
+    title: DisplayName
+    description: str | None = None
+    plan: str | None = None
+    params: dict[str, Any]
+    status: TaskStatus
+    progress_step: int = Field(ge=0)
+    error_summary: str | None = None
+    created_by_auth_user_id: UUID
+    version: int = Field(ge=1)
+    archived_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class TaskPage(DomainModel):
+    items: list[TaskResponse]
+    next_cursor: str | None = None
+
+
+class JobStatus(StrEnum):
+    SCHEDULED = "scheduled"
+    QUEUED = "queued"
+    RUNNING = "running"
+    RETRY_WAIT = "retry_wait"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    DEAD_LETTER = "dead_letter"
+    CANCELLED = "cancelled"
+
+
+class TaskApprovalResponse(DomainModel):
+    task_id: UUID
+    job_id: UUID
+    task_version: int = Field(ge=1)
+    task_status: TaskStatus
+    job_status: JobStatus
+
+
+class JobResponse(DomainModel):
+    id: UUID
+    workspace_id: UUID
+    project_id: UUID | None = None
+    task_id: UUID | None = None
+    job_type: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,99}$")
+    handler_version: int = Field(ge=1)
+    status: JobStatus
+    priority: int = Field(ge=0, le=100)
+    attempts_count: int = Field(ge=0)
+    max_attempts: int = Field(ge=1)
+    available_at: datetime
+    leased_until: datetime | None = None
+    run_deadline_at: datetime | None = None
+    last_error_code: str | None = None
+    last_error_summary: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+    cancelled_at: datetime | None = None
+
+
+class JobPage(DomainModel):
+    items: list[JobResponse]
+    next_cursor: str | None = None

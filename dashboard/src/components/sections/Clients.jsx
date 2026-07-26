@@ -29,7 +29,7 @@ function expiryLabel(v) {
   return `истекает через ${hoursLeft}ч`
 }
 
-function parseTaskFromReply(reply, verticalName) {
+function parseTaskFromReply(reply, verticalName, legacyProjectId) {
   const geoMatch    = reply.match(/\b(US|BR|MX|DE|PL|UK|RU)\b/i)
   const countMatch  = reply.match(/(\d+)\s*(видео|роликов|video)/i)
   const formatMatch = reply.match(/(before.?after|ugc|vsl|quiz|story|article|shorts|carousel)/i)
@@ -44,6 +44,7 @@ function parseTaskFromReply(reply, verticalName) {
       geo:      geoMatch?.[1]?.toUpperCase() || '',
       count:    countMatch?.[1] || '',
       format:   formatMatch?.[1] || '',
+      legacy_project_id: legacyProjectId || '',
     },
   }
 }
@@ -271,12 +272,22 @@ export default function Projects({ onCreateTask }) {
     setRunAction(null); setRunning(false)
   }
 
-  function createTask() {
+  async function createTask() {
     if (!pendingTask || !onCreateTask) return
-    const task = parseTaskFromReply(pendingTask, current?.name || '')
-    onCreateTask(task); setPendingTask(null)
-    setHistory(h => [...h, { role: 'assistant',
-      content: `✅ Задание #${task.id.slice(-6).toUpperCase()} создано → раздел «Задания»` }])
+    const task = parseTaskFromReply(
+      pendingTask,
+      current?.name || '',
+      current?.id,
+    )
+    try {
+      await onCreateTask(task)
+      setPendingTask(null)
+      setHistory(h => [...h, { role: 'assistant',
+        content: `✅ Задание создано → раздел «Задания»` }])
+    } catch (error) {
+      setHistory(h => [...h, { role: 'assistant',
+        content: `⚠️ Не удалось создать задание: ${error.message}` }])
+    }
   }
 
   // ── RENDER ────────────────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ from ubt_os.api.routers import (
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.domain import DomainStore
+from ubt_os.services.durable_jobs import DurableJobStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.security_audit import (
@@ -64,6 +65,7 @@ def create_app(
     security_audit_writer: SecurityAuditWriter | None = None,
     telegram_identity_store: TelegramIdentityStore | None = None,
     domain_store: DomainStore | None = None,
+    durable_job_store: DurableJobStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -125,6 +127,7 @@ def create_app(
     app.state.security_audit_writer = audit_writer
     app.state.telegram_identity_store = identity_store
     app.state.domain_store = domain_store or DomainStore(data_client)
+    app.state.durable_job_store = durable_job_store or DurableJobStore(data_client)
 
     cors_origins = [
         origin

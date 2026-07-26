@@ -20,4 +20,5 @@ fi
 : "${SUPABASE_SERVICE_KEY:?SUPABASE_SERVICE_KEY is required}"
 
 python -m ubt_os.cli.domain_foundation
-echo "Phase 2 canonical domain preflight passed."
+python -m ubt_os.cli.phase2_operations
+echo "Phase 2 canonical domain and operational preflight passed."

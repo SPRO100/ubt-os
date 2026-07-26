@@ -177,6 +177,124 @@ async function dashboardDataMutation(path, method, body, ms = 20000) {
   return requireJson(response);
 }
 
+function workspacePath(workspaceId, suffix = "") {
+  return `/workspaces/${encodeURIComponent(workspaceId)}${suffix}`;
+}
+
+async function workspaceMutation(path, method, body, ms = 20000) {
+  if (!DASHBOARD_BFF_ENABLED) {
+    throw new Error("Server workspace API is unavailable in legacy mode");
+  }
+  const options = {
+    method,
+    headers: {
+      "Idempotency-Key": createIdempotencyKey(),
+    },
+  };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await bffFetchWithSession(path, options, ms);
+  return requireJson(response);
+}
+
+export async function fetchWorkspaces(cursor = null, limit = 50) {
+  if (!DASHBOARD_BFF_ENABLED) return { items: [], next_cursor: null };
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  const response = await bffFetchWithSession(
+    `/workspaces?${params.toString()}`,
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export async function fetchWorkspaceTasks(
+  workspaceId,
+  cursor = null,
+  limit = 50,
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  const response = await bffFetchWithSession(
+    `${workspacePath(workspaceId, "/tasks")}?${params.toString()}`,
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export function createWorkspaceTask(workspaceId, task) {
+  return workspaceMutation(
+    workspacePath(workspaceId, "/tasks"),
+    "POST",
+    task,
+  );
+}
+
+export function approveWorkspaceTask(workspaceId, taskId, expectedVersion) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/tasks/${encodeURIComponent(taskId)}/approve`,
+    ),
+    "POST",
+    { expected_version: expectedVersion },
+  );
+}
+
+export function rejectWorkspaceTask(workspaceId, taskId, expectedVersion) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/tasks/${encodeURIComponent(taskId)}/reject`,
+    ),
+    "POST",
+    { expected_version: expectedVersion },
+  );
+}
+
+export function cancelWorkspaceTask(workspaceId, taskId, expectedVersion) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/tasks/${encodeURIComponent(taskId)}/cancel`,
+    ),
+    "POST",
+    { expected_version: expectedVersion },
+  );
+}
+
+export function archiveWorkspaceTask(workspaceId, taskId, expectedVersion) {
+  const params = new URLSearchParams({
+    expected_version: String(expectedVersion),
+  });
+  return workspaceMutation(
+    `${workspacePath(
+      workspaceId,
+      `/tasks/${encodeURIComponent(taskId)}`,
+    )}?${params.toString()}`,
+    "DELETE",
+  );
+}
+
+export async function fetchWorkspaceJobs(
+  workspaceId,
+  cursor = null,
+  limit = 50,
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  const response = await bffFetchWithSession(
+    `${workspacePath(workspaceId, "/jobs")}?${params.toString()}`,
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
 export const DASHBOARD_ACTIONS = Object.freeze({
   "/agents/run": "agents-run",
   "/accounts/parse-file": "accounts-parse-file",

@@ -14,7 +14,18 @@ import Tasks from './components/sections/Tasks'
 import Analytics from './components/sections/Analytics'
 import Infra from './components/sections/Infra'
 import Knowledge from './components/sections/Knowledge'
-import { checkHealth } from './api'
+import {
+  approveWorkspaceTask,
+  archiveWorkspaceTask,
+  cancelWorkspaceTask,
+  checkHealth,
+  createWorkspaceTask,
+  DASHBOARD_BFF_ENABLED,
+  fetchWorkspaces,
+  fetchWorkspaceJobs,
+  fetchWorkspaceTasks,
+  rejectWorkspaceTask,
+} from './api'
 
 const NAV = [
   // ── Ежедневная работа ──────────────────────────────
@@ -49,13 +60,6 @@ const TITLES = {
   pipeline:  ['Пайплайн (n8n)',    'Живые статусы воркфлоу · запуск и остановка из браузера'],
 }
 
-function loadTasks() {
-  try { return JSON.parse(localStorage.getItem('ubt_tasks') || '[]') } catch { return [] }
-}
-function saveTasks(tasks) {
-  localStorage.setItem('ubt_tasks', JSON.stringify(tasks))
-}
-
 const VALID_SECTIONS = new Set(NAV.map(n => n.id))
 function sectionFromHash() {
   const h = window.location.hash.replace(/^#\/?/, '')
@@ -65,7 +69,10 @@ function sectionFromHash() {
 export default function App({ session = null, onLogout = null }) {
   const [section, setSection] = useState(sectionFromHash)
   const [health,  setHealth]  = useState(null)
-  const [tasks,   setTasks]   = useState(loadTasks)
+  const [tasks,   setTasks]   = useState([])
+  const [jobs, setJobs] = useState([])
+  const [taskWorkspace, setTaskWorkspace] = useState(null)
+  const [tasksLoading, setTasksLoading] = useState(DASHBOARD_BFF_ENABLED)
   const [apiError, setApiError] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -104,23 +111,145 @@ export default function App({ session = null, onLogout = null }) {
     return () => clearInterval(id)
   }, [fetchHealth])
 
-  function handleCreateTask(task) {
-    setTasks(prev => {
-      const next = [task, ...prev]
-      saveTasks(next)
-      return next
-    })
-    navigate('tasks') // navigate to tasks after creation
+  const loadWorkspaceTasks = useCallback(async workspace => {
+    if (!workspace || !DASHBOARD_BFF_ENABLED) return
+    const [taskPage, jobPage] = await Promise.all([
+      fetchWorkspaceTasks(workspace.id),
+      fetchWorkspaceJobs(workspace.id),
+    ])
+    setTasks(taskPage.items || [])
+    setJobs(jobPage.items || [])
+  }, [])
+
+  useEffect(() => {
+    if (!DASHBOARD_BFF_ENABLED) {
+      setTasksLoading(false)
+      return
+    }
+    let cancelled = false
+    setTasksLoading(true)
+    fetchWorkspaces()
+      .then(async page => {
+        if (cancelled) return
+        const workspace = page.items?.[0] || null
+        setTaskWorkspace(workspace)
+        if (workspace) await loadWorkspaceTasks(workspace)
+      })
+      .catch(error => {
+        if (!cancelled && error.status !== 404) {
+          setApiError(error.message)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTasksLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [loadWorkspaceTasks])
+
+  useEffect(() => {
+    if (
+      !DASHBOARD_BFF_ENABLED
+      || section !== 'tasks'
+      || !taskWorkspace
+    ) return undefined
+    const id = setInterval(() => {
+      loadWorkspaceTasks(taskWorkspace).catch(() => {})
+    }, 5000)
+    return () => clearInterval(id)
+  }, [loadWorkspaceTasks, section, taskWorkspace])
+
+  function updateTaskInMemory(id, patch) {
+    setTasks(prev => prev.map(task => (
+      task.id === id ? { ...task, ...patch } : task
+    )))
   }
 
-  function handleUpdateTask(id, patch) {
-    setTasks(prev => {
-      const next = patch === null
-        ? prev.filter(t => t.id !== id)
-        : prev.map(t => t.id === id ? { ...t, ...patch } : t)
-      saveTasks(next)
-      return next
+  async function handleCreateTask(task) {
+    if (DASHBOARD_BFF_ENABLED) {
+      if (!taskWorkspace) {
+        throw new Error('Canonical workspace не настроен')
+      }
+      const created = await createWorkspaceTask(taskWorkspace.id, {
+        task_type: 'content_pipeline',
+        title: task.title,
+        description: task.description,
+        plan: task.plan,
+        params: task.params || {},
+      })
+      setTasks(prev => [created, ...prev.filter(item => item.id !== created.id)])
+    } else {
+      setTasks(prev => [{
+        ...task,
+        status: 'pending',
+        version: 1,
+        created_at: task.createdAt || new Date().toISOString(),
+      }, ...prev])
+    }
+    navigate('tasks') // navigate to tasks after creation
+    return task
+  }
+
+  async function handleApproveTask(task) {
+    if (!DASHBOARD_BFF_ENABLED) {
+      const { runLegacyTaskPipeline } = await import('./legacy/taskPipeline')
+      await runLegacyTaskPipeline(
+        task,
+        patch => updateTaskInMemory(task.id, patch),
+      )
+      return
+    }
+    const result = await approveWorkspaceTask(
+      taskWorkspace.id,
+      task.id,
+      task.version,
+    )
+    updateTaskInMemory(task.id, {
+      status: result.task_status,
+      version: result.task_version,
     })
+  }
+
+  async function handleRejectTask(task) {
+    if (!DASHBOARD_BFF_ENABLED) {
+      updateTaskInMemory(task.id, {
+        status: 'rejected',
+        version: task.version + 1,
+      })
+      return
+    }
+    const updated = await rejectWorkspaceTask(
+      taskWorkspace.id,
+      task.id,
+      task.version,
+    )
+    updateTaskInMemory(task.id, updated)
+  }
+
+  async function handleCancelTask(task) {
+    if (!DASHBOARD_BFF_ENABLED) {
+      updateTaskInMemory(task.id, {
+        status: 'cancelled',
+        version: task.version + 1,
+      })
+      return
+    }
+    const updated = await cancelWorkspaceTask(
+      taskWorkspace.id,
+      task.id,
+      task.version,
+    )
+    updateTaskInMemory(task.id, updated)
+  }
+
+  async function handleArchiveTask(task) {
+    if (DASHBOARD_BFF_ENABLED) {
+      await archiveWorkspaceTask(
+        taskWorkspace.id,
+        task.id,
+        task.version,
+      )
+    }
+    setTasks(prev => prev.filter(item => item.id !== task.id))
   }
 
   const supaOk = health?.supabase === 'ok'
@@ -137,7 +266,21 @@ export default function App({ session = null, onLogout = null }) {
       case 'pipeline':  return <Pipeline />
       case 'clients':   return <Clients onCreateTask={handleCreateTask} />
       case 'media':     return <Media />
-      case 'tasks':     return <Tasks tasks={tasks} onUpdate={handleUpdateTask} />
+      case 'tasks':     return (
+        <Tasks
+          tasks={tasks}
+          jobs={jobs}
+          workspace={
+            taskWorkspace
+            || (!DASHBOARD_BFF_ENABLED ? { name: 'Legacy rollback' } : null)
+          }
+          loading={tasksLoading}
+          onApprove={handleApproveTask}
+          onReject={handleRejectTask}
+          onCancel={handleCancelTask}
+          onDelete={handleArchiveTask}
+        />
+      )
       case 'agents':    return <Agents />
       case 'launch':    return <Launch goToLaunch={() => navigate('launch')} />
       case 'analytics': return <Analytics />

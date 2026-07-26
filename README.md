@@ -679,6 +679,20 @@ described in
 [`ADR 0016`](docs/adr/0016-phase2-domain-foundation.md) and the
 [`domain foundation runbook`](docs/runbooks/domain-foundation-rollout.md).
 
+### Server Tasks and durable jobs (Phase 2)
+
+`deploy/17_server_tasks_durable_jobs.sql` moves canonical Tasks out of browser
+storage and adds Postgres-owned jobs, lease heartbeats, attempt history,
+bounded exponential retry, concurrency keys, cancellation, and DLQ state.
+Task approval atomically enqueues a job; workers can only complete it with the
+active lease token. The dashboard reads tenant-scoped task/job pages through
+the authenticated API and contains no `ubt_tasks` storage path.
+
+Migration, restart/lease canary, rollout, and non-destructive rollback are
+described in
+[`ADR 0017`](docs/adr/0017-server-tasks-durable-jobs.md) and the
+[`Phase 2 operations runbook`](docs/runbooks/phase2-operations-rollout.md).
+
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:
 аутентификация (dual-auth), compliance-regex (L1), парсинг JSON из LLM,
 circuit breaker, логирование, vault-path, warmup manager (A28, Supabase
