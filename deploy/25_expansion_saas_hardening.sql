@@ -787,8 +787,7 @@ BEGIN
       )
     FOR UPDATE;
     IF FOUND THEN
-        IF existing.id <> p_group_id
-           OR existing.group_key <> group_key_value
+        IF existing.group_key <> group_key_value
            OR existing.risk_class <> risk_value THEN
             RAISE EXCEPTION 'domain group idempotency conflict';
         END IF;

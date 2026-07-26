@@ -174,6 +174,29 @@ def test_postgres_expansion_staff_metering_risk_rls_and_rollback_guard():
                 """,
                 (WORKSPACE_ID,),
             ).fetchone() == ("white_general", "active", True)
+            adopted_group = _one(
+                connection,
+                """
+                SELECT group_key, version, derived_from_existing
+                FROM configure_domain_group_v10(
+                    gen_random_uuid(),%s,%s,1,%s::jsonb
+                )
+                """,
+                (
+                    WORKSPACE_ID,
+                    OWNER_ID,
+                    json.dumps(
+                        {
+                            "group_key": "white-main",
+                            "risk_class": "white_general",
+                            "ownership_mode": "workspace",
+                            "status": "active",
+                            "custom_hostname_required": False,
+                        }
+                    ),
+                ),
+            )
+            assert adopted_group == ("white-main", 2, False)
 
             staff = _one(
                 connection,
