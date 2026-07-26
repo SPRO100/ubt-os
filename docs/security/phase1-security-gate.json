@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "phase": "phase1-security-p0",
+  "repository_status": "pass",
+  "production_status": "pending_external_validation",
+  "controls": [
+    {
+      "id": "SEC-01",
+      "requirement": "tls",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_deployment.py::test_nginx_routes_api_v1_to_gateway_before_legacy_regex"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-02",
+      "requirement": "hsts_after_verification",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_gateway.py::test_hsts_header_is_emitted_only_after_the_tls_flag_is_enabled"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-03",
+      "requirement": "closed_control_plane",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_deployment.py::test_compose_keeps_gateway_internal_and_feature_flagged"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-04",
+      "requirement": "cors_allowlist",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_http_security.py::test_cors_requires_an_explicit_origin_in_strict_mode"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-05",
+      "requirement": "authenticated_api",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_http_security.py::test_only_liveness_is_public"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-06",
+      "requirement": "supabase_jwt_verification",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_dashboard_auth.py::test_session_is_verified_with_supabase_on_each_read"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-07",
+      "requirement": "row_level_security",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_rls_migration.py::test_postgres_rls_denies_browser_roles_and_preserves_service_role"],
+      "runbooks": ["docs/runbooks/rls-rollout.md"]
+    },
+    {
+      "id": "SEC-08",
+      "requirement": "service_role_server_only",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_dashboard_data_bff.py::test_strict_dashboard_bff_requires_server_data_credentials"],
+      "runbooks": ["docs/runbooks/rls-rollout.md"]
+    },
+    {
+      "id": "SEC-09",
+      "requirement": "secrets_server_side",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_dashboard_auth.py::test_login_sets_secure_httponly_cookies_without_exposing_tokens"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-10",
+      "requirement": "encrypted_integration_tokens",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_integration_credentials.py::test_encrypted_store_never_selects_plaintext_columns"],
+      "runbooks": ["docs/runbooks/integration-token-rollout.md"]
+    },
+    {
+      "id": "SEC-11",
+      "requirement": "token_rotation",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_integration_credentials.py::test_keyring_env_requires_valid_urlsafe_base64_and_active_key"],
+      "runbooks": ["docs/runbooks/integration-token-rollout.md"]
+    },
+    {
+      "id": "SEC-12",
+      "requirement": "rate_limits",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_deployment.py::test_nginx_routes_api_v1_to_gateway_before_legacy_regex"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-13",
+      "requirement": "request_body_limits",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_gateway.py::test_request_body_limit_is_enforced_before_route_execution"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-14",
+      "requirement": "signed_webhooks",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_webhook_replay.py::test_v1_signature_binds_body_method_path_query_timestamp_and_nonce"],
+      "runbooks": ["docs/runbooks/webhook-signature-rollout.md"]
+    },
+    {
+      "id": "SEC-15",
+      "requirement": "replay_protection",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_webhook_replay.py::test_v1_request_is_accepted_once_and_then_rejected_as_replay"],
+      "runbooks": ["docs/runbooks/webhook-signature-rollout.md"]
+    },
+    {
+      "id": "SEC-16",
+      "requirement": "telegram_identity_binding",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_security_audit.py::test_telegram_identity_resolves_only_active_exact_binding"],
+      "runbooks": ["docs/runbooks/security-foundation-rollout.md"]
+    },
+    {
+      "id": "SEC-17",
+      "requirement": "audit_log",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_security_audit.py::test_required_audit_intent_failure_prevents_side_effect"],
+      "runbooks": ["docs/runbooks/security-foundation-rollout.md"]
+    },
+    {
+      "id": "SEC-18",
+      "requirement": "security_headers",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_api_gateway.py::test_public_liveness_is_minimal_and_has_security_headers"],
+      "runbooks": ["docs/runbooks/tls-control-plane-rollout.md"]
+    },
+    {
+      "id": "SEC-19",
+      "requirement": "dependency_scanning",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_dependency_security.py::test_ci_scans_python_and_dashboard_production_dependencies"],
+      "runbooks": ["docs/adr/0014-dependency-vulnerability-gates.md"]
+    },
+    {
+      "id": "SEC-20",
+      "requirement": "backup_encryption",
+      "repository_status": "pass",
+      "test_selectors": ["tests/test_rls_migration.py::test_backup_and_apply_scripts_require_encryption_and_verified_artifacts"],
+      "runbooks": ["docs/runbooks/rls-rollout.md"]
+    }
+  ],
+  "external_checks": [
+    {"id": "EXT-01", "name": "independent_tls_scan_and_certificate_chain", "status": "pending"},
+    {"id": "EXT-02", "name": "public_port_and_control_plane_scan", "status": "pending"},
+    {"id": "EXT-03", "name": "anonymous_database_and_api_probe", "status": "pending"},
+    {"id": "EXT-04", "name": "login_and_api_rate_limit_probe", "status": "pending"},
+    {"id": "EXT-05", "name": "production_frontend_bundle_secret_scan", "status": "pending"},
+    {"id": "EXT-06", "name": "encrypted_backup_off_host_restore_drill", "status": "pending"},
+    {"id": "EXT-07", "name": "signed_webhook_replay_canary", "status": "pending"},
+    {"id": "EXT-08", "name": "durable_audit_and_identity_canary", "status": "pending"}
+  ]
+}

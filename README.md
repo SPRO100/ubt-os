@@ -658,6 +658,13 @@ grants no workspace access. Rollout and non-destructive rollback are described
 in [`ADR 0015`](docs/adr/0015-security-audit-telegram-identity.md) and the
 [`security foundation runbook`](docs/runbooks/security-foundation-rollout.md).
 
+Phase 1 repository evidence is validated by
+`python -m ubt_os.cli.phase1_security_gate`. The code gate covers all 20
+mandatory security controls. Production pilots remain blocked until the
+environment-specific probes in the
+[`external security checklist`](docs/security/phase1-external-security-checklist.md)
+are independently recorded as passed.
+
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:
 аутентификация (dual-auth), compliance-regex (L1), парсинг JSON из LLM,
 circuit breaker, логирование, vault-path, warmup manager (A28, Supabase

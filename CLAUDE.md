@@ -54,6 +54,11 @@ docker compose up -d
 CI (`.github/workflows/ci.yml`) runs on every push: **ruff → mypy → pytest →
 bandit + pip-audit → dashboard npm audit/lint/test/build/bundle guard**. All
 must stay green. Dependabot checks Python, npm, and GitHub Actions weekly.
+The Phase 1 repository gate is machine-validated from
+`docs/security/phase1-security-gate.json`; its production gate remains pending
+until the external probes in
+`docs/security/phase1-external-security-checklist.md` are executed against the
+deployed host.
 
 ---
 
