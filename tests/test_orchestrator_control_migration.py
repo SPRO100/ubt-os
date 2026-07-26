@@ -50,6 +50,9 @@ def test_migration_contains_control_plane_safety_boundaries():
     assert "append-only" in migration
     assert "refusing Phase 3 compensation" in rollback
     assert "DROP TABLE IF EXISTS tasks" not in rollback
+    assert rollback.index("DROP TABLE IF EXISTS approvals") < rollback.index(
+        "DROP FUNCTION IF EXISTS prevent_orchestrator_history_mutation_v3"
+    )
 
 
 @pytest.mark.skipif(

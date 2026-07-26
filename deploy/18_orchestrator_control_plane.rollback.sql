@@ -29,7 +29,6 @@ DROP FUNCTION IF EXISTS propose_action_v3(UUID, UUID, UUID, UUID, UUID, TEXT, TE
 DROP FUNCTION IF EXISTS append_conversation_message_v3(UUID, UUID, UUID, TEXT, TEXT, UUID);
 DROP FUNCTION IF EXISTS create_conversation_thread_v3(UUID, UUID, UUID, TEXT, TEXT, UUID);
 DROP FUNCTION IF EXISTS enqueue_action_job_v3(action_proposals, UUID, TEXT);
-DROP FUNCTION IF EXISTS prevent_orchestrator_history_mutation_v3();
 
 ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_action_proposal_workspace_fk;
 ALTER TABLE jobs DROP COLUMN IF EXISTS action_proposal_id;
@@ -41,5 +40,6 @@ DROP TABLE IF EXISTS conversation_messages;
 DROP TABLE IF EXISTS orchestrator_control_state;
 DROP TABLE IF EXISTS action_proposals;
 DROP TABLE IF EXISTS conversation_threads;
+DROP FUNCTION IF EXISTS prevent_orchestrator_history_mutation_v3();
 
 COMMIT;
