@@ -50,6 +50,7 @@ class FeatureFlags:
     telegram_v2: bool = False
     dashboard_v3: bool = False
     white_pilots_v9: bool = False
+    expansion_v10: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> FeatureFlags:
@@ -81,4 +82,5 @@ class FeatureFlags:
             telegram_v2=env_flag("TELEGRAM_V2", environ=environ),
             dashboard_v3=env_flag("DASHBOARD_V3", environ=environ),
             white_pilots_v9=env_flag("WHITE_PILOTS_V9", environ=environ),
+            expansion_v10=env_flag("EXPANSION_V10", environ=environ),
         )

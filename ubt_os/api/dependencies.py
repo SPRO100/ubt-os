@@ -160,6 +160,16 @@ async def require_white_pilots_v9_enabled(request: Request) -> None:
         )
 
 
+async def require_expansion_v10_enabled(request: Request) -> None:
+    await require_white_pilots_v9_enabled(request)
+    if not get_settings(request).security.flags.expansion_v10:
+        raise ApiProblem(
+            404,
+            "expansion_v10_disabled",
+            "Expansion control plane is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins

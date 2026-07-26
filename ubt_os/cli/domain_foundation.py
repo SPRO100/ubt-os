@@ -65,16 +65,17 @@ def verify_schema(db: Any) -> dict[str, int | str]:
     )
     if {row.get("role_key") for row in role_catalog} != _REQUIRED_ROLES:
         raise RuntimeError("Domain foundation schema is unavailable")
-    if {
+    available_models = {
         row.get("model_key")
         for row in monetization_catalog
-    } != _REQUIRED_MONETIZATION_MODELS:
+    }
+    if not _REQUIRED_MONETIZATION_MODELS.issubset(available_models):
         raise RuntimeError("Domain foundation schema is unavailable")
     return {
         "domain_schema": "ok",
         "tenant_tables": len(_SCHEMA_CHECKS),
         "required_roles": len(_REQUIRED_ROLES),
-        "monetization_models": len(_REQUIRED_MONETIZATION_MODELS),
+        "monetization_models": len(available_models),
     }
 
 

@@ -51,6 +51,10 @@ class AttributionPrivacy:
     def keyword(self, value: str) -> str:
         return self._digest("keyword-v1", value.strip().lower())
 
+    def usage_source_reference(self, value: str) -> str:
+        """Hash a metering source reference without retaining the raw value."""
+        return self._digest("usage-source-reference-v1", value.strip())
+
     def dedupe_key(
         self,
         hostname: str,
