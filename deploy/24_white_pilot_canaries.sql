@@ -200,7 +200,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp AS $function$
 DECLARE selected_role TEXT;
 BEGIN
-    SELECT member.role INTO selected_role
+    SELECT member.role_key INTO selected_role
     FROM workspace_members member
     WHERE member.workspace_id = p_workspace_id
       AND member.auth_user_id = p_auth_user_id
@@ -1077,7 +1077,7 @@ USING (
               ''
           )::UUID
           AND member.status = 'active'
-          AND member.role IN ('owner', 'admin')
+          AND member.role_key IN ('owner', 'admin')
     )
 );
 DROP POLICY IF EXISTS white_pilot_canary_runs_member_select

@@ -138,6 +138,8 @@ def test_white_pilot_migration_is_additive_evidence_based_and_guarded():
     assert "attribution_coverage_reported" in migration
     assert "cost_per_lead_by_currency" in migration
     assert "tenant_rls_verified" in migration
+    assert "member.role_key" in migration
+    assert "member.role IN" not in migration
     assert "FORCE ROW LEVEL SECURITY" in migration
     assert "contains history" in rollback
     assert "DROP TABLE IF EXISTS lead_events" not in rollback
