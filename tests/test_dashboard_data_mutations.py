@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from ubt_os.api.app import create_app
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.services.security_audit import SecurityAuditEvent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 from ubt_os.services.supabase_data import QueryParams, SupabaseDataClient
 
@@ -88,7 +89,9 @@ class FakeSupabaseDataClient:
         *,
         trace_id: str,
         ignore_duplicates: bool = False,
+        on_conflict: str | None = None,
     ) -> None:
+        assert on_conflict is None
         self.inserts.append((table, rows, trace_id, ignore_duplicates))
 
     async def patch_rows(
@@ -111,15 +114,25 @@ class FakeSupabaseDataClient:
         self.deletes.append((table, params, trace_id))
 
 
+class FakeSecurityAuditWriter:
+    def __init__(self) -> None:
+        self.events: list[SecurityAuditEvent] = []
+
+    async def record(self, event: SecurityAuditEvent) -> None:
+        self.events.append(event)
+
+
 def _client(
     data: FakeSupabaseDataClient | SupabaseDataClient,
     store: FakeIdempotencyStore | None = None,
+    audit: FakeSecurityAuditWriter | None = None,
 ) -> TestClient:
     app = create_app(
         _settings(),
         dashboard_auth=FakeDashboardAuth(),  # type: ignore[arg-type]
         supabase_data_client=data,  # type: ignore[arg-type]
         idempotency_store=store or FakeIdempotencyStore(),
+        security_audit_writer=audit,
     )
     return TestClient(app, base_url=TRUSTED_ORIGIN)
 
@@ -273,6 +286,41 @@ def test_typed_account_and_project_mutations_use_fixed_server_writes():
     assert all(f"/users/{USER_ID}" in route for route in store.routes)
 
 
+def test_privileged_mutation_records_sanitized_intent_and_success():
+    data = FakeSupabaseDataClient()
+    audit = FakeSecurityAuditWriter()
+    with _client(data, audit=audit) as client:
+        _authenticate(client)
+        response = client.post(
+            "/api/v1/dashboard/data/accounts",
+            headers=_headers("audited-account-create-1"),
+            json={
+                "id": "creator@example.com",
+                "platform": "tiktok",
+                "status": "new",
+            },
+        )
+
+    assert response.status_code == 200
+    assert [event.outcome for event in audit.events] == [
+        "requested",
+        "succeeded",
+    ]
+    assert {event.event_type for event in audit.events} == {
+        "dashboard.account-create"
+    }
+    assert all(event.actor_id == USER_ID for event in audit.events)
+    assert all(event.trace_id == "trace-mutation-1" for event in audit.events)
+    assert all(
+        "audited-account-create-1" not in str(event.as_row())
+        for event in audit.events
+    )
+    assert all(
+        "creator@example.com" not in str(event.as_row())
+        for event in audit.events
+    )
+
+
 def test_mutation_replay_is_cached_and_conflicting_payload_is_rejected():
     data = FakeSupabaseDataClient()
     store = FakeIdempotencyStore()
@@ -372,6 +420,7 @@ async def test_supabase_mutation_adapter_uses_service_role_and_fixed_preferences
         [{"id": "one", "platform": "tiktok"}],
         trace_id="trace-insert",
         ignore_duplicates=True,
+        on_conflict="id",
     )
     await adapter.patch_rows(
         "accounts",
@@ -394,6 +443,7 @@ async def test_supabase_mutation_adapter_uses_service_role_and_fixed_preferences
     assert captured[0].headers["prefer"] == (
         "return=minimal,resolution=ignore-duplicates"
     )
+    assert captured[0].url.params["on_conflict"] == "id"
     assert captured[1].url.params["id"] == 'in.("one","two")'
     assert captured[2].url.params["id"] == "eq.project-1"
     assert captured[0].content == b'[{"id":"one","platform":"tiktok"}]'

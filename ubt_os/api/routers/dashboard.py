@@ -22,6 +22,7 @@ from ubt_os.api.dependencies import (
     require_trusted_origin,
 )
 from ubt_os.api.errors import trace_id_for
+from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
 router = APIRouter(
@@ -115,7 +116,9 @@ async def execute_dashboard_action(
         )
         return DashboardActionResponse(result=result).model_dump(mode="json")
 
-    data = await request.app.state.idempotency_store.execute(
+    data = await execute_audited_idempotent(
+        writer=request.app.state.security_audit_writer,
+        idempotency_store=request.app.state.idempotency_store,
         route=(
             f"/api/v1/dashboard/actions/{action.value}"
             f"/users/{user.id}"
@@ -123,6 +126,11 @@ async def execute_dashboard_action(
         key=idempotency_key,
         payload=body.model_dump(mode="json"),
         operation=execute,
+        event_type=f"dashboard.action.{action.value}",
+        actor_id=user.id,
+        trace_id=trace_id_for(request),
+        resource_type="legacy-action",
+        resource_id=action.value,
     )
     return DashboardActionResponse.model_validate(data)
 
@@ -162,7 +170,9 @@ async def set_n8n_workflow_active(
         "workflow_id": workflow_id,
         "operation": operation.value,
     }
-    data = await request.app.state.idempotency_store.execute(
+    data = await execute_audited_idempotent(
+        writer=request.app.state.security_audit_writer,
+        idempotency_store=request.app.state.idempotency_store,
         route=(
             f"/api/v1/dashboard/n8n/workflows/{workflow_id}/{operation.value}"
             f"/users/{user.id}"
@@ -170,5 +180,10 @@ async def set_n8n_workflow_active(
         key=idempotency_key,
         payload=payload,
         operation=execute,
+        event_type=f"dashboard.n8n.{operation.value}",
+        actor_id=user.id,
+        trace_id=trace_id_for(request),
+        resource_type="n8n-workflow",
+        resource_id=workflow_id,
     )
     return N8nWorkflowMutationResponse.model_validate(data)

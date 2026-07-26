@@ -644,6 +644,20 @@ cd dashboard && npm audit --omit=dev \
   --audit-level=high                         # prod npm CVE  ✅ gate
 ```
 
+### Durable security audit and Telegram identity foundation
+
+Migration `deploy/15_security_audit_telegram_identity.sql` adds the private,
+append-only `security_audit_events` table and server-only
+`telegram_identity_bindings`. The API flag `SECURITY_AUDIT_V2` is disabled by
+default; after the guarded migration and schema preflight it makes privileged
+dashboard BFF writes fail closed when their audit intent cannot be persisted.
+Raw idempotency keys and resource identifiers are not stored.
+
+This is Telegram identity groundwork only: it exposes no bot endpoint and
+grants no workspace access. Rollout and non-destructive rollback are described
+in [`ADR 0015`](docs/adr/0015-security-audit-telegram-identity.md) and the
+[`security foundation runbook`](docs/runbooks/security-foundation-rollout.md).
+
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:
 аутентификация (dual-auth), compliance-regex (L1), парсинг JSON из LLM,
 circuit breaker, логирование, vault-path, warmup manager (A28, Supabase

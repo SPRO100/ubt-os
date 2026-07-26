@@ -23,6 +23,7 @@ from ubt_os.api.dependencies import (
     require_trusted_origin,
 )
 from ubt_os.api.errors import trace_id_for
+from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
 logger = logging.getLogger("ubt_os.api.dashboard_mutations")
@@ -63,7 +64,18 @@ async def _execute_idempotent(
     payload: dict[str, Any],
     operation: Mutation,
 ) -> DashboardDataMutationResponse:
-    data = await request.app.state.idempotency_store.execute(
+    resource_type = operation_name.split("-", 1)[0]
+    resource_id = next(
+        (
+            str(payload[field])
+            for field in ("account_id", "project_id", "id")
+            if isinstance(payload.get(field), str)
+        ),
+        None,
+    )
+    data = await execute_audited_idempotent(
+        writer=request.app.state.security_audit_writer,
+        idempotency_store=request.app.state.idempotency_store,
         route=(
             f"/api/v1/dashboard/data/mutations/{operation_name}"
             f"/users/{user.id}"
@@ -71,6 +83,11 @@ async def _execute_idempotent(
         key=key,
         payload=payload,
         operation=operation,
+        event_type=f"dashboard.{operation_name}",
+        actor_id=user.id,
+        trace_id=trace_id_for(request),
+        resource_type=resource_type,
+        resource_id=resource_id,
     )
     logger.info(
         "dashboard_data_mutation_succeeded",

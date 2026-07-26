@@ -33,8 +33,14 @@ from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
+from ubt_os.services.security_audit import (
+    LoggingSecurityAuditWriter,
+    SecurityAuditWriter,
+    SupabaseSecurityAuditWriter,
+)
 from ubt_os.services.supabase_data import SupabaseDataClient
 from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
+from ubt_os.services.telegram_identity import TelegramIdentityStore
 from ubt_os.services.webhook_replay import (
     AsyncRedisWebhookReplayStore,
     AsyncWebhookReplayStore,
@@ -53,6 +59,8 @@ def create_app(
     dashboard_auth: DashboardAuthProvider | None = None,
     n8n_client: N8nApiClient | None = None,
     supabase_data_client: SupabaseDataClient | None = None,
+    security_audit_writer: SecurityAuditWriter | None = None,
+    telegram_identity_store: TelegramIdentityStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -63,6 +71,19 @@ def create_app(
     owns_webhook_replay_store = webhook_replay_store is None
     replay_store = webhook_replay_store or AsyncRedisWebhookReplayStore(
         gateway_settings.redis_url,
+    )
+    data_client = supabase_data_client or SupabaseDataClient(
+        gateway_settings.supabase_data
+    )
+    audit_writer = security_audit_writer
+    if audit_writer is None:
+        audit_writer = (
+            SupabaseSecurityAuditWriter(data_client)
+            if gateway_settings.security.flags.security_audit_v2
+            else LoggingSecurityAuditWriter()
+        )
+    identity_store = telegram_identity_store or TelegramIdentityStore(
+        data_client
     )
 
     @asynccontextmanager
@@ -97,10 +118,9 @@ def create_app(
         gateway_settings.dashboard_session
     )
     app.state.n8n_client = n8n_client or N8nApiClient(gateway_settings.n8n)
-    app.state.supabase_data_client = (
-        supabase_data_client
-        or SupabaseDataClient(gateway_settings.supabase_data)
-    )
+    app.state.supabase_data_client = data_client
+    app.state.security_audit_writer = audit_writer
+    app.state.telegram_identity_store = identity_store
 
     cors_origins = [
         origin

@@ -193,14 +193,33 @@ class SupabaseDataClient:
         *,
         trace_id: str,
         ignore_duplicates: bool = False,
+        on_conflict: str | None = None,
     ) -> None:
+        if (
+            on_conflict is not None
+            and _TABLE_PATTERN.fullmatch(on_conflict) is None
+        ):
+            raise ApiProblem(
+                500,
+                "dashboard_data_contract_error",
+                "Dashboard data contract is invalid",
+            )
+        if on_conflict is not None and not ignore_duplicates:
+            raise ApiProblem(
+                500,
+                "dashboard_data_contract_error",
+                "Dashboard data contract is invalid",
+            )
         prefer = "return=minimal"
         if ignore_duplicates:
             prefer += ",resolution=ignore-duplicates"
+        params: QueryParams = []
+        if on_conflict is not None:
+            params.append(("on_conflict", on_conflict))
         await self._write(
             "POST",
             table,
-            [],
+            params,
             trace_id=trace_id,
             body=rows,
             prefer=prefer,

@@ -46,6 +46,7 @@ def test_feature_flag_defaults_are_fail_closed():
     assert flags.encrypted_tokens_v2 is False
     assert flags.tls_hsts is False
     assert flags.webhook_signature_v2 is False
+    assert flags.security_audit_v2 is False
 
 
 def test_invalid_security_flag_keeps_secure_default():

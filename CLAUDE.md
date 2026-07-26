@@ -123,6 +123,15 @@ Every valid signed request reserves a hashed replay key through Redis
 `true` rejects it while keeping signed HMAC and the internal Bearer rollback
 path. See ADR 0013 and `docs/runbooks/webhook-signature-rollout.md`.
 
+`SECURITY_AUDIT_V2=false` emits sanitized compatibility events to structured
+logs. When enabled, privileged dashboard BFF mutations require an append-only
+`security_audit_events` intent before the side effect and persist the result
+with an idempotent event key. Raw idempotency keys and resource identifiers
+are not stored. `telegram_identity_bindings` maps immutable numeric Telegram
+IDs to Supabase Auth UUIDs but does not itself grant access; no Telegram
+commands are exposed until workspace membership and policy checks exist. See
+ADR 0015 and `docs/runbooks/security-foundation-rollout.md`.
+
 The v1 gateway uses the same compatibility credentials but adds Pydantic
 contracts, structured traceable errors, a protected OpenAPI schema, and Redis
 idempotency for mutations. `POST /api/v1/orchestrator/chat` requires an
@@ -404,7 +413,8 @@ Security: `WEBHOOK_SECRET`, `WEBHOOK_SIGNATURE_V2` (default `false`),
 `WEBHOOK_MAX_CLOCK_SKEW_SECONDS` (default `300`),
 `WEBHOOK_REPLAY_TTL_SECONDS` (default `660`), `AGENTS_API_TOKEN`,
 `CORS_ALLOW_ORIGINS`, `SECURITY_STRICT_AUTH` (default `true`),
-`MAX_REQUEST_BODY_BYTES`, `AGENTS_HOST` (default `0.0.0.0`).
+`MAX_REQUEST_BODY_BYTES`, `SECURITY_AUDIT_V2` (default `false`),
+`AGENTS_HOST` (default `0.0.0.0`).
 
 Versioned gateway: `API_HOST`/`API_PORT` (defaults `0.0.0.0:8081`),
 `LEGACY_API_BASE_URL` (default `http://agents:8080`),
