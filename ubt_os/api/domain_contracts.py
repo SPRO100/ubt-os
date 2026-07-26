@@ -144,6 +144,9 @@ class ProjectPolicyDocument(DomainModel):
             "rutube",
             "vk",
             "dzen",
+            "threads",
+            "x",
+            "linkedin",
         ]
     ] = Field(default_factory=list, max_length=20)
     account_ids: list[Identifier] = Field(default_factory=list, max_length=500)
@@ -312,6 +315,11 @@ class CampaignCreateRequest(DomainModel):
         "MARGIN",
         "SUBSCRIPTION",
         "CUSTOM",
+        "HYBRID",
+        "USAGE_BASED",
+        "LICENSE",
+        "RENTAL",
+        "DONATION",
     ]
     name: DisplayName
     objective: str = Field(min_length=1, max_length=1000)

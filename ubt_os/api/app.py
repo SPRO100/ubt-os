@@ -26,6 +26,7 @@ from ubt_os.api.routers import (
     dashboard,
     dashboard_data,
     dashboard_mutations,
+    expansion,
     content_v3,
     domain,
     health,
@@ -45,6 +46,7 @@ from ubt_os.services.attribution_privacy import AttributionPrivacy
 from ubt_os.services.content_v3 import ContentV3Store
 from ubt_os.services.domain import DomainStore
 from ubt_os.services.durable_jobs import DurableJobStore
+from ubt_os.services.expansion import ExpansionStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.orchestrator_control import OrchestratorControlStore
@@ -92,6 +94,7 @@ def create_app(
     phase8_store: Phase8Store | None = None,
     telegram_bot_service: TelegramBotService | None = None,
     white_pilot_store: WhitePilotStore | None = None,
+    expansion_store: ExpansionStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -180,6 +183,7 @@ def create_app(
         sender=TelegramApiClient(gateway_settings.telegram_bot),
     )
     app.state.white_pilot_store = canonical_white_pilot_store
+    app.state.expansion_store = expansion_store or ExpansionStore(data_client)
 
     cors_origins = [
         origin
@@ -204,6 +208,7 @@ def create_app(
             "X-Webhook-Signature",
             "X-Webhook-Timestamp",
             "X-Webhook-Nonce",
+            "X-Usage-Source",
             "X-Telegram-Bot-Api-Secret-Token",
         ],
     )
@@ -333,6 +338,21 @@ def create_app(
         white_pilots.ingest_router,
         prefix="/api/v1",
         tags=["white-pilots-v9"],
+    )
+    app.include_router(
+        expansion.read_router,
+        prefix="/api/v1",
+        tags=["expansion-v10"],
+    )
+    app.include_router(
+        expansion.mutation_router,
+        prefix="/api/v1",
+        tags=["expansion-v10"],
+    )
+    app.include_router(
+        expansion.ingest_router,
+        prefix="/api/v1",
+        tags=["expansion-v10"],
     )
 
     protected = APIRouter(

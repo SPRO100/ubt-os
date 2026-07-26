@@ -5,6 +5,7 @@ const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
 export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
 export const DASHBOARD_V3 = import.meta.env.VITE_DASHBOARD_V3 === "true";
+export const EXPANSION_V10 = import.meta.env.VITE_EXPANSION_V10 === "true";
 export const API_BASE = stripSlash(import.meta.env.VITE_API_BASE || "/api/v1");
 export const SUPABASE_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
   ? ""
@@ -390,6 +391,76 @@ export function scheduleReportV3(workspaceId, request) {
     workspacePath(workspaceId, "/reports"),
     "POST",
     request,
+  );
+}
+
+async function expansionV10Read(path, ms = 10000) {
+  if (!DASHBOARD_BFF_ENABLED || !DASHBOARD_V3 || !EXPANSION_V10) {
+    throw new Error("Expansion V10 server API is unavailable");
+  }
+  const response = await bffFetchWithSession(path, {}, ms);
+  return requireJson(response);
+}
+
+export function fetchExpansionV10(workspaceId) {
+  return expansionV10Read(workspacePath(workspaceId, "/expansion"), 15000);
+}
+
+async function expansionV10Mutation(path, method, body) {
+  if (!DASHBOARD_BFF_ENABLED || !DASHBOARD_V3 || !EXPANSION_V10) {
+    throw new Error("Expansion V10 server API is unavailable");
+  }
+  return workspaceMutation(path, method, body);
+}
+
+export function manageStaffMemberV10(workspaceId, authUserId, request) {
+  return expansionV10Mutation(
+    workspacePath(
+      workspaceId,
+      `/staff/${encodeURIComponent(authUserId)}`,
+    ),
+    "PUT",
+    request,
+  );
+}
+
+export function configurePlatformV10(workspaceId, platformKey, request) {
+  return expansionV10Mutation(
+    workspacePath(
+      workspaceId,
+      `/platforms/${encodeURIComponent(platformKey)}`,
+    ),
+    "PUT",
+    request,
+  );
+}
+
+export function configureDomainGroupV10(workspaceId, groupKey, request) {
+  return expansionV10Mutation(
+    workspacePath(
+      workspaceId,
+      `/domain-groups/${encodeURIComponent(groupKey)}`,
+    ),
+    "PUT",
+    request,
+  );
+}
+
+export function configureRiskProfileV10(workspaceId, profileKey, request) {
+  return expansionV10Mutation(
+    workspacePath(
+      workspaceId,
+      `/risk-profiles/${encodeURIComponent(profileKey)}`,
+    ),
+    "PUT",
+    request,
+  );
+}
+
+export function assessSaasHardeningV10(workspaceId) {
+  return expansionV10Mutation(
+    workspacePath(workspaceId, "/saas-hardening-assessments"),
+    "POST",
   );
 }
 

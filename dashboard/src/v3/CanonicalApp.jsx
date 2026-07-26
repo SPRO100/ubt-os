@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
+import CollapsibleCard from '../components/CollapsibleCard'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
 import {
+  EXPANSION_V10,
   acknowledgeAlertV3,
+  assessSaasHardeningV10,
   checkHealth,
   fetchAlertsV3,
+  fetchExpansionV10,
   fetchProjectsV3,
   fetchProject360V3,
   fetchReportsV3,
   fetchTodayV3,
   fetchWorkspaces,
+  manageStaffMemberV10,
   resolveAlertV3,
   scheduleReportV3,
 } from '../api'
@@ -506,7 +511,208 @@ function ReportsView({ reports, onSchedule, scheduling, nextCursor, onMore }) {
   )
 }
 
-function InfraView({ overview, health }) {
+function StaffManagement({ expansion, busy, onManage }) {
+  const [authUserId, setAuthUserId] = useState('')
+  const [role, setRole] = useState('viewer')
+  const [status, setStatus] = useState('active')
+
+  async function submit(event) {
+    event.preventDefault()
+    const changed = await onManage(authUserId.trim(), {
+      role_key: role,
+      status,
+      expected_updated_at: null,
+    })
+    if (changed) setAuthUserId('')
+  }
+
+  return (
+    <CollapsibleCard
+      title="Команда workspace"
+      count={expansion.members.length}
+      defaultOpen
+    >
+      <form className="v3-staff-form" onSubmit={submit}>
+        <label>
+          Supabase Auth UUID
+          <input
+            className="form-control"
+            required
+            value={authUserId}
+            onChange={event => setAuthUserId(event.target.value)}
+            placeholder="00000000-0000-4000-8000-000000000000"
+          />
+        </label>
+        <label>
+          Роль
+          <select className="form-control" value={role} onChange={event => setRole(event.target.value)}>
+            <option value="viewer">viewer</option>
+            <option value="editor">editor</option>
+            <option value="admin">admin</option>
+          </select>
+        </label>
+        <label>
+          Статус
+          <select className="form-control" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="active">active</option>
+            <option value="invited">invited</option>
+          </select>
+        </label>
+        <button className="btn btn-primary" disabled={busy || !authUserId.trim()}>
+          Добавить сотрудника
+        </button>
+      </form>
+      <p className="muted">
+        Указывается неизменяемый Supabase Auth UUID. Email-приглашения и публичная регистрация не включены.
+      </p>
+      <div className="v3-table-wrap">
+        <table>
+          <thead><tr><th>Auth UUID</th><th>Роль</th><th>Статус</th><th>Действие</th></tr></thead>
+          <tbody>
+            {expansion.members.map(member => (
+              <tr key={member.auth_user_id}>
+                <td><code>{member.auth_user_id}</code></td>
+                <td>{member.role_key}</td>
+                <td><span className="badge">{member.status}</span></td>
+                <td>
+                  {member.role_key === 'owner' ? 'защищён' : (
+                    <button
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => onManage(member.auth_user_id, {
+                        role_key: member.role_key,
+                        status: member.status === 'active' ? 'suspended' : 'active',
+                        expected_updated_at: member.updated_at,
+                      })}
+                    >
+                      {member.status === 'active' ? 'Приостановить' : 'Активировать'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </CollapsibleCard>
+  )
+}
+
+function ExpansionAdminView({ expansion, busy, isManager, onManage, onAssess }) {
+  if (!EXPANSION_V10) return null
+  if (!isManager) {
+    return (
+      <SectionCard title="Controlled expansion">
+        <p className="muted">
+          Настройки команды, платформ, рисков и usage доступны только owner/admin workspace.
+        </p>
+      </SectionCard>
+    )
+  }
+  if (!expansion) return <LoadingState />
+  const assessment = expansion.latest_saas_assessment
+  const warningQuotas = expansion.usage.quotas.filter(item => item.status !== 'ok')
+  return (
+    <div className="v3-stack">
+      <div className="stat-grid v3-stat-grid">
+        <Stat label="Сотрудники active" value={expansion.members.filter(item => item.status === 'active').length} />
+        <Stat label="Domain groups" value={expansion.domain_groups.length} />
+        <Stat label="Risk profiles" value={expansion.risk_profiles.length} />
+        <Stat label="Quota warnings" value={warningQuotas.length} tone={warningQuotas.length ? 'warn' : ''} />
+      </div>
+      <StaffManagement expansion={expansion} busy={busy} onManage={onManage} />
+      <CollapsibleCard title="Платформы и maturity" count={expansion.platform_catalog.length}>
+        <div className="v3-table-wrap">
+          <table>
+            <thead><tr><th>Платформа</th><th>Adapter</th><th>Maturity</th><th>Live write</th></tr></thead>
+            <tbody>
+              {expansion.platform_catalog.map(platform => (
+                <tr key={platform.platform_key}>
+                  <td><b>{platform.display_name}</b><br /><span className="muted">{platform.platform_key}</span></td>
+                  <td>{platform.adapter_key}</td>
+                  <td><span className="badge">{platform.maturity}</span></td>
+                  <td>{platform.live_write_enabled ? 'canary allowed' : 'shadow only'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CollapsibleCard>
+      <div className="v3-grid-2">
+        <CollapsibleCard title="Domain groups" count={expansion.domain_groups.length}>
+          <div className="v3-kv">
+            {expansion.domain_groups.map(group => (
+              <div key={group.id}>
+                <span>{group.group_key} · {group.risk_class}</span>
+                <b>{group.status}</b>
+              </div>
+            ))}
+          </div>
+        </CollapsibleCard>
+        <CollapsibleCard title="High-risk и другие profiles" count={expansion.risk_profiles.length}>
+          <div className="v3-kv">
+            {expansion.risk_profiles.map(profile => (
+              <div key={profile.id}>
+                <span>{profile.title} · {profile.risk_class}</span>
+                <b>{profile.status}</b>
+              </div>
+            ))}
+          </div>
+        </CollapsibleCard>
+      </div>
+      <CollapsibleCard title="Usage metering и quotas" count={expansion.usage.quotas.length} defaultOpen>
+        {expansion.usage.quotas.length ? (
+          <div className="v3-table-wrap">
+            <table>
+              <thead><tr><th>Метрика</th><th>Период</th><th>Использовано</th><th>Лимит</th><th>Статус</th></tr></thead>
+              <tbody>
+                {expansion.usage.quotas.map(quota => (
+                  <tr key={quota.quota_key}>
+                    <td>{quota.quota_key}</td>
+                    <td>{quota.period}</td>
+                    <td>{quota.used_value}</td>
+                    <td>{quota.limit_value}</td>
+                    <td><span className="badge">{quota.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <EmptyState>Quotas ещё не настроены — SaaS hardening останется blocked.</EmptyState>}
+      </CollapsibleCard>
+      <CollapsibleCard title="Будущие тарифы" count={expansion.tariff_previews.length}>
+        <div className="v3-account-grid">
+          {expansion.tariff_previews.map(tariff => (
+            <article key={tariff.tariff_key} className="v3-account">
+              <div><b>{tariff.name}</b><span>{tariff.tariff_key}</span></div>
+              <strong>preview</strong>
+              <p>{tariff.description} · billing={String(tariff.billing_enabled)}</p>
+            </article>
+          ))}
+        </div>
+      </CollapsibleCard>
+      <SectionCard
+        title="SaaS hardening"
+        action={(
+          <button className="btn btn-primary" disabled={busy} onClick={onAssess}>
+            Проверить gate
+          </button>
+        )}
+      >
+        <div className="v3-kv">
+          <div><span>Технический статус</span><b>{assessment?.status || 'не проверен'}</b></div>
+          <div><span>Public SaaS launch</span><b>заблокирован</b></div>
+          <div><span>Blockers</span><b>{assessment?.blockers?.join(', ') || expansion.out_of_scope.join(', ')}</b></div>
+        </div>
+        <p className="muted">
+          Preview-тарифы не включают оплату. Публичная регистрация, billing и внешний security probe остаются отдельными gates.
+        </p>
+      </SectionCard>
+    </div>
+  )
+}
+
+function InfraView({ overview, health, expansion, expansionActions }) {
   const integrations = overview?.integration_health || []
   return (
     <div className="v3-stack">
@@ -528,6 +734,13 @@ function InfraView({ overview, health }) {
           </div>
         ) : <EmptyState>Снимки integration health пока не поступали.</EmptyState>}
       </SectionCard>
+      <ExpansionAdminView
+        expansion={expansion}
+        busy={expansionActions.busy}
+        isManager={expansionActions.isManager}
+        onManage={expansionActions.onManage}
+        onAssess={expansionActions.onAssess}
+      />
     </div>
   )
 }
@@ -551,6 +764,13 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
   const [error, setError] = useState('')
   const [busyAlertId, setBusyAlertId] = useState('')
   const [scheduling, setScheduling] = useState(false)
+  const [expansion, setExpansion] = useState(null)
+  const [expansionBusy, setExpansionBusy] = useState(false)
+  const selectedWorkspace = useMemo(
+    () => workspaces.find(item => item.id === workspaceId),
+    [workspaceId, workspaces],
+  )
+  const isExpansionManager = ['owner', 'admin'].includes(selectedWorkspace?.role)
 
   function navigate(id) {
     window.location.hash = `/${id}`
@@ -633,13 +853,59 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
     return () => { cancelled = true }
   }, [workspaceId, selectedProjectId])
 
+  useEffect(() => {
+    if (!EXPANSION_V10 || !workspaceId || !isExpansionManager) {
+      setExpansion(null)
+      return undefined
+    }
+    let cancelled = false
+    setExpansion(null)
+    fetchExpansionV10(workspaceId)
+      .then(data => { if (!cancelled) setExpansion(data) })
+      .catch(requestError => {
+        if (!cancelled) setError(requestError.message || 'Expansion V10 недоступен')
+      })
+    return () => { cancelled = true }
+  }, [isExpansionManager, workspaceId])
+
   const refresh = useCallback(async () => {
     if (!workspaceId) return
     await loadWorkspace(workspaceId)
     if (selectedProjectId) {
       setOverview(await fetchProject360V3(workspaceId, selectedProjectId))
     }
-  }, [loadWorkspace, selectedProjectId, workspaceId])
+    if (EXPANSION_V10 && isExpansionManager) {
+      setExpansion(await fetchExpansionV10(workspaceId))
+    }
+  }, [isExpansionManager, loadWorkspace, selectedProjectId, workspaceId])
+
+  async function manageStaff(authUserId, request) {
+    setExpansionBusy(true)
+    setError('')
+    try {
+      await manageStaffMemberV10(workspaceId, authUserId, request)
+      setExpansion(await fetchExpansionV10(workspaceId))
+      return true
+    } catch (requestError) {
+      setError(requestError.message || 'Не удалось изменить доступ сотрудника')
+      return false
+    } finally {
+      setExpansionBusy(false)
+    }
+  }
+
+  async function assessSaas() {
+    setExpansionBusy(true)
+    setError('')
+    try {
+      await assessSaasHardeningV10(workspaceId)
+      setExpansion(await fetchExpansionV10(workspaceId))
+    } catch (requestError) {
+      setError(requestError.message || 'Не удалось проверить SaaS hardening')
+    } finally {
+      setExpansionBusy(false)
+    }
+  }
 
   async function transitionAlert(alert, target) {
     setBusyAlertId(alert.id)
@@ -694,10 +960,6 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
     setReportCursor(page.next_cursor || null)
   }
 
-  const selectedWorkspace = useMemo(
-    () => workspaces.find(item => item.id === workspaceId),
-    [workspaceId, workspaces],
-  )
   const allOk = health?.supabase === 'ok' && health?.redis === 'ok'
   const alertActions = {
     onAcknowledge: alert => transitionAlert(alert, 'acknowledged'),
@@ -729,7 +991,19 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
           onMore={loadMoreReports}
         />
       )
-      case 'infra': return <InfraView overview={overview} health={health} />
+      case 'infra': return (
+        <InfraView
+          overview={overview}
+          health={health}
+          expansion={expansion}
+          expansionActions={{
+            busy: expansionBusy,
+            isManager: isExpansionManager,
+            onManage: manageStaff,
+            onAssess: assessSaas,
+          }}
+        />
+      )
       default: return <TodayView today={today} alerts={alerts} alertActions={alertActions} />
     }
   }

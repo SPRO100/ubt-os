@@ -30,7 +30,7 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    assert len(tables) == 124
+    assert len(tables) == 131
     assert {
         "accounts",
         "vertical_configs",
@@ -101,6 +101,13 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "white_pilot_profiles",
         "backup_restore_rehearsals",
         "white_pilot_canary_runs",
+        "platform_capability_catalog",
+        "workspace_platform_profiles",
+        "domain_groups",
+        "workspace_risk_profiles",
+        "usage_meter_events",
+        "tariff_catalog",
+        "saas_hardening_assessments",
         "tracking_domains",
         "tracking_links",
         "tracking_rate_buckets",
