@@ -122,7 +122,21 @@ def test_public_liveness_is_minimal_and_has_security_headers():
     assert response.headers["x-request-id"] == "trace-live-1"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["permissions-policy"].startswith("camera=()")
+    assert response.headers["content-security-policy"].startswith(
+        "default-src 'none'"
+    )
+    assert "strict-transport-security" not in response.headers
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_hsts_header_is_emitted_only_after_the_tls_flag_is_enabled():
+    settings = _settings(TLS_HSTS_ENABLED="true")
+    with _client(settings) as client:
+        response = client.get("/api/v1/health/live")
+
+    assert response.status_code == 200
+    assert response.headers["strict-transport-security"] == "max-age=31536000"
 
 
 def test_protected_endpoint_requires_authentication():

@@ -1,31 +1,19 @@
 #!/usr/bin/env bash
-# Деплой только React dashboard. Запускать НА СЕРВЕРЕ из папки репозитория:
-#     bash scripts/deploy-dashboard.sh
-# Путь к репозиторию определяется по расположению скрипта (не захардкожен).
-set -euo pipefail
+set -Eeuo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(dirname "$SCRIPT_DIR")"
-SERVICE="ubt-dashboard"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "${script_dir}/.." && pwd)"
 
-echo "==> [1/5] git pull"
-cd "$REPO_DIR"
+cd -- "${repo_root}"
 git fetch origin main
-git checkout main
+git switch main
 git pull --ff-only origin main
 
-echo "==> [2/5] npm ci"
-cd "$REPO_DIR/dashboard"
-npm ci                 # нужны devDeps (vite) для сборки — без --omit=dev!
+bash "${script_dir}/tls-preflight.sh"
+bash "${script_dir}/publish-dashboard-bff.sh"
+docker compose up -d --force-recreate api nginx
 
-echo "==> [3/5] npm run build"
-npm run build
+curl --fail --silent --show-error \
+  "https://${UBT_DOMAIN}/api/v1/health/live" >/dev/null
 
-echo "==> [4/5] systemctl restart $SERVICE"
-sudo systemctl restart "$SERVICE"
-
-echo "==> [5/5] проверка статуса"
-sleep 2
-systemctl is-active --quiet "$SERVICE" \
-  && echo "OK — dashboard запущен" \
-  || echo "ОШИБКА — проверь: journalctl -u $SERVICE -n 30"
+echo "BFF dashboard deployed behind the verified TLS edge."

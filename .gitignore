@@ -11,5 +11,8 @@ dashboard/dist-bff/
 .next/
 *.log
 backups/
+certbot/
+dashboard-static-rollback/
+dashboard-runtime/
 
 # dashboard-static tracked directly (git pull = instant deploy on server)

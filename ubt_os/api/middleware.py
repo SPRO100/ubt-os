@@ -21,8 +21,9 @@ def _request_trace_id(scope: Scope) -> str:
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, hsts_enabled: bool = False) -> None:
         self.app = app
+        self.hsts_enabled = hsts_enabled
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -40,6 +41,18 @@ class RequestContextMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "no-referrer"
+                headers["Permissions-Policy"] = (
+                    "camera=(), microphone=(), geolocation=(), "
+                    "payment=(), usb=()"
+                )
+                headers["Content-Security-Policy"] = (
+                    "default-src 'none'; frame-ancestors 'none'; "
+                    "base-uri 'none'; form-action 'none'"
+                )
+                if self.hsts_enabled:
+                    headers["Strict-Transport-Security"] = (
+                        "max-age=31536000"
+                    )
                 headers["Cache-Control"] = "no-store"
             await send(message)
 

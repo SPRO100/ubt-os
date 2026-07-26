@@ -43,6 +43,9 @@ jobs:
       - name: Unit tests
         run: pytest tests/ -v --tb=short
 
+      - name: Validate production nginx TLS template
+        run: bash scripts/test-nginx-config.sh
+
   security:
     runs-on: ubuntu-latest
     steps:

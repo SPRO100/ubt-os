@@ -114,7 +114,10 @@ def create_app(
         RequestBodyLimitMiddleware,
         max_bytes=gateway_settings.security.max_request_body_bytes,
     )
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        RequestContextMiddleware,
+        hsts_enabled=gateway_settings.security.flags.tls_hsts,
+    )
 
     app.add_exception_handler(ApiProblem, api_problem_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)

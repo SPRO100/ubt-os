@@ -34,8 +34,8 @@ services:
   litellm:
     image: ghcr.io/berriai/litellm:main
     restart: unless-stopped
-    ports:
-      - "4000:4000"
+    expose:
+      - "4000"
     volumes:
       - ./deploy/litellm_config.yaml:/app/litellm_config.yaml:ro
     environment:
@@ -66,13 +66,20 @@ services:
 
   # ── NGINX РЕВЕРС-ПРОКСИ + ДАШБОРД ────────────────────────
   nginx:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     restart: unless-stopped
+    environment:
+      UBT_DOMAIN: ${UBT_DOMAIN:?UBT_DOMAIN is required}
+      TLS_HSTS_MAX_AGE: ${TLS_HSTS_MAX_AGE:-0}
+      NGINX_ENVSUBST_FILTER: ^(UBT_DOMAIN|TLS_HSTS_MAX_AGE)$
     ports:
       - "80:80"
+      - "443:443"
     volumes:
-      - ./dashboard-static:/usr/share/nginx/html:ro
-      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./dashboard-runtime/current:/usr/share/nginx/html:ro
+      - ./deploy/nginx-tls.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
     depends_on:
       - agents
       - api
