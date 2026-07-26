@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from ubt_os.services.phase8 import Phase8Store
 from ubt_os.workers.reporting import ReportingWorker, format_report_for_telegram
 
 JOB_ID = "11111111-1111-4111-8111-111111111111"
@@ -29,6 +30,14 @@ def _report() -> dict[str, Any]:
             },
             "spend": {"by_currency": {"RUB": 1000}},
             "revenue": {"by_currency": {"RUB": 5000}},
+            "direct_leads": {
+                "total": 4,
+                "attributed": 3,
+                "attribution_unknown": 1,
+            },
+            "economics": {
+                "cost_per_lead_by_currency": {"RUB": 250},
+            },
             "anomalies": {"active_alerts": 1, "critical_alerts": 0},
             "recommendation": "scale",
             "quality": {
@@ -99,10 +108,27 @@ class Sender:
         return "telegram-message-42"
 
 
+class DataClient:
+    def __init__(self) -> None:
+        self.functions: list[str] = []
+
+    async def call_rpc(
+        self,
+        function_name: str,
+        _arguments: dict[str, Any],
+        *,
+        trace_id: str,
+    ) -> list[dict[str, Any]]:
+        self.functions.append(function_name)
+        return [{"id": _report()["id"], "trace_id": trace_id}]
+
+
 def test_report_formatter_includes_quality_and_actual_economics():
     text = format_report_for_telegram(_report())
     assert "Затраты: RUB 1000" in text
     assert "Выручка: RUB 5000" in text
+    assert "Прямые лиды: 4 всего, 3 attributed, 1 unknown" in text
+    assert "Cost per lead: RUB 250" in text
     assert "Рекомендация: scale" in text
     assert "confidence: high" in text
     assert "sufficient=True" in text
@@ -123,3 +149,27 @@ async def test_worker_confirms_generation_and_telegram_delivery():
     assert sender.messages[0][0] == 123456789
     assert store.completed[0]["provider_message_id"] == "telegram-message-42"
     assert store.failed == []
+
+
+@pytest.mark.asyncio
+async def test_phase9_report_enhancement_is_strictly_feature_gated():
+    disabled_client = DataClient()
+    enabled_client = DataClient()
+    arguments = {
+        "job_id": JOB_ID,
+        "lease_token": LEASE_ID,
+        "worker_id": "reporting-test",
+        "trace_id": "phase9-report",
+    }
+
+    await Phase8Store(disabled_client).generate_report(**arguments)
+    await Phase8Store(
+        enabled_client,
+        white_pilots_v9=True,
+    ).generate_report(**arguments)
+
+    assert disabled_client.functions == ["generate_report_v8"]
+    assert enabled_client.functions == [
+        "generate_report_v8",
+        "enhance_white_pilot_report_v9",
+    ]

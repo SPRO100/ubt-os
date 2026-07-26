@@ -36,7 +36,18 @@ def format_report_for_telegram(report: dict[str, Any]) -> str:
     revenue = (payload.get("revenue") or {}).get("by_currency")
     quality = payload.get("quality") or {}
     anomalies = payload.get("anomalies") or {}
+    direct_leads = payload.get("direct_leads") or {}
+    economics = payload.get("economics") or {}
     missing = quality.get("missing_events") or []
+    lead_lines = ""
+    if isinstance(direct_leads, dict) and direct_leads:
+        lead_lines = (
+            f"Прямые лиды: {direct_leads.get('total', 0)} всего, "
+            f"{direct_leads.get('attributed', 0)} attributed, "
+            f"{direct_leads.get('attribution_unknown', 0)} unknown\n"
+            "Cost per lead: "
+            f"{_amount_lines(economics.get('cost_per_lead_by_currency'))}\n"
+        )
     text = (
         f"UBT OS · {report.get('report_type', 'report')}\n"
         f"Период: {report.get('period_start')} — {report.get('period_end')}\n\n"
@@ -50,6 +61,7 @@ def format_report_for_telegram(report: dict[str, Any]) -> str:
         f"{conversions.get('confirmed', 0)} confirmed\n"
         f"Затраты: {_amount_lines(spend)}\n"
         f"Выручка: {_amount_lines(revenue)}\n"
+        f"{lead_lines}"
         f"Аномалии: {anomalies.get('active_alerts', 0)} активных, "
         f"{anomalies.get('critical_alerts', 0)} критических\n\n"
         f"Рекомендация: {payload.get('recommendation', 'continue')}\n"

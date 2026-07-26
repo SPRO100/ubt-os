@@ -35,6 +35,7 @@ from ubt_os.api.routers import (
     publication,
     project_brain,
     system,
+    white_pilots,
 )
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.services.health import DependencyHealth, check_dependencies
@@ -59,6 +60,7 @@ from ubt_os.services.supabase_data import SupabaseDataClient
 from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthClient
 from ubt_os.services.telegram_identity import TelegramIdentityStore
 from ubt_os.services.telegram_bot import TelegramApiClient, TelegramBotService
+from ubt_os.services.white_pilots import WhitePilotStore
 from ubt_os.services.webhook_replay import (
     AsyncRedisWebhookReplayStore,
     AsyncWebhookReplayStore,
@@ -89,6 +91,7 @@ def create_app(
     attribution_adapter_registry: AttributionAdapterRegistry | None = None,
     phase8_store: Phase8Store | None = None,
     telegram_bot_service: TelegramBotService | None = None,
+    white_pilot_store: WhitePilotStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -114,6 +117,9 @@ def create_app(
         data_client
     )
     canonical_phase8_store = phase8_store or Phase8Store(data_client)
+    canonical_white_pilot_store = white_pilot_store or WhitePilotStore(
+        data_client
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -173,6 +179,7 @@ def create_app(
         phase8_store=canonical_phase8_store,
         sender=TelegramApiClient(gateway_settings.telegram_bot),
     )
+    app.state.white_pilot_store = canonical_white_pilot_store
 
     cors_origins = [
         origin
@@ -311,6 +318,21 @@ def create_app(
         phase8.mutation_router,
         prefix="/api/v1",
         tags=["dashboard-v3"],
+    )
+    app.include_router(
+        white_pilots.read_router,
+        prefix="/api/v1",
+        tags=["white-pilots-v9"],
+    )
+    app.include_router(
+        white_pilots.mutation_router,
+        prefix="/api/v1",
+        tags=["white-pilots-v9"],
+    )
+    app.include_router(
+        white_pilots.ingest_router,
+        prefix="/api/v1",
+        tags=["white-pilots-v9"],
     )
 
     protected = APIRouter(
