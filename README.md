@@ -637,8 +637,11 @@ pip install -r deploy/requirements-dev.txt
 
 ruff check ubt_os/                          # линтинг      ✅ 0 ошибок
 mypy ubt_os/ --ignore-missing-imports       # типы         ✅ 0 ошибок
-pytest tests/ -v                            # 137 тестов   ✅ зелёные
+pytest tests/ -v                            # 304 теста    ✅ зелёные
 bandit -r ubt_os/ -ll                       # безопасность ✅ 0 предупреждений
+pip-audit -r deploy/requirements.txt         # Python CVE   ✅ 0 известных
+cd dashboard && npm audit --omit=dev \
+  --audit-level=high                         # prod npm CVE  ✅ gate
 ```
 
 Конфигурация ruff и mypy — в [`pyproject.toml`](pyproject.toml). Покрытие:

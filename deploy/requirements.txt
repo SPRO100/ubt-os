@@ -3,7 +3,7 @@
 
 # Core AI
 anthropic==0.111.0
-litellm==1.40.14
+litellm==1.84.10
 
 # Database
 supabase==2.31.0
@@ -28,5 +28,5 @@ cryptography==49.0.0
 edge-tts==7.2.8
 
 # Utilities
-python-dotenv==1.0.1
+python-dotenv==1.2.2
 typing_extensions==4.15.0
