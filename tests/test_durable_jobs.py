@@ -74,6 +74,25 @@ async def test_worker_uses_transactional_claim_heartbeat_complete_and_reap():
     }
 
 
+@pytest.mark.asyncio
+async def test_orchestrator_claim_uses_pause_aware_phase3_rpc():
+    client = FakeDataClient()
+    store = DurableJobStore(client)
+
+    claimed = await store.claim_orchestrator_action(
+        worker_id="control-worker-1",
+        lease_seconds=75,
+        trace_id="trace-control",
+    )
+
+    assert claimed is not None
+    assert client.calls[-1] == (
+        "claim_orchestrator_action_v3",
+        {"p_worker_id": "control-worker-1", "p_lease_seconds": 75},
+        "trace-control",
+    )
+
+
 def test_job_error_summary_redacts_credentials_and_control_characters():
     raw = (
         "redis://worker:super-secret@internal failed\n"

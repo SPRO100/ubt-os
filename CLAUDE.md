@@ -146,6 +146,15 @@ cross-workspace relations. Do not dual-write or remove legacy projects until
 separate parity evidence exists. See ADR 0016 and
 `docs/runbooks/domain-foundation-rollout.md`.
 
+Phase 3 policy-aware control-plane routes are additionally hidden by
+`ORCHESTRATOR_V3=false`. Migration 18 adds Strategy Lab/Project Threads,
+policy-bound action proposals, approvals, executions, append-only audit, and
+workspace emergency pause. Only `orchestrator.action` jobs whose action is
+queued can be claimed, and the Phase 3 claim RPC returns no work while the
+workspace is paused. The worker uses a closed handler registry; do not connect
+legacy publication/spending handlers without a separate ADR and rollout. See
+ADR 0018 and `docs/runbooks/orchestrator-control-rollout.md`.
+
 The v1 gateway uses the same compatibility credentials but adds Pydantic
 contracts, structured traceable errors, a protected OpenAPI schema, and Redis
 idempotency for mutations. `POST /api/v1/orchestrator/chat` requires an

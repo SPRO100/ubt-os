@@ -28,6 +28,7 @@ from ubt_os.api.routers import (
     domain,
     health,
     orchestrator,
+    orchestrator_control,
     system,
 )
 from ubt_os.api.settings import GatewaySettings
@@ -36,6 +37,7 @@ from ubt_os.services.domain import DomainStore
 from ubt_os.services.durable_jobs import DurableJobStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
+from ubt_os.services.orchestrator_control import OrchestratorControlStore
 from ubt_os.services.security_audit import (
     LoggingSecurityAuditWriter,
     SecurityAuditWriter,
@@ -66,6 +68,7 @@ def create_app(
     telegram_identity_store: TelegramIdentityStore | None = None,
     domain_store: DomainStore | None = None,
     durable_job_store: DurableJobStore | None = None,
+    orchestrator_control_store: OrchestratorControlStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -128,6 +131,9 @@ def create_app(
     app.state.telegram_identity_store = identity_store
     app.state.domain_store = domain_store or DomainStore(data_client)
     app.state.durable_job_store = durable_job_store or DurableJobStore(data_client)
+    app.state.orchestrator_control_store = (
+        orchestrator_control_store or OrchestratorControlStore(data_client)
+    )
 
     cors_origins = [
         origin
@@ -192,6 +198,16 @@ def create_app(
     )
     app.include_router(domain.read_router, prefix="/api/v1", tags=["domain"])
     app.include_router(domain.mutation_router, prefix="/api/v1", tags=["domain"])
+    app.include_router(
+        orchestrator_control.read_router,
+        prefix="/api/v1",
+        tags=["orchestrator-control"],
+    )
+    app.include_router(
+        orchestrator_control.mutation_router,
+        prefix="/api/v1",
+        tags=["orchestrator-control"],
+    )
 
     protected = APIRouter(
         prefix="/api/v1",
