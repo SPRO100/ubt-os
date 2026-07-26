@@ -390,7 +390,10 @@ TikTok/YouTube/Instagram/Facebook/Pinterest/Threads/Twitter/LinkedIn для
 
 **🗄 База данных и прямая публикация**
 - `make db-init` применяет все **12 схем** (включая таблицы новых агентов: `hook_templates`, `competitor_signals`, `transcriptions`, `direct_publish_*`).
-- Креды платформ для прямой публикации — per-account в таблице `direct_publish_accounts`.
+- Креды платформ для прямой публикации — per-account в таблице
+  `direct_publish_accounts`; Phase 1 поддерживает AES-256-GCM envelope
+  encryption, проверяемый backfill и ротацию ключей через
+  `python -m ubt_os.cli.integration_tokens`.
 
 **✅ CI стал зелёным (5 джобов)**
 - `ruff` — 0 ошибок (было 80), добавлен конфиг под стиль проекта.

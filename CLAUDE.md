@@ -231,13 +231,17 @@ with A34/A35 feeding into A30's output when captions/voiceover are needed.
 
 ### Direct publishing credentials (`social_publisher.py`)
 
-Per-account platform tokens (`access_token`, `page_id`, `ig_user_id`,
-`board_id`, `threads_user_id`) live in the **`direct_publish_accounts`** table —
-not in env vars (multi-account by design). `create_and_publish(platform,
-account_id, …)` looks them up by `account_id`. To onboard an account, insert its
-row into `direct_publish_accounts`. Only `MEDIA_BUCKET` (Supabase Storage) is
-env-configured. All DB tables are created by `make db-init`
-(`deploy/dohoo_features_schema.sql`).
+Per-account platform credentials live in **`direct_publish_accounts`**.
+Phase 1 encrypts the complete credential document with AES-256-GCM; encryption
+keys stay server-side in `INTEGRATION_TOKEN_KEYRING_JSON`. Both publisher and
+A36 read through `IntegrationCredentialStore`. With
+`ENCRYPTED_TOKENS_V2=true`, the runtime query does not select any plaintext
+credential column and has no per-row fallback. Use
+`python -m ubt_os.cli.integration_tokens put` through stdin to onboard or
+replace credentials; never put tokens in command arguments. Migration 14,
+ADR 0012, and `docs/runbooks/integration-token-rollout.md` define staged
+backfill, verification, rotation, and rollback. Legacy columns remain during
+the parity window.
 
 ### Video storage + uniqualizer (1 account = 1 project)
 

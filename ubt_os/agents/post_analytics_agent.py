@@ -21,6 +21,7 @@ from typing import Optional
 import httpx
 from supabase import create_client, Client
 
+from ubt_os.services.integration_credentials import IntegrationCredentialStore
 from ubt_os.utils.supabase_utils import rows
 
 logger = logging.getLogger("ubt_os.post_analytics")
@@ -347,23 +348,14 @@ class PostAnalyticsAgent:
 
     def __init__(self, db: Client):
         self.db = db
+        self._credential_store = IntegrationCredentialStore(db)
 
     def _credentials(self, account_id: Optional[str], platform: str) -> dict:
-        q = (
-            self.db.table("direct_publish_accounts")
-            .select("access_token,refresh_token,platform_user_id,extra_data")
-            .eq("platform", platform)
-            .eq("is_active", True)
+        return self._credential_store.get(
+            account_id,
+            platform,
+            active_only=True,
         )
-        if account_id:
-            q = q.eq("account_id", account_id)
-        res = rows(q.limit(1).execute())
-        if not res:
-            return {}
-        row   = res[0]
-        creds = {"access_token": row.get("access_token"), "refresh_token": row.get("refresh_token")}
-        creds.update(row.get("extra_data") or {})
-        return creds
 
     def _published_jobs(self, platform: Optional[str], limit: int) -> list[dict]:
         q = (

@@ -15,6 +15,8 @@ const forbidden = [
   'VITE_SUPABASE_URL',
   'VITE_SUPABASE_ANON_KEY',
   'SUPABASE_ANON_KEY',
+  'INTEGRATION_TOKEN_KEYRING_JSON',
+  'INTEGRATION_TOKEN_ACTIVE_KEY_ID',
   'sb_publishable_',
   'ricuoztdelapexfpqsux',
   'apikey',
