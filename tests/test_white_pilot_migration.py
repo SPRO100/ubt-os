@@ -140,6 +140,7 @@ def test_white_pilot_migration_is_additive_evidence_based_and_guarded():
     assert "tenant_rls_verified" in migration
     assert "member.role_key" in migration
     assert "member.role IN" not in migration
+    assert "event.created_at >= selected_profile.created_at" in migration
     assert "FORCE ROW LEVEL SECURITY" in migration
     assert "contains history" in rollback
     assert "DROP TABLE IF EXISTS lead_events" not in rollback

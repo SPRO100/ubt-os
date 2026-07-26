@@ -924,7 +924,7 @@ BEGIN
           AND event.project_id = p_project_id
           AND event.event_kind = 'source'
           AND event.status IN ('incurred', 'credited')
-          AND event.occurred_at >= selected_profile.created_at
+          AND event.created_at >= selected_profile.created_at
         GROUP BY COALESCE(event.base_currency, event.currency)
     ) cost;
     SELECT COALESCE(
