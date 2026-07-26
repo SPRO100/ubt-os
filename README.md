@@ -552,6 +552,15 @@ cookie-session, trusted `Origin` и `Idempotency-Key`; gateway сам выбир
 Legacy build сохранён отдельно для rollback до RLS. См.
 [`ADR 0009`](docs/adr/0009-dashboard-data-mutation-bff.md).
 
+После BFF read/write parity migration `deploy/13_enable_rls.sql` включает
+`ENABLE + FORCE RLS` для application-owned таблиц и отзывает прямые права
+`PUBLIC/anon/authenticated` на таблицы, views, sequences и routines. До
+появления workspace membership в Phase 2 разрешён только server-side
+`service_role`; broad legacy grants возвращаются исключительно отдельным
+аварийным rollback. Backup, rollout, проверки и restore drill описаны в
+[`ADR 0010`](docs/adr/0010-phase1-rls-deny-by-default.md) и
+[`RLS runbook`](docs/runbooks/rls-rollout.md).
+
 - [ ] Заданы `WEBHOOK_SECRET` и `AGENTS_API_TOKEN`
 - [ ] `SECURITY_STRICT_AUTH=true`
 - [ ] `CORS_ALLOW_ORIGINS` содержит только доверенные origin (не `*`)
@@ -559,7 +568,7 @@ Legacy build сохранён отдельно для rollback до RLS. См.
 - [ ] BFF включается только после TLS; `SESSION_COOKIE_SECURE=true`
 - [ ] Трафик через nginx + TLS ([`deploy/nginx.conf`](deploy/nginx.conf), `certbot`)
 - [ ] Порты 3000/5678/8080/4000 закрыты в firewall, наружу только 80/443
-- [ ] На таблицах Supabase настроен RLS (фронт на anon-ключе)
+- [ ] Применён `deploy/13_enable_rls.sql`; anon/authenticated не имеют прямых grants, BFF работает через server-only service role
 
 ---
 

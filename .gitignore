@@ -10,5 +10,6 @@ dashboard/dist/
 dashboard/dist-bff/
 .next/
 *.log
+backups/
 
 # dashboard-static tracked directly (git pull = instant deploy on server)
