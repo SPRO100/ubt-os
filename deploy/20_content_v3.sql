@@ -170,8 +170,8 @@ CREATE TABLE IF NOT EXISTS content_blueprints (
     UNIQUE (id, workspace_id),
     FOREIGN KEY (project_id, workspace_id)
         REFERENCES projects(id, workspace_id) ON DELETE RESTRICT,
-    FOREIGN KEY (campaign_id, workspace_id)
-        REFERENCES campaigns(id, workspace_id) ON DELETE RESTRICT,
+    FOREIGN KEY (campaign_id)
+        REFERENCES campaigns(id) ON DELETE RESTRICT,
     FOREIGN KEY (offer_id, workspace_id)
         REFERENCES offers(id, workspace_id) ON DELETE RESTRICT,
     FOREIGN KEY (brand_profile_id, workspace_id)
