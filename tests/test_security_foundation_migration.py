@@ -198,6 +198,7 @@ def test_postgres_security_foundation_enforces_privacy_and_safe_rollback():
             connection.execute("RESET ROLE")
         with pytest.raises(psycopg.errors.RaiseException):
             connection.execute(ROLLBACK.read_text(encoding="utf-8"))
+        connection.rollback()
 
         connection.execute("TRUNCATE security_audit_events")
         connection.execute("TRUNCATE telegram_identity_bindings")
