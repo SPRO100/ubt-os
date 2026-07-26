@@ -193,6 +193,8 @@ def test_authenticated_system_info_reports_rollout_state():
     assert body["flags"]["webhook_signature_v2"] is False
     assert body["flags"]["security_audit_v2"] is False
     assert body["flags"]["domain_v2"] is False
+    assert body["flags"]["orchestrator_v3"] is False
+    assert body["flags"]["project_brain_v4"] is False
     assert body["trace_id"] == "trace-info-1"
 
 

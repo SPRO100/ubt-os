@@ -30,7 +30,7 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    assert len(tables) == 68
+    assert len(tables) == 77
     assert {
         "accounts",
         "vertical_configs",
@@ -59,6 +59,15 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "action_executions",
         "audit_events",
         "orchestrator_control_state",
+        "workspace_learning_settings",
+        "knowledge_sources",
+        "knowledge_items",
+        "knowledge_relations",
+        "knowledge_conflicts",
+        "knowledge_snapshots",
+        "learning_runs",
+        "research_queue",
+        "experiment_learning_events",
     } <= tables
     assert {
         "v_platform_engagement",

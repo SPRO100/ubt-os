@@ -43,6 +43,7 @@ class FeatureFlags:
     security_audit_v2: bool = False
     domain_v2: bool = False
     orchestrator_v3: bool = False
+    project_brain_v4: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> FeatureFlags:
@@ -67,4 +68,5 @@ class FeatureFlags:
             ),
             domain_v2=env_flag("DOMAIN_V2", environ=environ),
             orchestrator_v3=env_flag("ORCHESTRATOR_V3", environ=environ),
+            project_brain_v4=env_flag("PROJECT_BRAIN_V4", environ=environ),
         )
