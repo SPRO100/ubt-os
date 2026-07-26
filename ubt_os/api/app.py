@@ -30,6 +30,7 @@ from ubt_os.api.routers import (
     health,
     orchestrator,
     orchestrator_control,
+    publication,
     project_brain,
     system,
 )
@@ -42,6 +43,7 @@ from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.orchestrator_control import OrchestratorControlStore
 from ubt_os.services.project_brain import ProjectBrainStore
+from ubt_os.services.publication import PublicationStore
 from ubt_os.services.security_audit import (
     LoggingSecurityAuditWriter,
     SecurityAuditWriter,
@@ -75,6 +77,7 @@ def create_app(
     orchestrator_control_store: OrchestratorControlStore | None = None,
     project_brain_store: ProjectBrainStore | None = None,
     content_v3_store: ContentV3Store | None = None,
+    publication_store: PublicationStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -144,6 +147,7 @@ def create_app(
         project_brain_store or ProjectBrainStore(data_client)
     )
     app.state.content_v3_store = content_v3_store or ContentV3Store(data_client)
+    app.state.publication_store = publication_store or PublicationStore(data_client)
 
     cors_origins = [
         origin
@@ -237,6 +241,16 @@ def create_app(
         content_v3.mutation_router,
         prefix="/api/v1",
         tags=["content-v3"],
+    )
+    app.include_router(
+        publication.read_router,
+        prefix="/api/v1",
+        tags=["publication-v6"],
+    )
+    app.include_router(
+        publication.mutation_router,
+        prefix="/api/v1",
+        tags=["publication-v6"],
     )
 
     protected = APIRouter(

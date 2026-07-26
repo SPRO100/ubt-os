@@ -109,6 +109,16 @@ async def require_content_v3_enabled(request: Request) -> None:
         )
 
 
+async def require_publication_v6_enabled(request: Request) -> None:
+    await require_content_v3_enabled(request)
+    if not get_settings(request).security.flags.publication_v6:
+        raise ApiProblem(
+            404,
+            "publication_v6_disabled",
+            "Publication Service is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins
