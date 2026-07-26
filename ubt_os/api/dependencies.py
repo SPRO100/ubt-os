@@ -89,6 +89,16 @@ async def require_orchestrator_v3_enabled(request: Request) -> None:
         )
 
 
+async def require_project_brain_v4_enabled(request: Request) -> None:
+    await require_orchestrator_v3_enabled(request)
+    if not get_settings(request).security.flags.project_brain_v4:
+        raise ApiProblem(
+            404,
+            "project_brain_v4_disabled",
+            "Project Brain is disabled",
+        )
+
+
 async def require_trusted_origin(request: Request) -> None:
     origin = request.headers.get("Origin", "").strip().rstrip("/")
     allowed = get_settings(request).security.cors_allowed_origins

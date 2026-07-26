@@ -28,6 +28,8 @@ async def info(request: Request) -> ApiInfoResponse:
             webhook_signature_v2=flags.webhook_signature_v2,
             security_audit_v2=flags.security_audit_v2,
             domain_v2=flags.domain_v2,
+            orchestrator_v3=flags.orchestrator_v3,
+            project_brain_v4=flags.project_brain_v4,
         ),
         trace_id=trace_id_for(request),
     )

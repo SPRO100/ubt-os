@@ -114,6 +114,7 @@ services:
       SECURITY_AUDIT_V2:    ${SECURITY_AUDIT_V2:-false}
       DOMAIN_V2:            ${DOMAIN_V2:-false}
       ORCHESTRATOR_V3:      ${ORCHESTRATOR_V3:-false}
+      PROJECT_BRAIN_V4:     ${PROJECT_BRAIN_V4:-false}
       TLS_HSTS_ENABLED:     ${TLS_HSTS_ENABLED:-false}
       LEGACY_API_BASE_URL:  ${LEGACY_API_BASE_URL:-http://agents:8080}
       LEGACY_API_TIMEOUT_SECONDS: ${LEGACY_API_TIMEOUT_SECONDS:-180}
@@ -154,6 +155,25 @@ services:
       SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY}
       ORCHESTRATOR_V3:      ${ORCHESTRATOR_V3:-false}
       ORCHESTRATOR_POLL_SECONDS: ${ORCHESTRATOR_POLL_SECONDS:-2}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # ── PROJECT BRAIN NIGHTLY WORKER (PHASE 4) ───────────────
+  # Inert unless the additive Phase 4 API/schema flag is enabled.
+  project-brain-worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: on-failure
+    command: ["python", "-m", "ubt_os.workers.project_brain_main"]
+    environment:
+      SUPABASE_URL:         ${SUPABASE_URL}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY}
+      ORCHESTRATOR_V3:      ${ORCHESTRATOR_V3:-false}
+      PROJECT_BRAIN_V4:     ${PROJECT_BRAIN_V4:-false}
+      PROJECT_BRAIN_POLL_SECONDS: ${PROJECT_BRAIN_POLL_SECONDS:-30}
+      PROJECT_BRAIN_LEASE_SECONDS: ${PROJECT_BRAIN_LEASE_SECONDS:-60}
     depends_on:
       api:
         condition: service_healthy

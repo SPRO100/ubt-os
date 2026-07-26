@@ -29,6 +29,7 @@ from ubt_os.api.routers import (
     health,
     orchestrator,
     orchestrator_control,
+    project_brain,
     system,
 )
 from ubt_os.api.settings import GatewaySettings
@@ -38,6 +39,7 @@ from ubt_os.services.durable_jobs import DurableJobStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.orchestrator_control import OrchestratorControlStore
+from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.security_audit import (
     LoggingSecurityAuditWriter,
     SecurityAuditWriter,
@@ -69,6 +71,7 @@ def create_app(
     domain_store: DomainStore | None = None,
     durable_job_store: DurableJobStore | None = None,
     orchestrator_control_store: OrchestratorControlStore | None = None,
+    project_brain_store: ProjectBrainStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -134,6 +137,9 @@ def create_app(
     app.state.orchestrator_control_store = (
         orchestrator_control_store or OrchestratorControlStore(data_client)
     )
+    app.state.project_brain_store = (
+        project_brain_store or ProjectBrainStore(data_client)
+    )
 
     cors_origins = [
         origin
@@ -149,7 +155,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=cors_origins,
         allow_credentials=gateway_settings.security.flags.dashboard_bff,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
             "Authorization",
             "Content-Type",
@@ -207,6 +213,16 @@ def create_app(
         orchestrator_control.mutation_router,
         prefix="/api/v1",
         tags=["orchestrator-control"],
+    )
+    app.include_router(
+        project_brain.read_router,
+        prefix="/api/v1",
+        tags=["project-brain"],
+    )
+    app.include_router(
+        project_brain.mutation_router,
+        prefix="/api/v1",
+        tags=["project-brain"],
     )
 
     protected = APIRouter(
