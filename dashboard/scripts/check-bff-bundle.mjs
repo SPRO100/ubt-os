@@ -5,6 +5,9 @@ const bundleRoot = fileURLToPath(new URL('../dist-bff/', import.meta.url))
 const forbidden = [
   'agents_api_token',
   'AGENTS_API_TOKEN',
+  'WEBHOOK_SECRET',
+  'WEBHOOK_SIGNATURE_V2',
+  'X-Webhook-Nonce',
   'n8n_api_key',
   'N8N_API_KEY',
   'X-N8N-API-KEY',

@@ -16,6 +16,7 @@ from ubt_os.api.contracts import DashboardAction
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.legacy import DASHBOARD_ACTION_PATHS, LegacyApiClient
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.core.security import verify_authorization
 from ubt_os.services.health import DependencyHealth
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
@@ -410,6 +411,47 @@ async def test_legacy_dashboard_adapter_signs_exact_body_with_server_hmac():
     assert request.headers["x-webhook-signature"] == expected
     assert request.headers["x-request-id"] == "trace-hmac-1"
     assert json.loads(body) == {"video_id": "video-1", "dry_run": True}
+    assert "authorization" not in request.headers
+
+
+@pytest.mark.asyncio
+async def test_legacy_dashboard_adapter_uses_replay_safe_signature_after_rollout():
+    secret = "server-webhook-secret"
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        captured["body"] = await request.aread()
+        return httpx.Response(200, json={"status": "ok"})
+
+    settings = _settings(
+        WEBHOOK_SECRET=secret,
+        WEBHOOK_SIGNATURE_V2="true",
+    )
+    adapter = LegacyApiClient(
+        settings,
+        transport=httpx.MockTransport(handler),
+    )
+    await adapter.dashboard_action(
+        DashboardAction.VIDEO_DELETE,
+        {"video_id": "video-1", "dry_run": True},
+        trace_id="trace-v1-hmac-1",
+    )
+
+    request = captured["request"]
+    body = captured["body"]
+    timestamp = int(request.headers["x-webhook-timestamp"])
+    verification = verify_authorization(
+        request.headers,
+        body,
+        settings.security,
+        method="POST",
+        target="/video/delete",
+        now=timestamp,
+    )
+    assert verification.kind == "hmac-v1"
+    assert request.headers["x-webhook-signature"].startswith("v1=")
+    assert request.headers["x-webhook-nonce"]
     assert "authorization" not in request.headers
 
 

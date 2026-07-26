@@ -12,6 +12,7 @@ import httpx
 from ubt_os.api.contracts import DashboardAction, OrchestratorChatRequest
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.core.security import signed_webhook_headers
 
 logger = logging.getLogger("ubt_os.api.legacy")
 
@@ -47,8 +48,24 @@ class LegacyApiClient:
         self.settings = settings
         self.transport = transport
 
-    def _auth_headers(self, raw_body: bytes) -> dict[str, str]:
+    def _auth_headers(
+        self,
+        raw_body: bytes,
+        *,
+        method: str,
+        target: str,
+    ) -> dict[str, str]:
         security = self.settings.security
+        if (
+            security.flags.webhook_signature_v2
+            and security.webhook_secret
+        ):
+            return signed_webhook_headers(
+                security.webhook_secret,
+                raw_body,
+                method=method,
+                target=target,
+            )
         if security.agents_api_token:
             return {"Authorization": f"Bearer {security.agents_api_token}"}
         if security.webhook_secret:
@@ -75,7 +92,7 @@ class LegacyApiClient:
         headers = {
             "Content-Type": "application/json",
             "X-Request-Id": trace_id,
-            **self._auth_headers(raw_body),
+            **self._auth_headers(raw_body, method="POST", target=path),
         }
 
         try:
@@ -119,7 +136,7 @@ class LegacyApiClient:
     ) -> dict:
         headers = {
             "X-Request-Id": trace_id,
-            **self._auth_headers(b""),
+            **self._auth_headers(b"", method="GET", target=path),
         }
         try:
             async with httpx.AsyncClient(

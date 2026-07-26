@@ -14,14 +14,19 @@ from fastapi.security import (
 
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import GatewaySettings
-from ubt_os.core.security import is_authorized
+from ubt_os.core.security import verify_authorization
 from ubt_os.services.supabase_auth import AuthenticatedUser
+from ubt_os.services.webhook_replay import WebhookReplayUnavailable
 
 _bearer = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
 _webhook_signature = APIKeyHeader(
     name="X-Webhook-Signature",
     auto_error=False,
     scheme_name="WebhookHMAC",
+    description=(
+        "Replay-safe v1 HMAC. Also requires X-Webhook-Timestamp and "
+        "X-Webhook-Nonce; see ADR 0013."
+    ),
 )
 _dashboard_session = APIKeyCookie(
     name="ubt_access",
@@ -103,7 +108,17 @@ async def require_authenticated(
 ) -> AuthContext:
     settings = get_settings(request).security
     raw_body = await request.body()
-    if not is_authorized(request.headers, raw_body, settings):
+    target = request.url.path
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    verification = verify_authorization(
+        request.headers,
+        raw_body,
+        settings,
+        method=request.method,
+        target=target,
+    )
+    if not verification.authorized:
         raise ApiProblem(
             401,
             "unauthorized",
@@ -111,9 +126,34 @@ async def require_authenticated(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if bearer is not None:
+    if verification.kind == "hmac-v1":
+        if verification.replay_key is None:
+            raise ApiProblem(
+                401,
+                "unauthorized",
+                "Authentication required",
+            )
+        try:
+            claimed = await request.app.state.webhook_replay_store.reserve(
+                verification.replay_key,
+                settings.webhook_replay_ttl_seconds,
+            )
+        except WebhookReplayUnavailable:
+            raise ApiProblem(
+                503,
+                "webhook_replay_protection_unavailable",
+                "Webhook replay protection is unavailable",
+            ) from None
+        if not claimed:
+            raise ApiProblem(
+                409,
+                "webhook_replay_detected",
+                "Webhook request was already received",
+            )
+
+    if verification.kind == "bearer":
         kind: Literal["bearer", "hmac", "legacy-open"] = "bearer"
-    elif webhook_signature:
+    elif verification.kind in {"hmac-v1", "hmac-legacy"}:
         kind = "hmac"
     else:
         kind = "legacy-open"

@@ -96,7 +96,7 @@ Two paths — a request passes if **either** succeeds:
 
 | Source | Mechanism | Header | Env key |
 |--------|-----------|--------|---------|
-| n8n / server-to-server | HMAC-SHA256 | `X-Webhook-Signature` | `WEBHOOK_SECRET` |
+| n8n / server-to-server | Timestamped HMAC-SHA256 + Redis nonce | `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Nonce` | `WEBHOOK_SECRET` |
 | Dashboard / browser (legacy rollback) | Bearer token | `Authorization: Bearer …` | `AGENTS_API_TOKEN` |
 | Dashboard BFF | Supabase session | HttpOnly cookies | server-side verification |
 
@@ -109,6 +109,14 @@ Request bodies are bounded by `MAX_REQUEST_BODY_BYTES` (15 MiB by default).
 
 The public-route inventory lives in `ubt_os/core/security.py`. Do not add
 write/side-effecting or diagnostic routes to it.
+
+Replay-safe HMAC signs the protocol version, timestamp, nonce, uppercase
+method, normalized path plus exact query, and SHA-256 of the exact body bytes.
+Every valid signed request reserves a hashed replay key through Redis
+`SET NX EX`; duplicates return `409` and Redis failures return `503`.
+`WEBHOOK_SIGNATURE_V2=false` retains raw-body HMAC during migration;
+`true` rejects it while keeping signed HMAC and the internal Bearer rollback
+path. See ADR 0013 and `docs/runbooks/webhook-signature-rollout.md`.
 
 The v1 gateway uses the same compatibility credentials but adds Pydantic
 contracts, structured traceable errors, a protected OpenAPI schema, and Redis
@@ -387,9 +395,11 @@ When reading Claude responses, prefer `getattr(resp.content[0], "text", "")` —
 See `.env.template` for the full list. Required for all services:
 `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `REDIS_URL`.
 
-Security: `WEBHOOK_SECRET`, `AGENTS_API_TOKEN`, `CORS_ALLOW_ORIGINS`,
-`SECURITY_STRICT_AUTH` (default `true`), `MAX_REQUEST_BODY_BYTES`,
-`AGENTS_HOST` (default `0.0.0.0`).
+Security: `WEBHOOK_SECRET`, `WEBHOOK_SIGNATURE_V2` (default `false`),
+`WEBHOOK_MAX_CLOCK_SKEW_SECONDS` (default `300`),
+`WEBHOOK_REPLAY_TTL_SECONDS` (default `660`), `AGENTS_API_TOKEN`,
+`CORS_ALLOW_ORIGINS`, `SECURITY_STRICT_AUTH` (default `true`),
+`MAX_REQUEST_BODY_BYTES`, `AGENTS_HOST` (default `0.0.0.0`).
 
 Versioned gateway: `API_HOST`/`API_PORT` (defaults `0.0.0.0:8081`),
 `LEGACY_API_BASE_URL` (default `http://agents:8080`),
@@ -478,7 +488,7 @@ Tests live in `tests/`. `pytest.ini` sets `asyncio_mode = auto`, so
 ```bash
 pytest tests/test_compliance_regex.py -v      # A25 L1 regex (nutra/betting/trademark)
 pytest tests/test_extract_json.py -v          # LLM JSON parsing robustness
-pytest tests/test_webhook_auth.py -v          # dual auth (HMAC + Bearer)
+pytest tests/test_webhook_auth.py tests/test_webhook_replay.py -v  # dual auth + replay protection
 pytest tests/test_circuit_breaker.py -v       # circuit breaker state transitions
 pytest tests/test_vault_path.py -v            # path traversal protection
 pytest tests/test_warmup_manager.py -v        # A28 Supabase-backed warmup state
