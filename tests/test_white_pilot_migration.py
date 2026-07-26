@@ -726,7 +726,7 @@ def test_postgres_two_white_pilots_e2e_gate_rls_and_rollback_guard():
                     1,
                     1,
                     Decimal("0.500000"),
-                    "1200",
+                    "1200.000000",
                     "600.000000",
                     "true",
                     "true",
