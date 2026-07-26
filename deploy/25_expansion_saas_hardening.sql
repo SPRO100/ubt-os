@@ -85,7 +85,7 @@ INSERT INTO platform_capability_catalog (
         'EXPERIMENTAL', FALSE, 'legacy_client'
     ),
     (
-        'x', 'X', 'native.x',
+        'twitter', 'X', 'native.twitter',
         '{"validate_connection":true,"publish":true,"fetch_post_id":true,"fetch_metrics":false,"refresh_credentials":true}'::jsonb,
         ARRAY['white_general','experimental']::TEXT[],
         'EXPERIMENTAL', FALSE, 'legacy_client'

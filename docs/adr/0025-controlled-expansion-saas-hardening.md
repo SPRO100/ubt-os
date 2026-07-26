@@ -17,7 +17,7 @@ production-интеграцию и не включая публичный SaaS �
 legacy-клиента не означает `STABLE`.
 
 - TikTok, YouTube, Instagram, Facebook и Pinterest начинаются с `CANARY`;
-- Threads, X и LinkedIn доступны только в `shadow`;
+- Threads, X (внутренний key `twitter`) и LinkedIn доступны только в `shadow`;
 - Telegram, VK, Дзен и Rutube остаются experimental/planned;
 - полный режим `enabled` разрешён только для `STABLE` с live-write;
 - каждый workspace получает собственный профиль, risk allowlist и дневной

@@ -52,7 +52,7 @@ RLS probes и убедитесь, что Phase 2–9 работают без и�
 
 ### Stage 2 — shadow platforms
 
-Создайте workspace profile в `shadow` для Threads, X или LinkedIn.
+Создайте workspace profile в `shadow` для Threads, X (`twitter`) или LinkedIn.
 Проверьте credential validation, payload generation и observability без
 production write. Не переводите платформу в `CANARY` или `STABLE` только
 из-за наличия legacy-клиента.

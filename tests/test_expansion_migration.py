@@ -82,7 +82,14 @@ def test_expansion_migration_is_additive_bounded_and_default_closed():
     ):
         assert f"FUNCTION {function}" in migration
 
-    for platform in ("threads", "x", "linkedin", "vk", "dzen", "rutube"):
+    for platform in (
+        "threads",
+        "twitter",
+        "linkedin",
+        "vk",
+        "dzen",
+        "rutube",
+    ):
         assert f"'{platform}'" in migration
     for model in (
         "HYBRID",

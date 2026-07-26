@@ -145,7 +145,7 @@ class ProjectPolicyDocument(DomainModel):
             "vk",
             "dzen",
             "threads",
-            "x",
+            "twitter",
             "linkedin",
         ]
     ] = Field(default_factory=list, max_length=20)
