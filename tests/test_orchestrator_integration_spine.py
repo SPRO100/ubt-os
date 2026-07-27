@@ -756,6 +756,7 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 ("retry-worker-one",),
             ).fetchone()
             assert first_attempt is not None
+            assert first_attempt[0] == UUID(runbook_job)
             connection.execute(
                 """
                 SELECT id FROM start_action_execution_c1(%s,%s,%s,%s,%s)
@@ -790,7 +791,10 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 ),
             )
             connection.execute(
-                "UPDATE jobs SET available_at=NOW() WHERE id=%s",
+                """
+                UPDATE jobs SET available_at=NOW(), priority=61
+                WHERE id=%s
+                """,
                 (runbook_job,),
             )
             second_attempt = connection.execute(
@@ -801,6 +805,7 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 ("retry-worker-two",),
             ).fetchone()
             assert second_attempt is not None
+            assert second_attempt[0] == UUID(runbook_job)
             assert second_attempt[2] == 2
             connection.execute(
                 """
