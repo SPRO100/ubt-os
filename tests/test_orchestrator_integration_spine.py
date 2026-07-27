@@ -476,6 +476,7 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
     runbook_action = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     runbook_job = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
     l2_action = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    l2_job = "32323232-3232-4232-8232-323232323232"
     create_action = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
     create_job = "ffffffff-ffff-4fff-8fff-ffffffffffff"
     approval = "12121212-1212-4212-8212-121212121212"
@@ -661,13 +662,20 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
             assert connection.execute(
                 """
                 SELECT status FROM decide_action_c1(
-                    %s,gen_random_uuid(),gen_random_uuid(),%s,%s,
+                    %s,%s,gen_random_uuid(),%s,%s,
                     'approved','Admin bounded decision','needs_approval',
                     'c1-admin-approved'
                 )
                 """,
-                (l2_action, DATABASE_WORKSPACE_ID, admin_id),
+                (l2_action, l2_job, DATABASE_WORKSPACE_ID, admin_id),
             ).fetchone() == ("queued",)
+            connection.execute(
+                """
+                UPDATE jobs SET available_at=NOW()+INTERVAL '1 hour'
+                WHERE id=%s
+                """,
+                (l2_job,),
+            )
             editor_proposal = connection.execute(
                 """
                 SELECT status FROM propose_action_c1(
@@ -792,7 +800,7 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
             )
             connection.execute(
                 """
-                UPDATE jobs SET available_at=NOW(), priority=61
+                UPDATE jobs SET available_at=NOW()
                 WHERE id=%s
                 """,
                 (runbook_job,),
