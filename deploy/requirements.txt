@@ -2,15 +2,15 @@
 # pip install -r requirements.txt
 
 # Core AI
-anthropic==0.111.0
-litellm==1.84.10
+anthropic==0.120.0
+litellm==1.93.0
 
 # Database
 supabase==2.31.0
 
 # Async & HTTP
 httpx==0.28.1
-redis[asyncio]==8.0.0
+redis[asyncio]==8.0.1
 fastapi==0.140.0
 uvicorn==0.51.0
 
@@ -29,4 +29,4 @@ edge-tts==7.2.8
 
 # Utilities
 python-dotenv==1.2.2
-typing_extensions==4.15.0
+typing_extensions==4.16.0
