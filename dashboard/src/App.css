@@ -696,6 +696,45 @@ a:hover { color:#a5b4fc; }
   border:1px solid var(--indigo-bd); border-radius:6px; font-size:10px;
 }
 .v3-error-text { grid-column:1/-1; color:var(--red); margin:0; }
+.v3-orchestrator .card-header select {
+  color:var(--text); background:var(--surface2); border:1px solid var(--border2);
+  border-radius:7px; padding:7px 10px;
+}
+.v3-orchestrator-note { color:var(--muted); margin:0 0 14px; line-height:1.5; }
+.v3-intake {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+  padding:14px; margin-bottom:14px; border:1px solid var(--indigo-bd);
+  border-radius:10px; background:var(--indigo-bg);
+}
+.v3-intake label {
+  display:flex; flex-direction:column; gap:5px; color:var(--muted);
+  font-size:11px;
+}
+.v3-intake button { align-self:end; }
+.v3-conversation {
+  max-height:420px; overflow:auto; display:flex; flex-direction:column;
+  gap:9px; padding:4px 2px 12px;
+}
+.v3-message {
+  width:min(82%,720px); padding:11px 13px; border:1px solid var(--border);
+  border-radius:10px; background:var(--surface2);
+}
+.v3-message.assistant { align-self:flex-start; border-left:3px solid var(--indigo); }
+.v3-message.user { align-self:flex-end; border-right:3px solid var(--green); }
+.v3-message b { font-size:11px; color:#a5b4fc; }
+.v3-message p { margin:5px 0 0; line-height:1.5; white-space:pre-wrap; }
+.v3-action-card {
+  margin:10px 0; padding:13px; border:1px solid var(--amber);
+  border-radius:10px; background:rgba(245,158,11,.07);
+}
+.v3-action-card > div:first-child {
+  display:flex; justify-content:space-between; gap:12px; align-items:center;
+}
+.v3-action-card p,.v3-action-card small { color:var(--muted); }
+.v3-action-card .v3-actions { margin-top:10px; }
+.v3-message-form { display:grid; grid-template-columns:1fr auto; gap:10px; margin-top:12px; }
+.v3-message-form textarea { min-height:76px; resize:vertical; }
+.v3-message-form button { align-self:end; }
 .v3-more { margin-top:12px; }
 .v3-staff-form {
   display:grid;
@@ -720,4 +759,7 @@ a:hover { color:#a5b4fc; }
   .v3-context-bar select,.v3-project-picker select { min-width:0; width:60%; }
   .v3-project-hero { padding:17px; }
   .v3-project-hero h2 { font-size:22px; }
+  .v3-intake { grid-template-columns:1fr; }
+  .v3-message { width:94%; }
+  .v3-message-form { grid-template-columns:1fr; }
 }

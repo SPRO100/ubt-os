@@ -61,7 +61,7 @@ class DurableJobStore:
     ) -> dict[str, Any] | None:
         """Claim only policy-approved work while honoring emergency pause."""
         return await self._optional_one(
-            "claim_orchestrator_action_v3",
+            "claim_orchestrator_action_c1",
             {
                 "p_worker_id": worker_id,
                 "p_lease_seconds": lease_seconds,

@@ -18,6 +18,7 @@ USER_ID = "8b58fd08-4b75-46b9-965d-c61c4c4dce8a"
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
 PROJECT_ID = UUID("22222222-2222-4222-8222-222222222222")
 POLICY_VERSION_ID = UUID("33333333-3333-4333-8333-333333333333")
+THREAD_ID = UUID("44444444-4444-4444-8444-444444444444")
 
 
 class Auth:
@@ -159,6 +160,7 @@ def test_action_is_returned_with_explainable_policy_decision():
         headers=_headers("action-key-1"),
         json={
             "project_id": str(PROJECT_ID),
+            "thread_id": str(THREAD_ID),
             "action_domain": "content",
             "action_type": "runbook.checklist",
             "intent": "Execute the approved checklist",
@@ -197,6 +199,7 @@ def test_control_plane_is_hidden_when_rollout_flag_is_off():
         headers=_headers("action-key-2"),
         json={
             "project_id": str(PROJECT_ID),
+            "thread_id": str(THREAD_ID),
             "action_domain": "content",
             "action_type": "runbook.checklist",
             "intent": "Do not execute",

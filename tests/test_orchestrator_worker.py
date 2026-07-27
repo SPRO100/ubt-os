@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 
-from ubt_os.workers.orchestrator import OrchestratorWorker
+from ubt_os.workers.orchestrator import ActionExecutionContext, OrchestratorWorker
 
 JOB_ID = "77777777-7777-4777-8777-777777777777"
 LEASE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ACTION_ID = "99999999-9999-4999-8999-999999999999"
+WORKSPACE_ID = "11111111-1111-4111-8111-111111111111"
+ACTOR_ID = "22222222-2222-4222-8222-222222222222"
 
 
 class FakeJobs:
@@ -46,10 +49,15 @@ class FakeControl:
 def _job(action_type: str = "runbook.checklist") -> dict[str, Any]:
     return {
         "id": JOB_ID,
+        "workspace_id": WORKSPACE_ID,
+        "project_id": None,
+        "attempts_count": 2,
         "lease_token": LEASE_ID,
         "payload": {
             "action_id": ACTION_ID,
             "action_type": action_type,
+            "action_domain": "internal",
+            "created_by_auth_user_id": ACTOR_ID,
             "payload": {"steps": ["validate", "record"]},
         },
     }
@@ -59,11 +67,11 @@ def _job(action_type: str = "runbook.checklist") -> dict[str, Any]:
 async def test_approved_registered_runbook_is_executed_and_completed():
     jobs = FakeJobs(_job())
     control = FakeControl()
-    received: list[dict[str, Any]] = []
+    received: list[ActionExecutionContext] = []
 
-    async def handler(payload: dict[str, Any]) -> dict[str, Any]:
-        received.append(payload)
-        return {"completed_steps": len(payload["steps"])}
+    async def handler(context: ActionExecutionContext) -> dict[str, Any]:
+        received.append(context)
+        return {"completed_steps": len(context.payload["steps"])}
 
     worker = OrchestratorWorker(
         worker_id="worker-1",
@@ -73,8 +81,12 @@ async def test_approved_registered_runbook_is_executed_and_completed():
     )
 
     assert await worker.run_once(trace_id="trace-1") is True
-    assert received == [{"steps": ["validate", "record"]}]
+    assert len(received) == 1
+    assert received[0].payload == {"steps": ["validate", "record"]}
+    assert received[0].attempt_no == 2
+    assert received[0].workspace_id == UUID(WORKSPACE_ID)
     assert [name for name, _ in control.calls] == ["start", "finish"]
+    assert control.calls[0][1]["attempt_no"] == 2
     assert control.calls[-1][1]["status"] == "succeeded"
     assert [name for name, _ in jobs.calls] == ["claim", "complete"]
 
@@ -116,7 +128,9 @@ async def test_secret_shaped_handler_result_is_failed_before_persistence():
     jobs = FakeJobs(_job())
     control = FakeControl()
 
-    async def unsafe_handler(_payload: dict[str, Any]) -> dict[str, Any]:
+    async def unsafe_handler(
+        _context: ActionExecutionContext,
+    ) -> dict[str, Any]:
         return {"api_key": "must-not-be-persisted"}
 
     worker = OrchestratorWorker(

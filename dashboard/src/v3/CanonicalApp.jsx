@@ -3,6 +3,7 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import CollapsibleCard from '../components/CollapsibleCard'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
+import OrchestratorPanel from './OrchestratorPanel'
 import {
   EXPANSION_V10,
   acknowledgeAlertV3,
@@ -258,7 +259,7 @@ function ProjectsView({ overview }) {
   )
 }
 
-function StrategyView({ overview, today }) {
+function StrategySummaryView({ overview, today }) {
   if (!overview) return <EmptyState>Выберите проект.</EmptyState>
   return (
     <div className="v3-grid-2">
@@ -284,6 +285,20 @@ function StrategyView({ overview, today }) {
           </ol>
         ) : <EmptyState>Нет рекомендаций, требующих решения.</EmptyState>}
       </SectionCard>
+    </div>
+  )
+}
+
+function StrategyView({ workspaceId, overview, today }) {
+  return (
+    <div className="v3-stack">
+      <OrchestratorPanel
+        workspaceId={workspaceId}
+        project={overview?.project || null}
+      />
+      {overview
+        ? <StrategySummaryView overview={overview} today={today} />
+        : <EmptyState>Выберите проект для policy snapshot; Strategy Lab доступен без проекта.</EmptyState>}
     </div>
   )
 }
@@ -973,7 +988,13 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
     if (overviewLoading && section !== 'today' && section !== 'reports') return <LoadingState />
     switch (section) {
       case 'today': return <TodayView today={today} alerts={alerts} alertActions={alertActions} />
-      case 'strategy': return <StrategyView overview={overview} today={today} />
+      case 'strategy': return (
+        <StrategyView
+          workspaceId={workspaceId}
+          overview={overview}
+          today={today}
+        />
+      )
       case 'projects': return <ProjectsView overview={overview} />
       case 'campaigns': return <CampaignsView overview={overview} />
       case 'content': return <ContentView overview={overview} />

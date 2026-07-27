@@ -1,0 +1,603 @@
+"""C1 conversation runtime, policy boundaries, and migration evidence."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from ubt_os.api.errors import ApiProblem
+from ubt_os.api.orchestrator_contracts import ConversationTurnRequest
+from ubt_os.services.orchestrator_conversation import (
+    OrchestratorConversationService,
+)
+from tests.test_server_tasks_durable_jobs_migration import (
+    OWNER_ID,
+    PROJECT_ID,
+    WORKSPACE_ID as DATABASE_WORKSPACE_ID,
+    _create_domain,
+    _prepare_database,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "deploy" / "26_orchestrator_integration_spine.sql"
+ROLLBACK = ROOT / "deploy" / "26_orchestrator_integration_spine.rollback.sql"
+CONTROL_MIGRATION = ROOT / "deploy" / "18_orchestrator_control_plane.sql"
+BRAIN_MIGRATION = ROOT / "deploy" / "19_project_brain.sql"
+WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
+THREAD_ID = UUID("22222222-2222-4222-8222-222222222222")
+USER_MESSAGE_ID = UUID("33333333-3333-4333-8333-333333333333")
+ASSISTANT_MESSAGE_ID = UUID("44444444-4444-4444-8444-444444444444")
+ACTION_ID = UUID("55555555-5555-4555-8555-555555555555")
+JOB_ID = UUID("66666666-6666-4666-8666-666666666666")
+USER_ID = "77777777-7777-4777-8777-777777777777"
+
+
+class Control:
+    def __init__(self, *, kind: str = "strategy_lab") -> None:
+        self.kind = kind
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def get_conversation_context(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("context", kwargs))
+        return {
+            "workspace_id": str(WORKSPACE_ID),
+            "thread_id": str(THREAD_ID),
+            "thread_kind": self.kind,
+            "project_id": None,
+            "project_name": None,
+            "policy_version_id": None,
+            "knowledge_items": 0,
+            "knowledge_available": False,
+            "uncertainty": [],
+        }
+
+    async def record_turn(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("record", kwargs))
+        now = datetime.now(UTC).isoformat()
+
+        def message(message_id: UUID, role: str, content: str) -> dict[str, Any]:
+            return {
+                "id": str(message_id),
+                "workspace_id": str(WORKSPACE_ID),
+                "thread_id": str(THREAD_ID),
+                "role": role,
+                "content": content,
+                "metadata": (
+                    kwargs["assistant_metadata"] if role == "assistant" else {}
+                ),
+                "authored_by_auth_user_id": USER_ID,
+                "created_at": now,
+            }
+
+        return {
+            "user_message": message(
+                USER_MESSAGE_ID,
+                "user",
+                kwargs["user_content"],
+            ),
+            "assistant_message": message(
+                ASSISTANT_MESSAGE_ID,
+                "assistant",
+                kwargs["assistant_content"],
+            ),
+        }
+
+    async def propose_action(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("propose", kwargs))
+        now = datetime.now(UTC).isoformat()
+        return {
+            "id": str(ACTION_ID),
+            "workspace_id": str(WORKSPACE_ID),
+            "project_id": None,
+            "thread_id": str(THREAD_ID),
+            "policy_version_id": None,
+            "action_domain": kwargs["action_domain"],
+            "action_type": kwargs["action_type"],
+            "intent": kwargs["intent"],
+            "rationale": kwargs["rationale"],
+            "expected_effect": kwargs["expected_effect"],
+            "payload": kwargs["payload"],
+            "estimated_cost_minor": kwargs["estimated_cost_minor"],
+            "currency": kwargs["currency"],
+            "risk_score": kwargs["risk_score"],
+            "autonomy_level": "L0_ADVISORY",
+            "status": "needs_approval",
+            "policy_decision": {
+                "allowed": False,
+                "reason": "project_creation_requires_approval",
+            },
+            "evidence": kwargs["evidence"],
+            "rollback_plan": kwargs["rollback_plan"],
+            "created_by_auth_user_id": USER_ID,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+
+class Brain:
+    async def search(self, **_kwargs: Any) -> list[dict[str, Any]]:
+        return []
+
+
+def _service(control: Control) -> OrchestratorConversationService:
+    return OrchestratorConversationService(
+        control_store=control,
+        project_brain_store=Brain(),
+    )
+
+
+async def _turn(
+    service: OrchestratorConversationService,
+    body: ConversationTurnRequest,
+):
+    return await service.handle_turn(
+        workspace_id=WORKSPACE_ID,
+        thread_id=THREAD_ID,
+        user_message_id=USER_MESSAGE_ID,
+        assistant_message_id=ASSISTANT_MESSAGE_ID,
+        action_id=ACTION_ID,
+        job_id=JOB_ID,
+        body=body,
+        auth_user_id=USER_ID,
+        trace_id="trace-c1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_free_text_is_recorded_but_never_authorizes_an_action():
+    control = Control()
+    response = await _turn(
+        _service(control),
+        ConversationTurnRequest(content="Создай проект и сразу всё запусти"),
+    )
+
+    assert response.action is None
+    assert [name for name, _ in control.calls] == ["context", "record"]
+    assert "side effect" in response.assistant_message.content
+
+
+@pytest.mark.asyncio
+async def test_secret_shaped_conversation_input_is_rejected_before_persistence():
+    control = Control()
+    with pytest.raises(ApiProblem) as raised:
+        await _turn(
+            _service(control),
+            ConversationTurnRequest(content="api_key=do-not-store-this"),
+        )
+
+    assert raised.value.status_code == 422
+    assert control.calls == []
+
+
+@pytest.mark.asyncio
+async def test_typed_project_intake_creates_approval_bound_atomic_payload():
+    control = Control()
+    response = await _turn(
+        _service(control),
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Подготовь новый проект",
+                "project_intake": {
+                    "slug": "demo-project",
+                    "name": "Demo project",
+                    "description": "Generate qualified leads",
+                    "market": {
+                        "name": "Russia",
+                        "geo_country_codes": ["RU"],
+                        "languages": ["ru"],
+                        "timezone": "Europe/Moscow",
+                    },
+                    "source": {
+                        "source_type": "owned_business",
+                        "name": "Owned source",
+                    },
+                    "offer": {"name": "Lead offer"},
+                    "campaign": {
+                        "monetization_model_key": "CPL",
+                        "name": "Lead campaign",
+                        "objective": "Generate qualified leads",
+                        "primary_conversion_key": "LEAD",
+                        "conversion_schema": {"type": "lead"},
+                    },
+                    "initial_policy": {
+                        "goal": "Generate qualified leads",
+                        "primary_kpi": "qualified_leads",
+                        "conversion_events": ["LEAD"],
+                        "risk_class": "low",
+                        "autonomy_levels": {
+                            "project": "L1_APPROVED_RUNBOOK"
+                        },
+                        "reporting_schedule": "daily",
+                    },
+                },
+            }
+        ),
+    )
+
+    assert response.action is not None
+    assert response.action.action_type == "project.create"
+    assert response.action.status == "needs_approval"
+    proposal = next(value for name, value in control.calls if name == "propose")
+    assert proposal["project_id"] is None
+    assert proposal["payload"]["schema_version"] == 1
+    assert set(proposal["payload"]["resource_ids"]) == {
+        "project_id",
+        "policy_id",
+        "policy_version_id",
+        "market_id",
+        "source_id",
+        "offer_id",
+        "campaign_id",
+        "brain_snapshot_id",
+    }
+
+
+def test_c1_migration_encodes_acceptance_and_rollback_boundaries():
+    migration = MIGRATION.read_text(encoding="utf-8")
+    rollback = ROLLBACK.read_text(encoding="utf-8")
+    for function in (
+        "record_conversation_turn_c1",
+        "propose_action_c1",
+        "decide_action_c1",
+        "claim_orchestrator_action_c1",
+        "start_action_execution_c1",
+        "create_project_from_action_c1",
+    ):
+        assert f"FUNCTION {function}" in migration
+    assert "explicitly_approved_l1_runbook" in migration
+    assert "explicit_approval_required" in migration
+    assert "COALESCE(control.paused, FALSE) = FALSE" in migration
+    assert "Worker lease expired; durable retry scheduled" in migration
+    assert "external_side_effects" in migration
+    assert "bootstrap_project_brain_v4" in migration
+    assert "C1 rollback refused" in rollback
+    assert "ORCHESTRATOR_V3" in migration
+    assert "UPDATE feature_flags" not in migration
+    assert "CREATE EXTENSION" not in migration
+
+
+@pytest.mark.skipif(
+    not os.getenv("RLS_TEST_DATABASE_URL"),
+    reason="RLS_TEST_DATABASE_URL is required for PostgreSQL integration",
+)
+def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
+    psycopg = pytest.importorskip("psycopg")
+    database_url = os.environ["RLS_TEST_DATABASE_URL"]
+    project_thread = "88888888-8888-4888-8888-888888888888"
+    lab_thread = "99999999-9999-4999-8999-999999999999"
+    policy_version = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    runbook_action = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    runbook_job = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    l2_action = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    create_action = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+    create_job = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    approval = "12121212-1212-4212-8212-121212121212"
+    execution = "13131313-1313-4313-8313-131313131313"
+    retry_execution_one = "23232323-2323-4323-8323-232323232323"
+    retry_execution_two = "24242424-2424-4424-8424-242424242424"
+    new_project = "14141414-1414-4414-8414-141414141414"
+    resource_ids = {
+        "project_id": new_project,
+        "policy_id": "15151515-1515-4515-8515-151515151515",
+        "policy_version_id": "16161616-1616-4616-8616-161616161616",
+        "market_id": "17171717-1717-4717-8717-171717171717",
+        "source_id": "18181818-1818-4818-8818-181818181818",
+        "offer_id": "19191919-1919-4919-8919-191919191919",
+        "campaign_id": "20202020-2020-4020-8020-202020202020",
+        "brain_snapshot_id": "21212121-2121-4121-8121-212121212121",
+    }
+    policy = {
+        "goal": "Safe internal execution",
+        "primary_kpi": "qualified_leads",
+        "conversion_events": ["LEAD"],
+        "risk_class": "low",
+        "autonomy_levels": {
+            "internal": "L1_APPROVED_RUNBOOK",
+            "reporting": "L2_BOUNDED_AUTONOMY",
+        },
+        "approved_runbooks": ["runbook.checklist"],
+        "reporting_schedule": "daily",
+        "prohibited_actions": [],
+    }
+    bootstrap = {
+        "schema_version": 1,
+        "resource_ids": resource_ids,
+        "project": {
+            "slug": "atomic-project",
+            "name": "Atomic project",
+            "description": "C1 acceptance",
+        },
+        "market": {
+            "name": "Russia",
+            "geo_country_codes": ["RU"],
+            "languages": ["ru"],
+            "timezone": "Europe/Moscow",
+            "local_policy": {},
+        },
+        "source": {
+            "source_type": "owned_business",
+            "name": "Atomic source",
+            "configuration": {},
+        },
+        "offer": {"name": "Atomic offer", "terms": {}},
+        "campaign": {
+            "monetization_model_key": "CPL",
+            "name": "Atomic campaign",
+            "objective": "Generate leads",
+            "primary_conversion_key": "LEAD",
+            "conversion_schema": {"type": "lead"},
+        },
+        "initial_policy": policy,
+        "policy_reason": "C1 atomic bootstrap",
+    }
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        _prepare_database(connection)
+        connection.execute(CONTROL_MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(BRAIN_MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        _create_domain(connection)
+        connection.execute("SET ROLE service_role")
+        try:
+            connection.execute(
+                """
+                SELECT id FROM append_project_policy_v2(
+                    %s,%s,%s,%s,%s::jsonb,%s,false
+                )
+                """,
+                (
+                    policy_version,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    OWNER_ID,
+                    json.dumps(policy),
+                    "C1 acceptance policy",
+                ),
+            )
+            connection.execute(
+                "SELECT id FROM create_conversation_thread_v3(%s,%s,%s,%s,%s,%s)",
+                (
+                    project_thread,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    "project",
+                    "Project thread",
+                    OWNER_ID,
+                ),
+            )
+            connection.execute(
+                "SELECT id FROM create_conversation_thread_v3(%s,%s,%s,%s,%s,%s)",
+                (
+                    lab_thread,
+                    DATABASE_WORKSPACE_ID,
+                    None,
+                    "strategy_lab",
+                    "Strategy Lab",
+                    OWNER_ID,
+                ),
+            )
+            auto = connection.execute(
+                """
+                SELECT status, policy_decision->>'reason'
+                FROM propose_action_c1(
+                    %s,%s,%s,%s,%s,'internal','runbook.checklist',
+                    'Run checklist','Approved internal runbook','Audited result',
+                    '{"steps":["validate"]}'::jsonb,0,NULL,10,'{}'::jsonb,
+                    'No external rollback required',%s,'c1-runbook'
+                )
+                """,
+                (
+                    runbook_action,
+                    runbook_job,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    project_thread,
+                    OWNER_ID,
+                ),
+            ).fetchone()
+            assert auto == ("queued", "explicitly_approved_l1_runbook")
+            l2 = connection.execute(
+                """
+                SELECT status, policy_decision->>'reason'
+                FROM propose_action_c1(
+                    %s,gen_random_uuid(),%s,%s,%s,'reporting','report.preview',
+                    'Preview report','Bounded report','Internal preview',
+                    '{}'::jsonb,0,NULL,10,'{}'::jsonb,'Discard preview',
+                    %s,'c1-l2'
+                )
+                """,
+                (
+                    l2_action,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    project_thread,
+                    OWNER_ID,
+                ),
+            ).fetchone()
+            assert l2 == ("needs_approval", "explicit_approval_required")
+            connection.execute(
+                "SELECT * FROM set_orchestrator_pause_v3(%s,%s,true,%s)",
+                (DATABASE_WORKSPACE_ID, OWNER_ID, "C1 pause gate"),
+            )
+            assert connection.execute(
+                "SELECT id FROM claim_orchestrator_action_c1(%s,60)",
+                ("paused-worker",),
+            ).fetchone() is None
+            connection.execute(
+                "SELECT * FROM set_orchestrator_pause_v3(%s,%s,false,%s)",
+                (DATABASE_WORKSPACE_ID, OWNER_ID, "C1 resume"),
+            )
+            first_attempt = connection.execute(
+                """
+                SELECT id, lease_token, attempts_count
+                FROM claim_orchestrator_action_c1(%s,60)
+                """,
+                ("retry-worker-one",),
+            ).fetchone()
+            assert first_attempt is not None
+            connection.execute(
+                """
+                SELECT id FROM start_action_execution_c1(%s,%s,%s,%s,%s)
+                """,
+                (
+                    runbook_action,
+                    retry_execution_one,
+                    runbook_job,
+                    "retry-worker-one",
+                    first_attempt[2],
+                ),
+            )
+            assert connection.execute(
+                "SELECT status FROM fail_job_v2(%s,%s,%s,%s)",
+                (
+                    runbook_job,
+                    first_attempt[1],
+                    "transient_failure",
+                    "Retry-safe internal failure",
+                ),
+            ).fetchone() == ("retry_wait",)
+            connection.execute(
+                """
+                SELECT id FROM finish_action_execution_v3(
+                    %s,%s,'retrying','{}'::jsonb,%s
+                )
+                """,
+                (
+                    runbook_action,
+                    retry_execution_one,
+                    "Retry-safe internal failure",
+                ),
+            )
+            connection.execute(
+                "UPDATE jobs SET available_at=NOW() WHERE id=%s",
+                (runbook_job,),
+            )
+            second_attempt = connection.execute(
+                """
+                SELECT id, lease_token, attempts_count
+                FROM claim_orchestrator_action_c1(%s,60)
+                """,
+                ("retry-worker-two",),
+            ).fetchone()
+            assert second_attempt is not None
+            assert second_attempt[2] == 2
+            connection.execute(
+                """
+                SELECT id FROM start_action_execution_c1(%s,%s,%s,%s,%s)
+                """,
+                (
+                    runbook_action,
+                    retry_execution_two,
+                    runbook_job,
+                    "retry-worker-two",
+                    second_attempt[2],
+                ),
+            )
+            connection.execute(
+                """
+                SELECT id FROM finish_action_execution_v3(
+                    %s,%s,'succeeded','{"completed_steps":1}'::jsonb,NULL
+                )
+                """,
+                (runbook_action, retry_execution_two),
+            )
+            connection.execute(
+                "SELECT status FROM complete_job_v2(%s,%s,%s::jsonb)",
+                (
+                    runbook_job,
+                    second_attempt[1],
+                    '{"completed_steps":1}',
+                ),
+            )
+            assert connection.execute(
+                """
+                SELECT count(*) FROM action_executions
+                WHERE action_proposal_id=%s
+                """,
+                (runbook_action,),
+            ).fetchone() == (2,)
+
+            proposed = connection.execute(
+                """
+                SELECT status FROM propose_action_c1(
+                    %s,%s,%s,NULL,%s,'project','project.create',
+                    'Create atomic project','Typed intake','Internal rows',
+                    %s::jsonb,0,NULL,30,'{}'::jsonb,
+                    'Pause and reconcile the draft project',%s,'c1-create'
+                )
+                """,
+                (
+                    create_action,
+                    create_job,
+                    DATABASE_WORKSPACE_ID,
+                    lab_thread,
+                    json.dumps(bootstrap),
+                    OWNER_ID,
+                ),
+            ).fetchone()
+            assert proposed == ("needs_approval",)
+            connection.execute(
+                """
+                SELECT status FROM decide_action_c1(
+                    %s,%s,%s,%s,%s,'approved','Owner approved',
+                    'needs_approval','c1-create-approval'
+                )
+                """,
+                (
+                    create_action,
+                    create_job,
+                    approval,
+                    DATABASE_WORKSPACE_ID,
+                    OWNER_ID,
+                ),
+            )
+            claimed = connection.execute(
+                """
+                SELECT id, lease_token, attempts_count
+                FROM claim_orchestrator_action_c1(%s,60)
+                """,
+                ("bootstrap-worker",),
+            ).fetchone()
+            assert claimed is not None
+            assert claimed[0] == UUID(create_job)
+            connection.execute(
+                """
+                SELECT id FROM start_action_execution_c1(%s,%s,%s,%s,%s)
+                """,
+                (
+                    create_action,
+                    execution,
+                    create_job,
+                    "bootstrap-worker",
+                    claimed[2],
+                ),
+            )
+            created = connection.execute(
+                """
+                SELECT project_id, status, external_side_effects
+                FROM create_project_from_action_c1(%s)
+                """,
+                (create_action,),
+            ).fetchone()
+            assert created == (UUID(new_project), "draft", False)
+            for table in (
+                "projects",
+                "markets",
+                "sources",
+                "offers",
+                "campaigns",
+                "knowledge_snapshots",
+            ):
+                assert connection.execute(
+                    f"SELECT count(*) FROM {table} WHERE workspace_id=%s "
+                    + ("AND project_id=%s" if table != "projects" else "AND id=%s"),
+                    (DATABASE_WORKSPACE_ID, new_project),
+                ).fetchone() == (1,)
+        finally:
+            connection.execute("RESET ROLE")

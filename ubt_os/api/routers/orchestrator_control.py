@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from ubt_os.api.dependencies import (
     require_dashboard_session,
@@ -17,10 +17,14 @@ from ubt_os.api.orchestrator_contracts import (
     ActionProposalCreateRequest,
     ActionResponse,
     ApprovalDecisionRequest,
+    ConversationTurnRequest,
+    ConversationTurnResponse,
     MessageCreateRequest,
     PauseRequest,
     PauseStateResponse,
     ThreadCreateRequest,
+    ThreadDetailResponse,
+    ThreadKind,
     ThreadResponse,
 )
 from ubt_os.services.security_audit import execute_audited_idempotent
@@ -142,6 +146,63 @@ async def create_thread(
     return ThreadResponse.model_validate(result)
 
 
+@read_router.get(
+    "/workspaces/{workspace_id}/orchestrator/threads",
+    response_model=list[ThreadResponse],
+)
+async def list_threads(
+    workspace_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    kind: ThreadKind | None = None,
+    project_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> list[ThreadResponse]:
+    await _role(request, user, workspace_id, write=False)
+    rows = await request.app.state.orchestrator_control_store.list_threads(
+        workspace_id=workspace_id,
+        kind=kind.value if kind else None,
+        project_id=project_id,
+        limit=limit,
+        trace_id=trace_id_for(request),
+    )
+    return [ThreadResponse.model_validate(row) for row in rows]
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}",
+    response_model=ThreadDetailResponse,
+)
+async def get_thread(
+    workspace_id: UUID,
+    thread_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ThreadDetailResponse:
+    await _role(request, user, workspace_id, write=False)
+    store = request.app.state.orchestrator_control_store
+    thread = await store.get_thread(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        trace_id=trace_id_for(request),
+    )
+    messages = await store.list_messages(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        limit=500,
+        trace_id=trace_id_for(request),
+    )
+    actions = await store.list_actions(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        limit=100,
+        trace_id=trace_id_for(request),
+    )
+    return ThreadDetailResponse.model_validate(
+        {"thread": thread, "messages": messages, "actions": actions}
+    )
+
+
 @mutation_router.post(
     "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}/messages",
 )
@@ -181,6 +242,57 @@ async def append_message(
 
 
 @mutation_router.post(
+    "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}/turns",
+    response_model=ConversationTurnResponse,
+)
+async def process_turn(
+    workspace_id: UUID,
+    thread_id: UUID,
+    body: ConversationTurnRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ConversationTurnResponse:
+    await _role(request, user, workspace_id)
+    user_message_id = _resource_id("turn-user", thread_id, user.id, key)
+    assistant_message_id = _resource_id(
+        "turn-assistant",
+        thread_id,
+        user.id,
+        key,
+    )
+    action_id = _resource_id("turn-action", thread_id, user.id, key)
+    job_id = _resource_id("turn-action-job", action_id, user.id, key)
+
+    async def execute() -> dict[str, Any]:
+        result = await request.app.state.orchestrator_conversation_service.handle_turn(
+            workspace_id=workspace_id,
+            thread_id=thread_id,
+            user_message_id=user_message_id,
+            assistant_message_id=assistant_message_id,
+            action_id=action_id,
+            job_id=job_id,
+            body=body,
+            auth_user_id=user.id,
+            trace_id=trace_id_for(request),
+        )
+        return result.model_dump(mode="json")
+
+    result = await _mutate(
+        request=request,
+        user=user,
+        workspace_id=workspace_id,
+        key=key,
+        operation_name="conversation-turn",
+        payload={"thread_id": str(thread_id), **body.model_dump(mode="json")},
+        resource_type="conversation-turn",
+        resource_id=user_message_id,
+        operation=execute,
+    )
+    return ConversationTurnResponse.model_validate(result)
+
+
+@mutation_router.post(
     "/workspaces/{workspace_id}/orchestrator/actions",
     response_model=ActionResponse,
 )
@@ -192,7 +304,12 @@ async def propose_action(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> ActionResponse:
     await _role(request, user, workspace_id)
-    action_id = _resource_id("action", body.project_id, user.id, key)
+    action_id = _resource_id(
+        "action",
+        body.project_id or workspace_id,
+        user.id,
+        key,
+    )
     job_id = _resource_id("action-job", action_id, user.id, key)
 
     async def execute() -> dict[str, Any]:
@@ -205,10 +322,14 @@ async def propose_action(
             action_domain=body.action_domain,
             action_type=body.action_type,
             intent=body.intent,
+            rationale=body.rationale,
+            expected_effect=body.expected_effect,
             payload=body.payload,
             estimated_cost_minor=body.estimated_cost_minor,
             currency=body.currency,
             risk_score=body.risk_score,
+            evidence=body.evidence,
+            rollback_plan=body.rollback_plan,
             auth_user_id=user.id,
             idempotency_key=str(action_id),
             trace_id=trace_id_for(request),

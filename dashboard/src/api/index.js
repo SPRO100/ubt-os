@@ -394,6 +394,76 @@ export function scheduleReportV3(workspaceId, request) {
   );
 }
 
+export async function fetchOrchestratorThreads(
+  workspaceId,
+  { kind = null, projectId = null, limit = 20 } = {},
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (kind) params.set("kind", kind);
+  if (projectId) params.set("project_id", projectId);
+  const response = await bffFetchWithSession(
+    `${workspacePath(workspaceId, "/orchestrator/threads")}?${params}`,
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export function createOrchestratorThread(workspaceId, request) {
+  return workspaceMutation(
+    workspacePath(workspaceId, "/orchestrator/threads"),
+    "POST",
+    request,
+  );
+}
+
+export async function fetchOrchestratorThread(workspaceId, threadId) {
+  const response = await bffFetchWithSession(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/threads/${encodeURIComponent(threadId)}`,
+    ),
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export function sendOrchestratorTurn(
+  workspaceId,
+  threadId,
+  request,
+) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/threads/${encodeURIComponent(threadId)}/turns`,
+    ),
+    "POST",
+    request,
+    30000,
+  );
+}
+
+export function decideOrchestratorAction(
+  workspaceId,
+  actionId,
+  decision,
+  reason,
+) {
+  if (!["approve", "reject"].includes(decision)) {
+    throw new Error("Unsupported orchestrator decision");
+  }
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/actions/${encodeURIComponent(actionId)}/${decision}`,
+    ),
+    "POST",
+    { expected_status: "needs_approval", reason },
+  );
+}
+
 async function expansionV10Read(path, ms = 10000) {
   if (!DASHBOARD_BFF_ENABLED || !DASHBOARD_V3 || !EXPANSION_V10) {
     throw new Error("Expansion V10 server API is unavailable");
