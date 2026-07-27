@@ -1,0 +1,65 @@
+{
+  "phase": "C0",
+  "commit_sha": "7aed97b1cf9c051a137eb11bf05708fc182816a0",
+  "environment": "test",
+  "generated_at_utc": "2026-07-27T17:41:35Z",
+  "operator": "codex",
+  "criteria": [
+    {
+      "id": "C0-AC-01",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-current-state-reconciliation.md",
+      "notes": "Baseline repository, branch, HEAD, clean state, CI and local checks reconciled."
+    },
+    {
+      "id": "C0-AC-02",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-current-state-reconciliation.md",
+      "notes": "GAP-01 through GAP-11 independently confirmed against code and available evidence."
+    },
+    {
+      "id": "C0-AC-03",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-route-and-flag-inventory.md",
+      "notes": "Routes, flags and committed migrations inventoried; environment state is not inferred from templates."
+    },
+    {
+      "id": "C0-AC-04",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-handler-adapter-matrix.md",
+      "notes": "Runtime, test-only, missing handlers/adapters and side effects are separated."
+    },
+    {
+      "id": "C0-AC-05",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-data-flow-map.md",
+      "notes": "Ten required flows classified as canonical, legacy, not linked, absent, test-only or blocked."
+    },
+    {
+      "id": "C0-AC-06",
+      "required_level": "E1",
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../C0-execution-plan.md",
+      "notes": "Risk-ranked C1-C11 scope, migration protocol, tests, access, rollout and rollback documented."
+    }
+  ],
+  "blocked_items": [
+    "AGENTS.md is absent from repository, origin/main, archive and workspace.",
+    "Applied staging and production migrations are unavailable without a sanitized read-only ledger.",
+    "Actual staging and production feature flags and route topology are unavailable.",
+    "Production security EXT-01 through EXT-08 remain pending.",
+    "No staging E2, external E3 or owner E4 evidence was available or manufactured."
+  ],
+  "owner_accepted": false
+}
