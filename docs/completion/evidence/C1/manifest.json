@@ -1,0 +1,95 @@
+{
+  "phase": "C1",
+  "commit_sha": "5d620df1bca3ebf7cb8c46a01dd83412ecfd9893",
+  "environment": "test",
+  "generated_at_utc": "2026-07-27T19:04:00Z",
+  "operator": "Codex local repository operator",
+  "criteria": [
+    {
+      "id": "C1-AC-01",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "repository-checks.md",
+      "notes": "UI/API path exists and is tested at E1; no staging environment was available."
+    },
+    {
+      "id": "C1-AC-02",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Atomic project bootstrap has PostgreSQL 16 automation; staging proof is pending."
+    },
+    {
+      "id": "C1-AC-03",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Deterministic IDs and replay are tested; staging replay is pending."
+    },
+    {
+      "id": "C1-AC-04",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Unapproved and cross-project actions fail closed at E1."
+    },
+    {
+      "id": "C1-AC-05",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Explicit approved_runbooks controls L1 automatic queueing."
+    },
+    {
+      "id": "C1-AC-06",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "L2 and L3 are forced through approval by the C1 policy RPC."
+    },
+    {
+      "id": "C1-AC-07",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Emergency pause blocks new durable claims in automation."
+    },
+    {
+      "id": "C1-AC-08",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Retry attempts and stale lease repair are implemented; staging restart is pending."
+    },
+    {
+      "id": "C1-AC-09",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "repository-checks.md",
+      "notes": "Thread action result and audit are implemented; staging observation is pending."
+    },
+    {
+      "id": "C1-AC-10",
+      "required_level": "E2",
+      "status": "blocked",
+      "evidence_type": "automated",
+      "artifact": "../../../../ubt_os/services/orchestrator_handlers.py",
+      "notes": "Registry contains internal-only handlers; no external canary was attempted."
+    }
+  ],
+  "blocked_items": [
+    "No staging environment or test workspace access.",
+    "No owner acceptance for Phase C1.",
+    "Telegram parity not proven in integrated staging."
+  ],
+  "owner_accepted": false
+}
