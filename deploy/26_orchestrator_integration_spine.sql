@@ -370,6 +370,12 @@ BEGIN
               AND p_estimated_cost_minor > threshold THEN
             decision_status := 'needs_approval';
             decision_reason := 'expensive_action_requires_approval';
+        ELSIF COALESCE(
+            (p_evidence->>'requires_explicit_approval')::BOOLEAN,
+            FALSE
+        ) THEN
+            decision_status := 'needs_approval';
+            decision_reason := 'dialogue_requires_explicit_approval';
         ELSIF autonomy = 'L1_APPROVED_RUNBOOK'
               AND selected_version.content->'approved_runbooks'
                     ? p_action_type THEN
@@ -454,11 +460,29 @@ AS $function$
 DECLARE
     selected_action action_proposals%ROWTYPE;
     existing_approval approvals%ROWTYPE;
+    selected_role TEXT;
 BEGIN
     PERFORM assert_workspace_write_access_v2(p_workspace_id, p_auth_user_id);
     SELECT * INTO selected_action FROM action_proposals
     WHERE id = p_action_id AND workspace_id = p_workspace_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'action not found'; END IF;
+    SELECT role_key INTO selected_role
+    FROM workspace_members
+    WHERE workspace_id = p_workspace_id
+      AND auth_user_id = p_auth_user_id
+      AND status = 'active';
+    IF selected_role NOT IN ('owner', 'admin') THEN
+        RAISE EXCEPTION 'final decision requires owner or admin';
+    END IF;
+    IF (
+        selected_action.risk_score >= 80
+        OR selected_action.autonomy_level = 'L3_EMERGENCY_CONTROL'
+        OR selected_action.action_type IN (
+            'project.create', 'policy.activate', 'project.resume'
+        )
+    ) AND selected_role <> 'owner' THEN
+        RAISE EXCEPTION 'action requires owner decision';
+    END IF;
     SELECT * INTO existing_approval FROM approvals WHERE id = p_approval_id;
     IF FOUND THEN
         IF existing_approval.action_proposal_id <> p_action_id
@@ -502,6 +526,248 @@ BEGIN
         );
     END IF;
     RETURN NEXT selected_action;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION set_orchestrator_pause_c1(
+    p_workspace_id UUID,
+    p_auth_user_id UUID,
+    p_paused BOOLEAN,
+    p_reason TEXT
+) RETURNS SETOF orchestrator_control_state
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+    selected_role TEXT;
+BEGIN
+    PERFORM assert_workspace_write_access_v2(p_workspace_id, p_auth_user_id);
+    SELECT role_key INTO selected_role
+    FROM workspace_members
+    WHERE workspace_id = p_workspace_id
+      AND auth_user_id = p_auth_user_id
+      AND status = 'active';
+    IF NOT p_paused AND selected_role <> 'owner' THEN
+        RAISE EXCEPTION 'only owner can resume orchestrator';
+    END IF;
+    RETURN QUERY SELECT * FROM set_orchestrator_pause_v3(
+        p_workspace_id, p_auth_user_id, p_paused, p_reason
+    );
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION create_telegram_confirmation_c1(
+    p_confirmation_id UUID,
+    p_interaction_id UUID,
+    p_telegram_user_id BIGINT,
+    p_telegram_chat_id BIGINT,
+    p_telegram_message_id BIGINT,
+    p_update_id BIGINT,
+    p_action_id UUID,
+    p_token_hash TEXT,
+    p_target_summary TEXT,
+    p_content_hash TEXT,
+    p_ttl_seconds INTEGER DEFAULT 300
+) RETURNS TABLE (confirmation JSONB)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp AS $function$
+DECLARE
+    resolved UUID;
+    selected_context telegram_contexts%ROWTYPE;
+    selected_action action_proposals%ROWTYPE;
+    target_value TEXT;
+BEGIN
+    resolved := resolve_telegram_identity_v8(p_telegram_user_id);
+    IF EXISTS (SELECT 1 FROM telegram_interactions WHERE update_id = p_update_id) THEN
+        RETURN QUERY SELECT jsonb_build_object('duplicate', TRUE);
+        RETURN;
+    END IF;
+    IF p_ttl_seconds NOT BETWEEN 60 AND 900 THEN
+        RAISE EXCEPTION 'telegram confirmation ttl is invalid';
+    END IF;
+    SELECT * INTO selected_context FROM telegram_contexts
+    WHERE telegram_user_id = p_telegram_user_id
+      AND auth_user_id = resolved
+    FOR UPDATE;
+    IF NOT FOUND OR selected_context.thread_id IS NULL THEN
+        RAISE EXCEPTION 'telegram conversation context is required';
+    END IF;
+    PERFORM assert_workspace_write_access_v2(
+        selected_context.workspace_id, resolved
+    );
+    SELECT * INTO selected_action FROM action_proposals
+    WHERE id = p_action_id
+      AND workspace_id = selected_context.workspace_id
+      AND project_id IS NOT DISTINCT FROM selected_context.project_id
+      AND thread_id = selected_context.thread_id
+    FOR UPDATE;
+    IF NOT FOUND OR selected_action.status <> 'needs_approval' THEN
+        RAISE EXCEPTION 'action is not awaiting approval in current context';
+    END IF;
+    target_value := 'workspace=' || selected_context.workspace_id::TEXT
+        || ';project=' || COALESCE(selected_context.project_id::TEXT, 'none')
+        || ';action=' || p_action_id::TEXT;
+    UPDATE telegram_confirmations SET status = 'cancelled'
+    WHERE telegram_user_id = p_telegram_user_id
+      AND action_proposal_id = p_action_id
+      AND status = 'pending';
+    INSERT INTO telegram_confirmations (
+        id, telegram_user_id, auth_user_id, workspace_id, project_id,
+        action_proposal_id, token_hash, context_version, target_summary,
+        expires_at
+    ) VALUES (
+        p_confirmation_id, p_telegram_user_id, resolved,
+        selected_context.workspace_id, selected_context.project_id,
+        p_action_id, lower(p_token_hash), selected_context.context_version,
+        target_value, NOW() + make_interval(secs => p_ttl_seconds)
+    );
+    INSERT INTO telegram_interactions (
+        id, update_id, telegram_user_id, telegram_chat_id,
+        telegram_message_id, auth_user_id, workspace_id, project_id,
+        thread_id, context_version, command, content_hash, outcome,
+        target, reason
+    ) VALUES (
+        p_interaction_id, p_update_id, p_telegram_user_id,
+        p_telegram_chat_id, p_telegram_message_id, resolved,
+        selected_context.workspace_id, selected_context.project_id,
+        selected_context.thread_id, selected_context.context_version,
+        'action.challenge', lower(p_content_hash), 'accepted',
+        'action=' || p_action_id::TEXT,
+        'Explicit confirmation required before C1 action'
+    );
+    RETURN QUERY SELECT jsonb_build_object(
+        'duplicate', FALSE,
+        'confirmation_id', p_confirmation_id,
+        'workspace_id', selected_context.workspace_id,
+        'project_id', selected_context.project_id,
+        'action_id', p_action_id,
+        'action_type', selected_action.action_type,
+        'intent', selected_action.intent,
+        'estimated_cost_minor', selected_action.estimated_cost_minor,
+        'currency', selected_action.currency,
+        'risk_score', selected_action.risk_score,
+        'target_summary', target_value,
+        'expires_at', NOW() + make_interval(secs => p_ttl_seconds)
+    );
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION confirm_telegram_action_c1(
+    p_interaction_id UUID,
+    p_approval_id UUID,
+    p_job_id UUID,
+    p_telegram_user_id BIGINT,
+    p_telegram_chat_id BIGINT,
+    p_telegram_message_id BIGINT,
+    p_update_id BIGINT,
+    p_token_hash TEXT,
+    p_content_hash TEXT,
+    p_idempotency_key TEXT
+) RETURNS TABLE (result JSONB)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp AS $function$
+DECLARE
+    resolved UUID;
+    selected_context telegram_contexts%ROWTYPE;
+    selected_confirmation telegram_confirmations%ROWTYPE;
+    selected_action action_proposals%ROWTYPE;
+    selected_role TEXT;
+    outcome_value TEXT := 'rejected';
+    reason_value TEXT;
+BEGIN
+    resolved := resolve_telegram_identity_v8(p_telegram_user_id);
+    IF EXISTS (SELECT 1 FROM telegram_interactions WHERE update_id = p_update_id) THEN
+        RETURN QUERY SELECT jsonb_build_object('duplicate', TRUE);
+        RETURN;
+    END IF;
+    SELECT * INTO selected_context FROM telegram_contexts
+    WHERE telegram_user_id = p_telegram_user_id
+      AND auth_user_id = resolved
+    FOR UPDATE;
+    SELECT * INTO selected_confirmation FROM telegram_confirmations
+    WHERE token_hash = lower(p_token_hash)
+      AND telegram_user_id = p_telegram_user_id
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        reason_value := 'confirmation_not_found';
+    ELSIF selected_confirmation.status = 'confirmed' THEN
+        SELECT * INTO selected_action FROM action_proposals
+        WHERE id = selected_confirmation.action_proposal_id;
+        outcome_value := 'accepted';
+        reason_value := 'already_confirmed';
+    ELSIF selected_confirmation.status <> 'pending' THEN
+        reason_value := 'confirmation_not_pending';
+    ELSIF selected_confirmation.expires_at <= NOW() THEN
+        UPDATE telegram_confirmations SET status = 'expired'
+        WHERE id = selected_confirmation.id;
+        reason_value := 'confirmation_expired';
+    ELSIF selected_context.telegram_user_id IS NULL
+       OR selected_context.workspace_id <> selected_confirmation.workspace_id
+       OR selected_context.project_id IS DISTINCT FROM
+            selected_confirmation.project_id
+       OR selected_context.context_version <> selected_confirmation.context_version
+       OR selected_context.auth_user_id <> selected_confirmation.auth_user_id THEN
+        reason_value := 'context_changed';
+    ELSE
+        SELECT * INTO selected_action FROM action_proposals
+        WHERE id = selected_confirmation.action_proposal_id;
+        SELECT role_key INTO selected_role FROM workspace_members
+        WHERE workspace_id = selected_confirmation.workspace_id
+          AND auth_user_id = resolved
+          AND status = 'active';
+        IF selected_role NOT IN ('owner', 'admin') THEN
+            reason_value := 'final_decision_role_denied';
+        ELSIF (
+            selected_action.risk_score >= 80
+            OR selected_action.autonomy_level = 'L3_EMERGENCY_CONTROL'
+            OR selected_action.action_type IN (
+                'project.create', 'policy.activate', 'project.resume'
+            )
+        ) AND selected_role <> 'owner' THEN
+            reason_value := 'owner_decision_required';
+        ELSE
+            SELECT * INTO selected_action FROM decide_action_c1(
+                selected_confirmation.action_proposal_id,
+                p_job_id,
+                p_approval_id,
+                selected_confirmation.workspace_id,
+                resolved,
+                'approved',
+                'Confirmed explicitly through Telegram',
+                'needs_approval',
+                p_idempotency_key
+            );
+            UPDATE telegram_confirmations
+            SET status = 'confirmed', confirmed_at = NOW()
+            WHERE id = selected_confirmation.id;
+            outcome_value := 'accepted';
+            reason_value := 'action_confirmed';
+        END IF;
+    END IF;
+    INSERT INTO telegram_interactions (
+        id, update_id, telegram_user_id, telegram_chat_id,
+        telegram_message_id, auth_user_id, workspace_id, project_id,
+        thread_id, context_version, command, content_hash, outcome,
+        target, reason
+    ) VALUES (
+        p_interaction_id, p_update_id, p_telegram_user_id,
+        p_telegram_chat_id, p_telegram_message_id, resolved,
+        selected_context.workspace_id, selected_context.project_id,
+        selected_context.thread_id, selected_context.context_version,
+        'action.confirm', lower(p_content_hash), outcome_value,
+        CASE WHEN selected_confirmation.id IS NULL THEN NULL
+             ELSE 'action=' || selected_confirmation.action_proposal_id::TEXT END,
+        reason_value
+    );
+    RETURN QUERY SELECT jsonb_build_object(
+        'duplicate', FALSE,
+        'status', reason_value,
+        'action_id', selected_confirmation.action_proposal_id,
+        'action_status', selected_action.status,
+        'workspace_id', selected_confirmation.workspace_id,
+        'project_id', selected_confirmation.project_id,
+        'target_summary', selected_confirmation.target_summary
+    );
 END
 $function$;
 
@@ -892,6 +1158,9 @@ BEGIN
             'enqueue_action_job_c1(action_proposals, UUID, TEXT)',
             'propose_action_c1(UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, INTEGER, JSONB, TEXT, UUID, TEXT)',
             'decide_action_c1(UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT)',
+            'set_orchestrator_pause_c1(UUID, UUID, BOOLEAN, TEXT)',
+            'create_telegram_confirmation_c1(UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, UUID, TEXT, TEXT, TEXT, INTEGER)',
+            'confirm_telegram_action_c1(UUID, UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, TEXT, TEXT)',
             'claim_orchestrator_action_c1(TEXT, INTEGER)',
             'start_action_execution_c1(UUID, UUID, UUID, TEXT, INTEGER)',
             'create_project_from_action_c1(UUID)',
@@ -919,6 +1188,15 @@ REVOKE ALL ON FUNCTION propose_action_c1(
 REVOKE ALL ON FUNCTION decide_action_c1(
     UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT
 ) FROM PUBLIC;
+REVOKE ALL ON FUNCTION set_orchestrator_pause_c1(
+    UUID, UUID, BOOLEAN, TEXT
+) FROM PUBLIC;
+REVOKE ALL ON FUNCTION create_telegram_confirmation_c1(
+    UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, UUID, TEXT, TEXT, TEXT, INTEGER
+) FROM PUBLIC;
+REVOKE ALL ON FUNCTION confirm_telegram_action_c1(
+    UUID, UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, TEXT, TEXT
+) FROM PUBLIC;
 REVOKE ALL ON FUNCTION claim_orchestrator_action_c1(
     TEXT, INTEGER
 ) FROM PUBLIC;
@@ -944,6 +1222,15 @@ GRANT EXECUTE ON FUNCTION propose_action_c1(
 ) TO service_role;
 GRANT EXECUTE ON FUNCTION decide_action_c1(
     UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT
+) TO service_role;
+GRANT EXECUTE ON FUNCTION set_orchestrator_pause_c1(
+    UUID, UUID, BOOLEAN, TEXT
+) TO service_role;
+GRANT EXECUTE ON FUNCTION create_telegram_confirmation_c1(
+    UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, UUID, TEXT, TEXT, TEXT, INTEGER
+) TO service_role;
+GRANT EXECUTE ON FUNCTION confirm_telegram_action_c1(
+    UUID, UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, TEXT, TEXT
 ) TO service_role;
 GRANT EXECUTE ON FUNCTION claim_orchestrator_action_c1(
     TEXT, INTEGER

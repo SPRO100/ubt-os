@@ -56,6 +56,9 @@ class Domain:
 class Control:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.action_type = "runbook.checklist"
+        self.risk_score = 20
+        self.autonomy_level = "L1_APPROVED_RUNBOOK"
 
     async def create_thread(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("create_thread", kwargs))
@@ -105,6 +108,48 @@ class Control:
             "version": 2,
             "changed_by_auth_user_id": kwargs["auth_user_id"],
             "changed_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def get_action(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("get_action", kwargs))
+        return {
+            "id": str(kwargs["action_id"]),
+            "workspace_id": str(kwargs["workspace_id"]),
+            "action_type": self.action_type,
+            "risk_score": self.risk_score,
+            "autonomy_level": self.autonomy_level,
+        }
+
+    async def decide_action(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("decide_action", kwargs))
+        now = datetime.now(UTC).isoformat()
+        return {
+            "id": str(kwargs["action_id"]),
+            "workspace_id": str(kwargs["workspace_id"]),
+            "project_id": str(PROJECT_ID),
+            "thread_id": str(THREAD_ID),
+            "policy_version_id": str(POLICY_VERSION_ID),
+            "action_domain": "runbook",
+            "action_type": self.action_type,
+            "intent": "Execute internal checklist",
+            "rationale": "Explicit typed proposal",
+            "expected_effect": "Audited internal result",
+            "payload": {"steps": ["validate"]},
+            "estimated_cost_minor": 0,
+            "currency": None,
+            "risk_score": self.risk_score,
+            "autonomy_level": self.autonomy_level,
+            "status": (
+                "queued" if kwargs["decision"] == "approved" else "rejected"
+            ),
+            "policy_decision": {"reason": "explicit_approval_required"},
+            "evidence": {},
+            "rollback_plan": "Discard internal result",
+            "latest_result": None,
+            "latest_error_summary": None,
+            "created_by_auth_user_id": USER_ID,
+            "created_at": now,
+            "updated_at": now,
         }
 
 
@@ -176,7 +221,7 @@ def test_action_is_returned_with_explainable_policy_decision():
     assert control.calls[0][0] == "propose_action"
 
 
-def test_editor_can_pause_but_only_admin_or_owner_can_resume():
+def test_editor_can_pause_but_only_owner_can_resume():
     client, _control = _client(role="editor")
     paused = client.post(
         f"/api/v1/workspaces/{WORKSPACE_ID}/orchestrator/pause",
@@ -190,6 +235,84 @@ def test_editor_can_pause_but_only_admin_or_owner_can_resume():
     )
     assert paused.status_code == 200
     assert resumed.status_code == 403
+
+
+def test_admin_cannot_resume_emergency_pause():
+    client, _control = _client(role="admin")
+    response = client.post(
+        f"/api/v1/workspaces/{WORKSPACE_ID}/orchestrator/pause",
+        headers=_headers("resume-admin-1"),
+        json={"paused": False, "reason": "Incident cleared"},
+    )
+    assert response.status_code == 403
+
+
+def _approve(client: TestClient, action_id: UUID, key: str):
+    return client.post(
+        f"/api/v1/workspaces/{WORKSPACE_ID}/orchestrator/actions/"
+        f"{action_id}/approve",
+        headers=_headers(key),
+        json={"reason": "Explicit final decision"},
+    )
+
+
+def test_owner_can_approve_owner_only_action():
+    client, control = _client(role="owner")
+    control.action_type = "project.create"
+    response = _approve(client, THREAD_ID, "approve-owner-1")
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
+
+
+def test_admin_can_approve_bounded_action_but_not_high_risk_l3_or_owner_only():
+    client, control = _client(role="admin")
+    assert _approve(client, THREAD_ID, "approve-admin-1").status_code == 200
+
+    control.risk_score = 80
+    assert _approve(client, PROJECT_ID, "approve-admin-2").status_code == 403
+    control.risk_score = 20
+    control.autonomy_level = "L3_EMERGENCY_CONTROL"
+    assert _approve(client, POLICY_VERSION_ID, "approve-admin-3").status_code == 403
+    control.autonomy_level = "L1_APPROVED_RUNBOOK"
+    for index, action_type in enumerate(
+        ("project.create", "policy.activate", "project.resume"),
+        start=4,
+    ):
+        control.action_type = action_type
+        action_id = UUID(f"00000000-0000-4000-8000-{index:012d}")
+        assert _approve(
+            client,
+            action_id,
+            f"approve-admin-{index}",
+        ).status_code == 403
+
+
+def test_editor_can_propose_but_cannot_make_final_decision():
+    client, control = _client(role="editor")
+    proposal = client.post(
+        f"/api/v1/workspaces/{WORKSPACE_ID}/orchestrator/actions",
+        headers=_headers("editor-propose-1"),
+        json={
+            "project_id": str(PROJECT_ID),
+            "thread_id": str(THREAD_ID),
+            "action_domain": "runbook",
+            "action_type": "runbook.checklist",
+            "intent": "Prepare an internal checklist",
+            "payload": {"steps": ["validate"]},
+            "estimated_cost_minor": 0,
+            "risk_score": 10,
+        },
+    )
+    approval = _approve(client, THREAD_ID, "editor-approve-1")
+    assert proposal.status_code == 200
+    assert approval.status_code == 403
+    assert not any(name == "decide_action" for name, _ in control.calls)
+
+
+def test_viewer_cannot_propose_or_approve():
+    client, _control = _client(role="viewer")
+    approval = _approve(client, THREAD_ID, "viewer-approve-1")
+    assert approval.status_code == 403
 
 
 def test_control_plane_is_hidden_when_rollout_flag_is_off():

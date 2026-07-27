@@ -27,6 +27,9 @@ from ubt_os.api.orchestrator_contracts import (
     ThreadKind,
     ThreadResponse,
 )
+from ubt_os.services.orchestrator_authorization import (
+    require_action_decision_role,
+)
 from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
@@ -359,7 +362,13 @@ async def _decide(
     key: str,
     user: AuthenticatedUser,
 ) -> ActionResponse:
-    await _role(request, user, workspace_id)
+    role = await _role(request, user, workspace_id)
+    action = await request.app.state.orchestrator_control_store.get_action(
+        action_id=action_id,
+        workspace_id=workspace_id,
+        trace_id=trace_id_for(request),
+    )
+    require_action_decision_role(role, action)
     approval_id = _resource_id("approval", action_id, user.id, key)
     job_id = _resource_id("approval-job", action_id, user.id, key)
 
@@ -466,8 +475,12 @@ async def set_pause_state(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> PauseStateResponse:
     role = await _role(request, user, workspace_id)
-    if not body.paused and role not in {"owner", "admin"}:
-        raise ApiProblem(403, "orchestrator_resume_denied", "Only owner or admin can resume execution")
+    if not body.paused and role != "owner":
+        raise ApiProblem(
+            403,
+            "orchestrator_resume_denied",
+            "Only owner can resume execution",
+        )
     state_id = _resource_id("pause-state", workspace_id, user.id, key)
 
     async def execute() -> dict[str, Any]:

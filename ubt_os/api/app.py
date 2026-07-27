@@ -192,6 +192,7 @@ def create_app(
         identity_store=identity_store,
         phase8_store=canonical_phase8_store,
         sender=TelegramApiClient(gateway_settings.telegram_bot),
+        conversation_service=app.state.orchestrator_conversation_service,
     )
     app.state.white_pilot_store = canonical_white_pilot_store
     app.state.expansion_store = expansion_store or ExpansionStore(data_client)

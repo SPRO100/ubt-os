@@ -120,6 +120,35 @@ class OrchestratorControlStore:
             trace_id=trace_id,
         )
 
+    async def get_action(
+        self,
+        *,
+        action_id: UUID,
+        workspace_id: UUID,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        rows = await self._data_client.rows(
+            "action_proposals",
+            [
+                (
+                    "select",
+                    "id,workspace_id,project_id,thread_id,policy_version_id,"
+                    "action_domain,action_type,intent,rationale,expected_effect,"
+                    "payload,estimated_cost_minor,currency,risk_score,"
+                    "autonomy_level,status,policy_decision,evidence,"
+                    "rollback_plan,latest_result,latest_error_summary,"
+                    "created_by_auth_user_id,created_at,updated_at",
+                ),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("id", f"eq.{action_id}"),
+                ("limit", "1"),
+            ],
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(404, "action_not_found", "Action was not found")
+        return rows[0]
+
     async def list_threads(
         self,
         *,
@@ -348,7 +377,7 @@ class OrchestratorControlStore:
         trace_id: str,
     ) -> dict[str, Any]:
         return await self._one(
-            "set_orchestrator_pause_v3",
+            "set_orchestrator_pause_c1",
             {
                 "p_workspace_id": str(workspace_id),
                 "p_auth_user_id": auth_user_id,

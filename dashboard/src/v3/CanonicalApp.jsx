@@ -289,12 +289,13 @@ function StrategySummaryView({ overview, today }) {
   )
 }
 
-function StrategyView({ workspaceId, overview, today }) {
+function StrategyView({ workspaceId, overview, today, role }) {
   return (
     <div className="v3-stack">
       <OrchestratorPanel
         workspaceId={workspaceId}
         project={overview?.project || null}
+        role={role}
       />
       {overview
         ? <StrategySummaryView overview={overview} today={today} />
@@ -993,6 +994,7 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
           workspaceId={workspaceId}
           overview={overview}
           today={today}
+          role={selectedWorkspace?.role}
         />
       )
       case 'projects': return <ProjectsView overview={overview} />

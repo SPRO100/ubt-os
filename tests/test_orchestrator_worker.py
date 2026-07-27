@@ -16,8 +16,14 @@ ACTOR_ID = "22222222-2222-4222-8222-222222222222"
 
 
 class FakeJobs:
-    def __init__(self, job: dict[str, Any] | None) -> None:
+    def __init__(
+        self,
+        job: dict[str, Any] | None,
+        *,
+        failure_status: str = "retry_wait",
+    ) -> None:
         self.job = job
+        self.failure_status = failure_status
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def claim_orchestrator_action(self, **kwargs: Any) -> dict[str, Any] | None:
@@ -30,7 +36,7 @@ class FakeJobs:
 
     async def fail(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("fail", kwargs))
-        return {"status": "retry_wait"}
+        return {"status": self.failure_status}
 
 
 class FakeControl:
@@ -106,6 +112,22 @@ async def test_unregistered_action_fails_closed_and_remains_retryable():
     assert [name for name, _ in jobs.calls] == ["claim", "fail"]
     assert control.calls[-1][1]["status"] == "retrying"
     assert "No registered handler" in control.calls[-1][1]["error_summary"]
+
+
+@pytest.mark.asyncio
+async def test_exhausted_retry_budget_marks_execution_failed_for_dlq():
+    jobs = FakeJobs(_job("publication.unsupported"), failure_status="dead_letter")
+    control = FakeControl()
+    worker = OrchestratorWorker(
+        worker_id="worker-dlq",
+        durable_jobs=jobs,
+        control_store=control,
+        handlers={},
+    )
+
+    assert await worker.run_once(trace_id="trace-dlq") is True
+    assert control.calls[-1][1]["status"] == "failed"
+    assert [name for name, _ in jobs.calls] == ["claim", "fail"]
 
 
 @pytest.mark.asyncio

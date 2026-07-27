@@ -710,6 +710,13 @@ a:hover { color:#a5b4fc; }
   display:flex; flex-direction:column; gap:5px; color:var(--muted);
   font-size:11px;
 }
+.v3-intake > p { grid-column:1/-1; margin:0; color:var(--muted); }
+.v3-intake fieldset {
+  grid-column:span 3; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px; min-width:0; padding:12px; border:1px solid var(--border2);
+  border-radius:8px;
+}
+.v3-intake legend { color:var(--text); padding:0 6px; font-weight:700; }
 .v3-intake button { align-self:end; }
 .v3-conversation {
   max-height:420px; overflow:auto; display:flex; flex-direction:column;
@@ -732,6 +739,18 @@ a:hover { color:#a5b4fc; }
 }
 .v3-action-card p,.v3-action-card small { color:var(--muted); }
 .v3-action-card .v3-actions { margin-top:10px; }
+.v3-action-lifecycle {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px;
+  margin:12px 0; overflow:hidden; border:1px solid var(--border2);
+  border-radius:8px; background:var(--border2);
+}
+.v3-action-lifecycle > div { min-width:0; padding:9px; background:var(--surface2); }
+.v3-action-lifecycle dt {
+  margin-bottom:4px; color:var(--muted); font-size:10px;
+  text-transform:uppercase; letter-spacing:.05em;
+}
+.v3-action-lifecycle dd { margin:0; overflow-wrap:anywhere; }
+.v3-action-lifecycle pre { max-height:180px; overflow:auto; white-space:pre-wrap; }
 .v3-message-form { display:grid; grid-template-columns:1fr auto; gap:10px; margin-top:12px; }
 .v3-message-form textarea { min-height:76px; resize:vertical; }
 .v3-message-form button { align-self:end; }
@@ -760,6 +779,8 @@ a:hover { color:#a5b4fc; }
   .v3-project-hero { padding:17px; }
   .v3-project-hero h2 { font-size:22px; }
   .v3-intake { grid-template-columns:1fr; }
+  .v3-intake fieldset,.v3-action-lifecycle { grid-template-columns:1fr; }
+  .v3-intake fieldset { grid-column:1; }
   .v3-message { width:94%; }
   .v3-message-form { grid-template-columns:1fr; }
 }

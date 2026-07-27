@@ -48,6 +48,28 @@ class ActionStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+C1_ACTION_TYPES = frozenset(
+    {
+        "runbook.checklist",
+        "project.propose",
+        "project.create",
+        "policy.propose",
+        "policy.activate",
+        "project_brain.bootstrap",
+        "task.create",
+        "report.preview",
+        "project.pause",
+        "project.resume",
+    }
+)
+
+
+def _registered_action_type(value: str) -> str:
+    if value not in C1_ACTION_TYPES:
+        raise ValueError("Action type is not present in the closed C1 registry")
+    return value
+
+
 def _public_json(value: dict[str, Any]) -> dict[str, Any]:
     remaining = [500]
 
@@ -300,6 +322,11 @@ class ActionDraft(ControlModel):
     def normalize_text(cls, value: str) -> str:
         return value.strip()
 
+    @field_validator("action_type")
+    @classmethod
+    def require_registered_action(cls, value: str) -> str:
+        return _registered_action_type(value)
+
     @field_validator("payload", "evidence")
     @classmethod
     def validate_public_objects(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -343,6 +370,11 @@ class ActionProposalCreateRequest(ControlModel):
     @classmethod
     def normalize_intent(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("action_type")
+    @classmethod
+    def require_registered_action(cls, value: str) -> str:
+        return _registered_action_type(value)
 
     @field_validator("payload", "evidence")
     @classmethod
@@ -414,8 +446,39 @@ class ConversationMessageResponse(ControlModel):
     created_at: datetime
 
 
+class StrategyIdea(ControlModel):
+    name: ShortText
+    summary: str = Field(min_length=1, max_length=2000)
+    expected_effect: str | None = Field(default=None, max_length=1000)
+    evidence: list[str] = Field(default_factory=list, max_length=20)
+    estimated_cost_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    risk_score: int | None = Field(default=None, ge=0, le=100)
+    time_to_signal_days: int | None = Field(default=None, ge=1, le=3650)
+
+    @field_validator("summary", "expected_effect")
+    @classmethod
+    def normalize_idea_text(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
+    @field_validator("evidence")
+    @classmethod
+    def normalize_evidence(cls, value: list[str]) -> list[str]:
+        normalized = [item.strip() for item in value if item.strip()]
+        if any(len(item) > 500 for item in normalized):
+            raise ValueError("Idea evidence item is too long")
+        return normalized
+
+    @model_validator(mode="after")
+    def require_idea_currency(self) -> StrategyIdea:
+        if self.estimated_cost_minor is not None and self.currency is None:
+            raise ValueError("Idea currency is required with an estimate")
+        return self
+
+
 class ConversationTurnRequest(ControlModel):
     content: str = Field(min_length=1, max_length=20000)
+    ideas: list[StrategyIdea] = Field(default_factory=list, max_length=10)
     project_intake: ProjectBootstrapRequest | None = None
     action: ActionDraft | None = None
 

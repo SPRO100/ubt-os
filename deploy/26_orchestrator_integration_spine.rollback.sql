@@ -57,6 +57,13 @@ DROP FUNCTION IF EXISTS activate_policy_from_action_c1(UUID);
 DROP FUNCTION IF EXISTS create_project_from_action_c1(UUID);
 DROP FUNCTION IF EXISTS start_action_execution_c1(UUID, UUID, UUID, TEXT, INTEGER);
 DROP FUNCTION IF EXISTS claim_orchestrator_action_c1(TEXT, INTEGER);
+DROP FUNCTION IF EXISTS confirm_telegram_action_c1(
+    UUID, UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, TEXT, TEXT
+);
+DROP FUNCTION IF EXISTS create_telegram_confirmation_c1(
+    UUID, UUID, BIGINT, BIGINT, BIGINT, BIGINT, UUID, TEXT, TEXT, TEXT, INTEGER
+);
+DROP FUNCTION IF EXISTS set_orchestrator_pause_c1(UUID, UUID, BOOLEAN, TEXT);
 DROP FUNCTION IF EXISTS decide_action_c1(
     UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT
 );

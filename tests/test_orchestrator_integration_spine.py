@@ -28,6 +28,15 @@ MIGRATION = ROOT / "deploy" / "26_orchestrator_integration_spine.sql"
 ROLLBACK = ROOT / "deploy" / "26_orchestrator_integration_spine.rollback.sql"
 CONTROL_MIGRATION = ROOT / "deploy" / "18_orchestrator_control_plane.sql"
 BRAIN_MIGRATION = ROOT / "deploy" / "19_project_brain.sql"
+SECURITY_MIGRATION = ROOT / "deploy" / "15_security_audit_telegram_identity.sql"
+C1_DEPENDENCY_MIGRATIONS = (
+    CONTROL_MIGRATION,
+    BRAIN_MIGRATION,
+    ROOT / "deploy" / "20_content_v3.sql",
+    ROOT / "deploy" / "21_publication_fleet.sql",
+    ROOT / "deploy" / "22_attribution_economics.sql",
+    ROOT / "deploy" / "23_telegram_dashboard_reporting.sql",
+)
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
 THREAD_ID = UUID("22222222-2222-4222-8222-222222222222")
 USER_MESSAGE_ID = UUID("33333333-3333-4333-8333-333333333333")
@@ -180,6 +189,62 @@ async def test_free_text_is_recorded_but_never_authorizes_an_action():
 
 
 @pytest.mark.asyncio
+async def test_strategy_lab_response_is_substantive_and_honest_about_missing_data():
+    control = Control()
+    response = await _turn(
+        _service(control),
+        ConversationTurnRequest(content="Стоит ли запускать новую идею?"),
+    )
+
+    content = response.assistant_message.content
+    assert "укажите минимум два варианта" in content
+    assert "KPI" in content
+    assert "Краткий запрос" not in content
+    assert "Стоит ли запускать новую идею?" not in content
+
+
+@pytest.mark.asyncio
+async def test_strategy_lab_compares_typed_ideas_and_recommends_with_caveat():
+    control = Control()
+    response = await _turn(
+        _service(control),
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Сравни варианты по единой шкале",
+                "ideas": [
+                    {
+                        "name": "Контент-пилот",
+                        "summary": "Проверить спрос серией внутренних макетов",
+                        "expected_effect": "Получить ранний сигнал спроса",
+                        "evidence": ["12 интервью"],
+                        "estimated_cost_minor": 10000,
+                        "currency": "RUB",
+                        "risk_score": 10,
+                        "time_to_signal_days": 7,
+                    },
+                    {
+                        "name": "Большой запуск",
+                        "summary": "Сразу запустить полную кампанию",
+                        "estimated_cost_minor": 300000,
+                        "currency": "RUB",
+                        "risk_score": 80,
+                        "time_to_signal_days": 30,
+                    },
+                ],
+            }
+        ),
+    )
+
+    content = response.assistant_message.content
+    assert "Сравнение идей" in content
+    assert "Контент-пилот" in content
+    assert "Большой запуск" in content
+    assert "Рекомендация: сначала проверить «Контент-пилот»" in content
+    assert "не прогноз прибыли" in content
+    assert response.action is None
+
+
+@pytest.mark.asyncio
 async def test_secret_shaped_conversation_input_is_rejected_before_persistence():
     control = Control()
     with pytest.raises(ApiProblem) as raised:
@@ -254,6 +319,57 @@ async def test_project_action_cannot_cross_project_context():
 
 
 @pytest.mark.asyncio
+async def test_dialogue_creates_typed_action_without_automatic_authorization():
+    project_id = UUID("25252525-2525-4525-8525-252525252525")
+    control = Control(kind="project", project_id=project_id)
+    response = await _turn(
+        _service(control),
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Подготовь внутренний preview",
+                "action": {
+                    "project_id": str(project_id),
+                    "action_domain": "reporting",
+                    "action_type": "report.preview",
+                    "intent": "Preview a weekly report",
+                    "rationale": "Owner asked to inspect it before delivery",
+                    "expected_effect": "Internal preview without delivery",
+                    "payload": {"report_type": "weekly"},
+                    "risk_score": 5,
+                    "evidence": {"surface": "browser"},
+                    "rollback_plan": "Discard the preview",
+                },
+            }
+        ),
+    )
+    proposal = next(value for name, value in control.calls if name == "propose")
+    assert response.action is not None
+    assert response.action.status == "needs_approval"
+    assert proposal["action_type"] == "report.preview"
+    assert proposal["evidence"]["requires_explicit_approval"] is True
+    assert "не является разрешением" in response.assistant_message.content
+
+
+def test_unregistered_action_type_is_rejected_by_typed_contract():
+    with pytest.raises(ValueError):
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Run arbitrary operation",
+                "action": {
+                    "project_id": str(PROJECT_ID),
+                    "action_domain": "custom",
+                    "action_type": "shell.execute",
+                    "intent": "Run arbitrary command",
+                    "rationale": "Free text requested it",
+                    "expected_effect": "Unknown",
+                    "risk_score": 100,
+                    "rollback_plan": "Unknown",
+                },
+            }
+        )
+
+
+@pytest.mark.asyncio
 async def test_typed_project_intake_creates_approval_bound_atomic_payload():
     control = Control()
     response = await _turn(
@@ -323,6 +439,9 @@ def test_c1_migration_encodes_acceptance_and_rollback_boundaries():
         "record_conversation_turn_c1",
         "propose_action_c1",
         "decide_action_c1",
+        "set_orchestrator_pause_c1",
+        "create_telegram_confirmation_c1",
+        "confirm_telegram_action_c1",
         "claim_orchestrator_action_c1",
         "start_action_execution_c1",
         "create_project_from_action_c1",
@@ -330,9 +449,13 @@ def test_c1_migration_encodes_acceptance_and_rollback_boundaries():
         assert f"FUNCTION {function}" in migration
     assert "explicitly_approved_l1_runbook" in migration
     assert "explicit_approval_required" in migration
+    assert "dialogue_requires_explicit_approval" in migration
     assert "COALESCE(control.paused, FALSE) = FALSE" in migration
     assert "Worker lease expired; durable retry scheduled" in migration
     assert "external_side_effects" in migration
+    assert "final decision requires owner or admin" in migration
+    assert "only owner can resume orchestrator" in migration
+    assert "decide_action_v3(" not in migration
     assert "bootstrap_project_brain_v4" in migration
     assert "C1 rollback refused" in rollback
     assert "ORCHESTRATOR_V3" in migration
@@ -359,6 +482,16 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
     execution = "13131313-1313-4313-8313-131313131313"
     retry_execution_one = "23232323-2323-4323-8323-232323232323"
     retry_execution_two = "24242424-2424-4424-8424-242424242424"
+    admin_id = "27272727-2727-4727-8727-272727272727"
+    editor_id = "28282828-2828-4828-8828-282828282828"
+    viewer_id = "29292929-2929-4929-8929-292929292929"
+    editor_action = "30303030-3030-4030-8030-303030303030"
+    high_risk_action = "31313131-3131-4131-8131-313131313131"
+    telegram_user_id = 987654321
+    telegram_context_interaction = "32323232-3232-4232-8232-323232323232"
+    telegram_confirmation = "33333333-3333-4333-8333-333333333334"
+    telegram_challenge_interaction = "34343434-3434-4434-8434-343434343434"
+    telegram_confirm_interaction = "35353535-3535-4535-8535-353535353535"
     new_project = "14141414-1414-4414-8414-141414141414"
     resource_ids = {
         "project_id": new_project,
@@ -417,11 +550,12 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
 
     with psycopg.connect(database_url, autocommit=True) as connection:
         _prepare_database(connection)
-        connection.execute(CONTROL_MIGRATION.read_text(encoding="utf-8"))
-        connection.execute(BRAIN_MIGRATION.read_text(encoding="utf-8"))
-        connection.execute(MIGRATION.read_text(encoding="utf-8"))
-        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(SECURITY_MIGRATION.read_text(encoding="utf-8"))
         _create_domain(connection)
+        for dependency in C1_DEPENDENCY_MIGRATIONS:
+            connection.execute(dependency.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
         connection.execute("SET ROLE service_role")
         try:
             connection.execute(
@@ -450,6 +584,19 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                     OWNER_ID,
                 ),
             )
+            for member_id, role in (
+                (admin_id, "admin"),
+                (editor_id, "editor"),
+                (viewer_id, "viewer"),
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO workspace_members (
+                        workspace_id, auth_user_id, role_key, status, joined_at
+                    ) VALUES (%s,%s,%s,'active',NOW())
+                    """,
+                    (DATABASE_WORKSPACE_ID, member_id, role),
+                )
             connection.execute(
                 "SELECT id FROM create_conversation_thread_v3(%s,%s,%s,%s,%s,%s)",
                 (
@@ -500,16 +647,105 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 ),
             ).fetchone()
             assert l2 == ("needs_approval", "explicit_approval_required")
+            with pytest.raises(psycopg.Error, match="owner or admin"):
+                connection.execute(
+                    """
+                    SELECT status FROM decide_action_c1(
+                        %s,gen_random_uuid(),gen_random_uuid(),%s,%s,
+                        'approved','Editor decision','needs_approval',
+                        'c1-editor-denied'
+                    )
+                    """,
+                    (l2_action, DATABASE_WORKSPACE_ID, editor_id),
+                )
+            assert connection.execute(
+                """
+                SELECT status FROM decide_action_c1(
+                    %s,gen_random_uuid(),gen_random_uuid(),%s,%s,
+                    'approved','Admin bounded decision','needs_approval',
+                    'c1-admin-approved'
+                )
+                """,
+                (l2_action, DATABASE_WORKSPACE_ID, admin_id),
+            ).fetchone() == ("queued",)
+            editor_proposal = connection.execute(
+                """
+                SELECT status FROM propose_action_c1(
+                    %s,gen_random_uuid(),%s,%s,%s,'reporting','report.preview',
+                    'Editor proposal','Editor may propose','Internal preview',
+                    '{}'::jsonb,0,NULL,10,'{}'::jsonb,'Discard preview',
+                    %s,'c1-editor-proposal'
+                )
+                """,
+                (
+                    editor_action,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    project_thread,
+                    editor_id,
+                ),
+            ).fetchone()
+            assert editor_proposal == ("needs_approval",)
+            with pytest.raises(psycopg.Error, match="write access denied"):
+                connection.execute(
+                    """
+                    SELECT status FROM propose_action_c1(
+                        gen_random_uuid(),gen_random_uuid(),%s,%s,%s,
+                        'reporting','report.preview','Viewer proposal',
+                        'Viewer must not write','None','{}'::jsonb,0,NULL,10,
+                        '{}'::jsonb,'None',%s,'c1-viewer-denied'
+                    )
+                    """,
+                    (
+                        DATABASE_WORKSPACE_ID,
+                        PROJECT_ID,
+                        project_thread,
+                        viewer_id,
+                    ),
+                )
+            assert connection.execute(
+                """
+                SELECT status FROM propose_action_c1(
+                    %s,gen_random_uuid(),%s,%s,%s,'reporting','report.preview',
+                    'High risk','High risk proposal','Internal preview',
+                    '{}'::jsonb,0,NULL,80,'{}'::jsonb,'Discard preview',
+                    %s,'c1-high-risk'
+                )
+                """,
+                (
+                    high_risk_action,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    project_thread,
+                    OWNER_ID,
+                ),
+            ).fetchone() == ("needs_approval",)
+            with pytest.raises(psycopg.Error, match="owner decision"):
+                connection.execute(
+                    """
+                    SELECT status FROM decide_action_c1(
+                        %s,gen_random_uuid(),gen_random_uuid(),%s,%s,
+                        'approved','Admin high risk decision','needs_approval',
+                        'c1-admin-high-risk-denied'
+                    )
+                    """,
+                    (high_risk_action, DATABASE_WORKSPACE_ID, admin_id),
+                )
             connection.execute(
-                "SELECT * FROM set_orchestrator_pause_v3(%s,%s,true,%s)",
-                (DATABASE_WORKSPACE_ID, OWNER_ID, "C1 pause gate"),
+                "SELECT * FROM set_orchestrator_pause_c1(%s,%s,true,%s)",
+                (DATABASE_WORKSPACE_ID, editor_id, "C1 emergency pause"),
             )
             assert connection.execute(
                 "SELECT id FROM claim_orchestrator_action_c1(%s,60)",
                 ("paused-worker",),
             ).fetchone() is None
+            with pytest.raises(psycopg.Error, match="only owner"):
+                connection.execute(
+                    "SELECT * FROM set_orchestrator_pause_c1(%s,%s,false,%s)",
+                    (DATABASE_WORKSPACE_ID, admin_id, "Admin resume denied"),
+                )
             connection.execute(
-                "SELECT * FROM set_orchestrator_pause_v3(%s,%s,false,%s)",
+                "SELECT * FROM set_orchestrator_pause_c1(%s,%s,false,%s)",
                 (DATABASE_WORKSPACE_ID, OWNER_ID, "C1 resume"),
             )
             first_attempt = connection.execute(
@@ -686,5 +922,74 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                     + ("AND project_id=%s" if table != "projects" else "AND id=%s"),
                     (DATABASE_WORKSPACE_ID, new_project),
                 ).fetchone() == (1,)
+            connection.execute(
+                """
+                INSERT INTO telegram_identity_bindings (
+                    telegram_user_id, auth_user_id
+                ) VALUES (%s,%s)
+                """,
+                (telegram_user_id, OWNER_ID),
+            )
+            connection.execute(
+                """
+                SELECT context FROM switch_telegram_context_v8(
+                    %s,%s,%s,%s,%s,%s,%s,%s,%s
+                )
+                """,
+                (
+                    telegram_context_interaction,
+                    project_thread,
+                    telegram_user_id,
+                    telegram_user_id,
+                    9001,
+                    9001,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                    "a" * 64,
+                ),
+            )
+            challenge = connection.execute(
+                """
+                SELECT confirmation FROM create_telegram_confirmation_c1(
+                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                )
+                """,
+                (
+                    telegram_confirmation,
+                    telegram_challenge_interaction,
+                    telegram_user_id,
+                    telegram_user_id,
+                    9002,
+                    9002,
+                    editor_action,
+                    "b" * 64,
+                    "canonical target",
+                    "c" * 64,
+                    300,
+                ),
+            ).fetchone()
+            assert challenge is not None
+            assert challenge[0]["action_id"] == editor_action
+            telegram_result = connection.execute(
+                """
+                SELECT result FROM confirm_telegram_action_c1(
+                    %s,gen_random_uuid(),gen_random_uuid(),%s,%s,%s,%s,
+                    %s,%s,%s
+                )
+                """,
+                (
+                    telegram_confirm_interaction,
+                    telegram_user_id,
+                    telegram_user_id,
+                    9003,
+                    9003,
+                    "b" * 64,
+                    "d" * 64,
+                    "c1-telegram-confirm",
+                ),
+            ).fetchone()
+            assert telegram_result is not None
+            assert telegram_result[0]["status"] == "action_confirmed"
+            assert telegram_result[0]["action_status"] == "queued"
         finally:
             connection.execute("RESET ROLE")

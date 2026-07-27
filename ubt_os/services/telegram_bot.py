@@ -11,6 +11,10 @@ from uuid import UUID, uuid5
 
 import httpx
 
+from ubt_os.api.orchestrator_contracts import (
+    ActionDraft,
+    ConversationTurnRequest,
+)
 from ubt_os.api.settings import TelegramBotSettings
 
 _TELEGRAM_NAMESPACE = UUID("6f5b130e-c924-4ddb-a786-0e24ba717e39")
@@ -25,6 +29,17 @@ _SECRET_PATTERNS = (
     re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:]+:[^@\s]+@"),
 )
+_TELEGRAM_ACTION_DOMAINS = {
+    "runbook.checklist": "runbook",
+    "project.propose": "project",
+    "policy.propose": "policy",
+    "policy.activate": "policy",
+    "project_brain.bootstrap": "project_brain",
+    "task.create": "task",
+    "report.preview": "reporting",
+    "project.pause": "project",
+    "project.resume": "project",
+}
 
 
 class TelegramDeliveryError(RuntimeError):
@@ -139,10 +154,12 @@ class TelegramBotService:
         identity_store: Any,
         phase8_store: Any,
         sender: Any,
+        conversation_service: Any | None = None,
     ) -> None:
         self._identity_store = identity_store
         self._store = phase8_store
         self._sender = sender
+        self._conversation_service = conversation_service
 
     @staticmethod
     def _resource_id(kind: str, update_id: int) -> UUID:
@@ -204,7 +221,7 @@ class TelegramBotService:
             return False
         match = _COMMAND.match(message.text.strip())
         if match is None:
-            return await self._save_message(message)
+            return await self._save_message(message, identity.auth_user_id)
         command = match.group(1)
         argument = (match.group(2) or "").strip()
         handler = getattr(self, f"_command_{command}", None)
@@ -224,16 +241,24 @@ class TelegramBotService:
             return False
         return bool(await handler(message, argument, identity.auth_user_id))
 
-    async def _save_message(self, message: TelegramInboundMessage) -> bool:
-        safe_content = sanitize_telegram_text(message.text)
+    async def _conversation_turn(
+        self,
+        message: TelegramInboundMessage,
+        *,
+        auth_user_id: str,
+        body: ConversationTurnRequest,
+        command: str,
+    ) -> bool:
+        if self._conversation_service is None:
+            raise RuntimeError("Canonical conversation service is unavailable")
         context = await self._store.telegram_context(
             telegram_user_id=message.user_id,
             trace_id=f"telegram-context-{message.update_id}",
         )
-        if not context.get("workspace_id"):
+        if not context.get("workspace_id") or not context.get("thread_id"):
             recorded = await self._record(
                 message,
-                command="message.save",
+                command=command,
                 outcome="rejected",
                 reason="context_not_selected",
             )
@@ -241,34 +266,145 @@ class TelegramBotService:
                 return True
             await self._send(
                 message,
-                "Сообщение не сохранено: выберите доступный проект "
-                "командой /projects.",
+                "Запрос не обработан: выберите контекст командой /projects.",
             )
             return False
-        result = await self._store.append_telegram_message(
-            interaction_id=self._resource_id(
-                "interaction",
-                message.update_id,
+        try:
+            response = await self._conversation_service.handle_turn(
+                workspace_id=UUID(str(context["workspace_id"])),
+                thread_id=UUID(str(context["thread_id"])),
+                user_message_id=self._resource_id(
+                    "conversation-user",
+                    message.update_id,
+                ),
+                assistant_message_id=self._resource_id(
+                    "conversation-assistant",
+                    message.update_id,
+                ),
+                action_id=self._resource_id("action", message.update_id),
+                job_id=self._resource_id("action-job", message.update_id),
+                body=body,
+                auth_user_id=auth_user_id,
+                trace_id=f"telegram-conversation-{message.update_id}",
+            )
+        except Exception:
+            recorded = await self._record(
+                message,
+                command=command,
+                outcome="rejected",
+                reason="canonical_responder_unavailable",
+            )
+            if recorded.get("duplicate"):
+                return True
+            await self._send(
+                message,
+                "Запрос не обработан: канонический responder недоступен. "
+                "Действие не создано и не запущено.",
+            )
+            return False
+        recorded = await self._record(
+            message,
+            command=command,
+            outcome="accepted",
+            target=(
+                f"thread={context['thread_id']};"
+                f"action={response.action.id if response.action else 'none'}"
             ),
-            message_id=self._resource_id("message", message.update_id),
-            telegram_user_id=message.user_id,
-            telegram_chat_id=message.chat_id,
-            telegram_message_id=message.message_id,
-            update_id=message.update_id,
-            content=safe_content,
-            content_hash=telegram_content_hash(message.text),
-            trace_id=f"telegram-message-{message.update_id}",
         )
-        if result.get("duplicate"):
+        if recorded.get("duplicate"):
             return True
-        project = result.get("project_id") or "Idea Lab"
+        action_note = (
+            "\nTyped proposal создан; "
+            f"статус={response.action.status}; action_id={response.action.id}."
+            if response.action is not None
+            else "\nДействие не создано и не запущено."
+        )
         await self._send(
             message,
-            "Сообщение сохранено в каноническом диалоге.\n"
-            f"Контекст: workspace={result['workspace_id']} / project={project}\n"
-            "Никакое действие не запущено автоматически.",
+            f"{response.assistant_message.content}{action_note}",
         )
         return False
+
+    async def _save_message(
+        self,
+        message: TelegramInboundMessage,
+        auth_user_id: str,
+    ) -> bool:
+        safe_content = sanitize_telegram_text(message.text)
+        return await self._conversation_turn(
+            message,
+            auth_user_id=auth_user_id,
+            body=ConversationTurnRequest(content=safe_content),
+            command="conversation.turn",
+        )
+
+    async def _command_propose(
+        self,
+        message: TelegramInboundMessage,
+        argument: str,
+        auth_user_id: str,
+    ) -> bool:
+        action_type, separator, intent = argument.partition("|")
+        action_type = action_type.strip()
+        intent = intent.strip()
+        if (
+            not separator
+            or action_type not in _TELEGRAM_ACTION_DOMAINS
+            or not intent
+        ):
+            recorded = await self._record(
+                message,
+                command="action.propose",
+                outcome="rejected",
+                reason="invalid_typed_action",
+            )
+            if recorded.get("duplicate"):
+                return True
+            await self._send(
+                message,
+                "Формат: /propose report.preview | цель предложения. "
+                "Разрешены только типы закрытого C1 registry.",
+            )
+            return False
+        context = await self._store.telegram_context(
+            telegram_user_id=message.user_id,
+            trace_id=f"telegram-context-{message.update_id}",
+        )
+        project_id = context.get("project_id")
+        payload: dict[str, Any] = {}
+        if action_type == "runbook.checklist":
+            payload = {"steps": [intent]}
+        elif action_type == "report.preview":
+            payload = {"report_type": "on_demand"}
+        elif action_type == "task.create":
+            payload = {"title": intent, "task_type": "internal_task"}
+        elif action_type == "policy.propose":
+            payload = {"content": {}}
+        elif action_type == "project.propose":
+            payload = {"summary": {"intent": intent}}
+            project_id = None
+        action = ActionDraft(
+            project_id=project_id,
+            action_domain=_TELEGRAM_ACTION_DOMAINS[action_type],
+            action_type=action_type,
+            intent=intent,
+            rationale="Explicit typed proposal submitted through Telegram",
+            expected_effect="Audited internal-only C1 handler result",
+            payload=payload,
+            estimated_cost_minor=0,
+            risk_score=20,
+            evidence={"surface": "telegram", "explicit_command": True},
+            rollback_plan="Discard the internal result and reconcile the action log",
+        )
+        return await self._conversation_turn(
+            message,
+            auth_user_id=auth_user_id,
+            body=ConversationTurnRequest(
+                content=f"Typed proposal: {action_type}",
+                action=action,
+            ),
+            command="action.propose",
+        )
 
     async def _command_start(
         self,
@@ -298,6 +434,7 @@ class TelegramBotService:
             "/costs — затраты\n"
             "/knowledge — Project Brain\n"
             "/settings — безопасные настройки\n"
+            "/propose <type> | <intent> — typed proposal без auto-approval\n"
             "/approve <action-id> — подготовить подтверждение",
         )
         return False

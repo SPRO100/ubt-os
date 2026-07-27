@@ -15,6 +15,7 @@ from ubt_os.api.orchestrator_contracts import (
     ConversationTurnRequest,
     ConversationTurnResponse,
     ProjectBootstrapRequest,
+    StrategyIdea,
     ThreadKind,
 )
 
@@ -41,6 +42,7 @@ class ConversationResponder(Protocol):
         content: str,
         context: ConversationContext,
         knowledge: list[dict[str, Any]],
+        ideas: list[StrategyIdea],
         project_intake: ProjectBootstrapRequest | None,
         action: ActionDraft | None,
     ) -> str: ...
@@ -55,6 +57,7 @@ class BoundedConversationResponder:
         content: str,
         context: ConversationContext,
         knowledge: list[dict[str, Any]],
+        ideas: list[StrategyIdea],
         project_intake: ProjectBootstrapRequest | None,
         action: ActionDraft | None,
     ) -> str:
@@ -92,16 +95,105 @@ class BoundedConversationResponder:
                 "Текст диалога не является разрешением; решение определит "
                 "зафиксированная policy и, при необходимости, approval."
             )
+        if ideas:
+            comparisons: list[tuple[StrategyIdea, int, list[str]]] = []
+            known_costs = [
+                idea.estimated_cost_minor
+                for idea in ideas
+                if idea.estimated_cost_minor is not None
+            ]
+            maximum_cost = max(known_costs, default=0)
+            for idea in ideas:
+                missing: list[str] = []
+                score = 45
+                if idea.expected_effect:
+                    score += 8
+                else:
+                    missing.append("ожидаемый эффект")
+                if idea.evidence:
+                    score += min(len(idea.evidence) * 4, 16)
+                else:
+                    missing.append("evidence")
+                if idea.risk_score is None:
+                    missing.append("риск")
+                else:
+                    score += round((100 - idea.risk_score) * 0.12)
+                if idea.estimated_cost_minor is None:
+                    missing.append("стоимость")
+                else:
+                    score += (
+                        5
+                        if maximum_cost == 0
+                        else round(
+                            10
+                            * (1 - idea.estimated_cost_minor / maximum_cost)
+                        )
+                    )
+                if idea.time_to_signal_days is None:
+                    missing.append("срок до сигнала")
+                else:
+                    score += max(0, 10 - min(idea.time_to_signal_days // 7, 10))
+                comparisons.append((idea, min(score, 100), missing))
+            ranked = sorted(
+                comparisons,
+                key=lambda item: (-item[1], item[0].name.casefold()),
+            )
+            lines = []
+            for idea, score, missing in ranked:
+                cost = (
+                    f"{idea.estimated_cost_minor} {idea.currency}"
+                    if idea.estimated_cost_minor is not None
+                    else "не указана"
+                )
+                risk = (
+                    str(idea.risk_score)
+                    if idea.risk_score is not None
+                    else "не указан"
+                )
+                lines.append(
+                    f"• {idea.name}: {score}/100; риск {risk}; "
+                    f"стоимость {cost}; пробелы: "
+                    f"{', '.join(missing) if missing else 'нет'}."
+                )
+            winner, winner_score, winner_missing = ranked[0]
+            confidence = (
+                "низкая"
+                if winner_missing or len(ranked) == 1
+                else "средняя"
+            )
+            recommendation = (
+                f"Рекомендация: сначала проверить «{winner.name}» "
+                "ограниченным внутренним экспериментом"
+            )
+            if len(ranked) > 1:
+                margin = winner_score - ranked[1][1]
+                recommendation += (
+                    f"; преимущество над следующим вариантом — {margin} баллов"
+                )
+            return (
+                "Сравнение идей:\n"
+                + "\n".join(lines)
+                + f"\n{recommendation}. Уверенность: {confidence}. "
+                "Баллы отражают полноту вводных, evidence, риск, стоимость и "
+                "скорость получения сигнала, а не прогноз прибыли. "
+                "До решения нужны: единая KPI-метрика, сопоставимый бюджет, "
+                "baseline конверсии и критерий остановки. Свободный текст "
+                "не разрешает выполнение; следующий шаг можно оформить только "
+                "как typed action из закрытого registry."
+            )
         knowledge_note = (
             f"Учтено внутренних записей Project Brain: {len(knowledge)}."
             if context.project_id is not None
             else "Strategy Lab не читает данные отдельных проектов."
         )
         return (
-            f"Сообщение принято в контексте {context.thread_kind}. "
-            f"{knowledge_note} Я могу подготовить рекомендацию или typed action, "
-            "но не выполняю side effect из свободного текста. "
-            f"Краткий запрос: {content[:500]}"
+            f"Анализ выполнен в контексте {context.thread_kind}. "
+            f"{knowledge_note} Содержательной рекомендации пока недостаточно "
+            "данных: укажите минимум два варианта, общий KPI, ожидаемый эффект, "
+            "evidence, оценку стоимости, риска и срок до первого сигнала. "
+            "После этого Strategy Lab сравнит варианты по единой шкале и "
+            "предложит ограниченный следующий шаг. Свободный текст не создаёт "
+            "разрешение и не запускает side effect."
         )
 
 
@@ -190,9 +282,15 @@ class OrchestratorConversationService:
             )
         if action is None:
             return None
+        action_payload = action.model_dump(mode="python")
+        action_payload["evidence"] = {
+            **action.evidence,
+            "dialogue_typed_proposal": True,
+            "requires_explicit_approval": True,
+        }
         return ActionProposalCreateRequest(
             thread_id=thread_id,
-            **action.model_dump(mode="python"),
+            **action_payload,
         )
 
     async def handle_turn(
@@ -284,6 +382,7 @@ class OrchestratorConversationService:
                 content=body.content,
                 context=context,
                 knowledge=knowledge,
+                ideas=body.ideas,
                 project_intake=body.project_intake,
                 action=body.action,
             )
