@@ -1,7 +1,9 @@
 # Phase C1 — Orchestrator Integration Spine
 
-Дата: 2026-07-27  
-Implementation HEAD: `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`  
+Дата: 2026-07-27
+
+Implementation HEAD: `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`
+
 Ветка: `codex/c01-orchestrator-spine`
 
 ## Результат

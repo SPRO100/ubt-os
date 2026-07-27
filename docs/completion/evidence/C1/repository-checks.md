@@ -1,7 +1,9 @@
 # C1 sanitized repository checks
 
-Дата: 2026-07-27  
-Environment: local test  
+Дата: 2026-07-27
+
+Environment: local test
+
 Implementation SHA: `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`
 
 | Gate | Result |
