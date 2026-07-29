@@ -20,6 +20,9 @@ REQUIRED_AUDITS = {
 }
 PROTECTED_BRANCHES = {"main", "codex/repository-first-core"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
+EXPECTED_CI_NAME = "CI"
+EXPECTED_CI_PATH = ".github/workflows/ci.yml"
+EXPECTED_R01_CRITERIA = {f"R01-AC-{number:02d}" for number in range(1, 11)}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HTTPS_RE = re.compile(r"^https://", re.IGNORECASE)
 
@@ -200,32 +203,87 @@ def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
         )
 
 
-def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
-    matrix: dict[str, set[str]] = {}
-    suites = _gh_json(f"repos/{repo}/commits/{requested}/check-suites")["check_suites"]
-    for suite in suites:
-        event = suite.get("event")
+def ci_matrix_from_actions_payload(
+    runs: list[dict[str, Any]],
+    jobs_by_run: dict[int, list[dict[str, Any]]],
+    requested: str,
+) -> dict[str, set[str]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for run in runs:
+        event = run.get("event")
         if event not in {"push", "pull_request"}:
             continue
-        if suite.get("conclusion") != "success":
+        if run.get("head_sha") != requested:
             continue
-        if suite.get("head_sha") != requested:
+        if run.get("name") != EXPECTED_CI_NAME or run.get("path") != EXPECTED_CI_PATH:
             continue
-        if (suite.get("app") or {}).get("slug") != "github-actions":
+        current = latest.get(event)
+        if current is None or int(run.get("id", 0)) > int(current.get("id", 0)):
+            latest[event] = run
+
+    matrix: dict[str, set[str]] = {}
+    for event, run in latest.items():
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
             continue
-        runs = _gh_json(
-            f"repos/{repo}/check-suites/{suite['id']}/check-runs"
-        )["check_runs"]
         successful = {
-            item["name"]
-            for item in runs
-            if item.get("conclusion") == "success"
-            and item.get("head_sha") == requested
-            and (item.get("app") or {}).get("slug") == "github-actions"
-            and HTTPS_RE.match(item.get("details_url") or "")
+            job["name"]
+            for job in jobs_by_run.get(int(run["id"]), [])
+            if job.get("status") == "completed"
+            and job.get("conclusion") == "success"
+            and HTTPS_RE.match(job.get("html_url") or "")
         }
         matrix.setdefault(event, set()).update(successful)
     return matrix
+
+
+def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
+    payload = _gh_json(
+        f"repos/{repo}/actions/runs?head_sha={requested}&per_page=100"
+    )
+    runs = payload.get("workflow_runs", [])
+    relevant_ids = {
+        int(run["id"])
+        for run in runs
+        if run.get("event") in {"push", "pull_request"}
+        and run.get("head_sha") == requested
+        and run.get("name") == EXPECTED_CI_NAME
+        and run.get("path") == EXPECTED_CI_PATH
+    }
+    jobs_by_run = {
+        run_id: _gh_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100").get(
+            "jobs", []
+        )
+        for run_id in relevant_ids
+    }
+    return ci_matrix_from_actions_payload(runs, jobs_by_run, requested)
+
+
+def validate_manifest(
+    manifest: dict[str, Any],
+    implementation_sha: str,
+) -> None:
+    _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
+    _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
+    boundary = manifest.get("evidence_boundary") or {}
+    _require(boundary.get("production_readiness") == "no_go", "manifest readiness overclaim")
+    _require(boundary.get("runtime_evidence_claimed") is False, "runtime evidence overclaim")
+
+    criteria = manifest.get("criteria")
+    _require(isinstance(criteria, list) and criteria, "manifest criteria are missing")
+    ids = [criterion.get("id") for criterion in criteria]
+    _require(len(ids) == len(set(ids)), "manifest criterion IDs are duplicated")
+    _require(set(ids) == EXPECTED_R01_CRITERIA, "manifest criterion set is incomplete")
+    allowed_pending = {
+        "pending_external_exact_head_attestation",
+        "pending_exact_head_reaudit",
+    }
+    for criterion in criteria:
+        status = criterion.get("status")
+        if status == "pass":
+            continue
+        if status == "blocked" and criterion.get("disposition") in allowed_pending:
+            continue
+        raise RuntimeError(f"{criterion.get('id')}: unresolved or invalid criterion status")
 
 
 def validate_repository_evidence(
@@ -267,21 +325,7 @@ def validate_repository_evidence(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     _require(state["implementationSha"] in report, "report implementation SHA mismatch")
     _require("NO-GO" in report, "report production boundary missing")
-    _require(manifest.get("commit_sha") == state["implementationSha"], "manifest SHA mismatch")
-    _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
-    boundary = manifest.get("evidence_boundary") or {}
-    _require(boundary.get("production_readiness") == "no_go", "manifest readiness overclaim")
-    _require(boundary.get("runtime_evidence_claimed") is False, "runtime evidence overclaim")
-    allowed_pending = {
-        "pending_external_exact_head_attestation",
-        "pending_exact_head_reaudit",
-    }
-    for criterion in manifest.get("criteria", []):
-        if criterion.get("status") == "blocked":
-            _require(
-                criterion.get("disposition") in allowed_pending,
-                f"{criterion.get('id')}: unresolved non-attestation blocker",
-            )
+    validate_manifest(manifest, state["implementationSha"])
 
 
 def validate(args: argparse.Namespace) -> None:

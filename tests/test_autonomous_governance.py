@@ -230,6 +230,11 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
     }
     assert module.PROTECTED_BRANCHES == {"main", "codex/repository-first-core"}
     assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
+    assert module.EXPECTED_CI_NAME == "CI"
+    assert module.EXPECTED_CI_PATH == ".github/workflows/ci.yml"
+    assert module.EXPECTED_R01_CRITERIA == {
+        f"R01-AC-{number:02d}" for number in range(1, 11)
+    }
 
 
 def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protection(
@@ -249,6 +254,68 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_ci_matrix(
             {"push": {"test", "security"}, "pull_request": complete}
         )
+
+    requested = "a" * 40
+    actions_runs = [
+        {
+            "id": 101,
+            "event": "push",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": requested,
+            "name": "CI",
+            "path": ".github/workflows/ci.yml",
+        },
+        {
+            "id": 102,
+            "event": "pull_request",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": requested,
+            "name": "CI",
+            "path": ".github/workflows/ci.yml",
+        },
+    ]
+    jobs = {
+        run["id"]: [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": f"https://github.com/job/{run['id']}/{name}",
+            }
+            for name in complete
+        ]
+        for run in actions_runs
+    }
+    assert module.ci_matrix_from_actions_payload(actions_runs, jobs, requested) == {
+        "push": complete,
+        "pull_request": complete,
+    }
+    assert module.ci_matrix_from_actions_payload(
+        actions_runs
+        + [
+            {
+                **actions_runs[0],
+                "id": 103,
+                "conclusion": "failure",
+            }
+        ],
+        jobs,
+        requested,
+    ) == {"pull_request": complete}
+
+    def fake_gh_json(endpoint: str) -> dict:
+        if endpoint.startswith("repos/SPRO100/ubt-os/actions/runs?"):
+            return {"workflow_runs": actions_runs}
+        run_id = int(endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0])
+        return {"jobs": jobs[run_id]}
+
+    monkeypatch.setattr(module, "_gh_json", fake_gh_json)
+    assert module.exact_head_ci_matrix("SPRO100/ubt-os", requested) == {
+        "push": complete,
+        "pull_request": complete,
+    }
 
     publishers = {
         context: f"auditor-{index}"
@@ -286,7 +353,6 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     with pytest.raises(RuntimeError, match="publishers are not independent"):
         module.validate_audit_statuses(passing_audits, duplicated_publishers)
 
-    requested = "a" * 40
     state = {"branch": "codex/r00-spec-traceability"}
     pr = {
         "state": "open",
@@ -385,6 +451,43 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                 },
             },
         )
+
+    manifest = {
+        "commit_sha": requested,
+        "owner_accepted": False,
+        "evidence_boundary": {
+            "production_readiness": "no_go",
+            "runtime_evidence_claimed": False,
+        },
+        "criteria": [
+            {
+                "id": f"R01-AC-{number:02d}",
+                "status": (
+                    "blocked" if number in {7, 8} else "pass"
+                ),
+                "disposition": (
+                    "pending_exact_head_reaudit"
+                    if number == 7
+                    else "pending_external_exact_head_attestation"
+                    if number == 8
+                    else None
+                ),
+            }
+            for number in range(1, 11)
+        ],
+    }
+    module.validate_manifest(manifest, requested)
+    failed_manifest = json.loads(json.dumps(manifest))
+    failed_manifest["criteria"][0]["status"] = "fail"
+    with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
+        module.validate_manifest(failed_manifest, requested)
+    empty_manifest = {**manifest, "criteria": []}
+    with pytest.raises(RuntimeError, match="criteria are missing"):
+        module.validate_manifest(empty_manifest, requested)
+    duplicated_manifest = json.loads(json.dumps(manifest))
+    duplicated_manifest["criteria"].append(duplicated_manifest["criteria"][0])
+    with pytest.raises(RuntimeError, match="criterion IDs are duplicated"):
+        module.validate_manifest(duplicated_manifest, requested)
 
     current_state = json.loads(
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
