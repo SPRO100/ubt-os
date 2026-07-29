@@ -988,3 +988,39 @@ def test_ci_fetches_history_required_by_authorization_ancestry() -> None:
     test_job = workflow.split("  test:", 1)[1].split("  security:", 1)[0]
     assert "uses: actions/checkout@v4" in test_job
     assert "fetch-depth: 0" in test_job
+
+
+@pytest.mark.parametrize(
+    ("label", "raw"),
+    [
+        (
+            "execution state",
+            '{"productionReadiness":"GO","productionReadiness":"NO-GO"}',
+        ),
+        (
+            "evidence manifest",
+            '{"owner_accepted":true,"owner_accepted":false}',
+        ),
+        (
+            "milestone registry",
+            '{"criterion":{"status":"fail","status":"pass"}}',
+        ),
+        (
+            "integration baseline",
+            '{"repositoryPlatformControl":{"mode":"server_enforced",'
+            '"mode":"procedural_fail_closed"}}',
+        ),
+        (
+            "GitHub API",
+            '{"state":"failure","state":"success"}',
+        ),
+    ],
+)
+def test_all_trusted_json_rejects_duplicate_keys(label: str, raw: str) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_strict_json", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
+        module._strict_json_loads(raw, label)

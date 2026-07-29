@@ -23,6 +23,8 @@ This directory contains repository-level evidence for R0.1 only.
   shallow-CI ancestry and boolean finding-count findings.
 - `independent-audit-iteration-10.md` records the duplicate JSON-key
   contradiction finding after exact-head CI returned green.
+- `independent-audit-iteration-11.md` records the remaining duplicate-key
+  weakness in repository evidence, baseline and GitHub JSON loaders.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR

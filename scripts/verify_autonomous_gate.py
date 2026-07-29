@@ -58,7 +58,7 @@ def _run(*args: str) -> str:
 
 
 def _gh_json(endpoint: str) -> Any:
-    return json.loads(_run("gh", "api", endpoint))
+    return _strict_json_loads(_run("gh", "api", endpoint), f"GitHub API {endpoint}")
 
 
 def _require(condition: bool, message: str) -> None:
@@ -73,6 +73,13 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             raise ValueError(f"duplicate JSON key: {key}")
         result[key] = value
     return result
+
+
+def _strict_json_loads(raw: str, label: str) -> Any:
+    try:
+        return json.loads(raw, object_pairs_hook=_reject_duplicate_json_keys)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise RuntimeError(f"{label}: invalid or contradictory JSON") from exc
 
 
 def _is_ancestor(ancestor: str, descendant: str) -> bool:
@@ -301,15 +308,10 @@ def validate_audit_statuses(
         body = comment.get("body") or ""
         envelopes = list(AUDIT_ENVELOPE_RE.finditer(body))
         _require(len(envelopes) == 1, f"{context}: audit report envelope missing or ambiguous")
-        try:
-            envelope = json.loads(
-                envelopes[0].group("json"),
-                object_pairs_hook=_reject_duplicate_json_keys,
-            )
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise RuntimeError(
-                f"{context}: audit report envelope is invalid or contradictory JSON"
-            ) from exc
+        envelope = _strict_json_loads(
+            envelopes[0].group("json"),
+            f"{context}: audit report envelope",
+        )
         _require(envelope.get("schemaVersion") == "1.0", f"{context}: audit envelope schema mismatch")
         _require(envelope.get("auditClass") == AUDIT_CLASSES[context], f"{context}: audit class mismatch")
         session = envelope.get("auditorSessionId") or ""
@@ -411,8 +413,9 @@ def validate_platform_control_binding(state: dict[str, Any], requested: str) -> 
         "platform-control authorization source does not authorize the selected mode",
     )
     if state["currentMilestone"] != "R0.1":
-        baseline = json.loads(
-            _run("git", "show", f"{state['baseSha']}:{EXECUTION_STATE_PATH}")
+        baseline = _strict_json_loads(
+            _run("git", "show", f"{state['baseSha']}:{EXECUTION_STATE_PATH}"),
+            "integration-baseline execution state",
         )
         _require(
             baseline.get("repositoryPlatformControl") == control,
@@ -544,7 +547,7 @@ def load_milestone_registry(root: Path, state: dict[str, Any]) -> dict[str, Any]
             "show",
             f"{state['baseSha']}:{MILESTONE_REGISTRY_PATH}",
         )
-    return json.loads(raw)
+    return _strict_json_loads(raw, f"{milestone} milestone registry")
 
 
 def validate_milestone_descriptor(
@@ -637,7 +640,10 @@ def validate_repository_evidence(
     _require(report_path.is_file(), "Completion Report missing")
     _require(manifest_path.is_file(), "Evidence Manifest missing")
     report = report_path.read_text(encoding="utf-8")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = _strict_json_loads(
+        manifest_path.read_text(encoding="utf-8"),
+        f"{milestone} Evidence Manifest",
+    )
     _require(state["implementationSha"] in report, "report implementation SHA mismatch")
     _require("NO-GO" in report, "report production boundary missing")
     validate_manifest(
@@ -651,7 +657,10 @@ def validate_repository_evidence(
 def validate(args: argparse.Namespace) -> None:
     root = Path(__file__).resolve().parents[1]
     state_path = root / "docs" / "governance" / "autonomous-execution-state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state = _strict_json_loads(
+        state_path.read_text(encoding="utf-8"),
+        "autonomous execution state",
+    )
     requested = _run("git", "rev-parse", args.sha)
     _require(bool(SHA_RE.fullmatch(requested)), "requested SHA is not a full commit SHA")
     _require(_run("git", "cat-file", "-t", requested) == "commit", "SHA is not a commit")
