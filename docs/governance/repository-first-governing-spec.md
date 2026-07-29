@@ -8,7 +8,8 @@ Audited governance SHA:
 `4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
 
 Autonomous execution amendment status:
-**PROPOSED — INDEPENDENT AUDIT REQUIRED BEFORE ACTIVATION**
+**CONDITIONALLY OWNER-AUTHORIZED — ACTIVATES ONLY AFTER EXACT-HEAD INDEPENDENT
+PASS AND R0.1 INTEGRATION**
 
 This approval authorizes the repository-first order of work. The later owner
 authorization dated 2026-07-29 and recorded in

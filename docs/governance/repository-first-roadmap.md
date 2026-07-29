@@ -7,7 +7,8 @@ Audited governance SHA:
 `4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
 
 Autonomous execution amendment status:
-**PROPOSED — INDEPENDENT AUDIT REQUIRED BEFORE ACTIVATION**
+**CONDITIONALLY OWNER-AUTHORIZED — ACTIVATES ONLY AFTER EXACT-HEAD INDEPENDENT
+PASS AND R0.1 INTEGRATION**
 
 This approval authorizes the repository-first order of work. The later owner
 authorization recorded in
@@ -68,6 +69,19 @@ Before C2/C3 implementation, R1 establishes:
   vendor;
 - provider-neutral research, LLM, media, storage, publication, source,
   exchange-rate, and messaging ports;
+- a provider-neutral Source Adapter contract for campaign/offer import and
+  synchronization, immutable terms snapshots, assets, allowed GEO/platform
+  mapping, monetization mapping, link/sub-ID rules, conversion/payout
+  ingestion, status/currency mapping, correction/reversal and connection
+  health;
+- typed Source Adapter capability metadata for API, webhook, S2S postback,
+  CSV and manual support, authentication type, refresh support, rate limits,
+  last successful synchronization, last normalized error and schema version;
+- a versioned typed source-kind registry covering affiliate network, direct
+  advertiser, own business, marketplace, content rewards, social
+  monetization, manual source and custom source;
+- deterministic capability fallback:
+  `S2S/Webhook → API → Scheduled import → CSV → Manual`;
 - closed production registries and separate test-only fake registries;
 - a legacy adapter inventory, including provider-shaped queue/service names
   that must not become new canonical names.
@@ -95,6 +109,10 @@ R1 E1 acceptance requires:
    registration, tenant provisioning, subscription or billing implementation.
 7. R1 contains no real affiliate adapter, payment integration, credential or
    external payment.
+8. Source Adapter conformance tests cover every required capability, metadata
+   field, source kind, mapping, unavailable/partial state, correction/reversal,
+   health state and deterministic fallback without calling an external
+   provider.
 
 ### What can be implemented without a server
 
@@ -248,6 +266,17 @@ Repository/Core scope:
   contracts;
 - generic `CaptureAdapter`, `AffiliateSourceAdapter`,
   `ExchangeRateProvider`, and cost provider ports;
+- Source Adapter campaign/offer import and synchronization, terms snapshots,
+  assets, allowed GEO/platform mapping, monetization mapping, link/sub-ID
+  rules, conversion/payout ingestion, status/currency mapping,
+  correction/reversal and connection-health behavior;
+- Source Adapter capability metadata for API, webhook, S2S postback, CSV and
+  manual support, auth type, refresh support, rate limits, last successful
+  synchronization, last normalized error and schema version;
+- versioned source kinds: affiliate network, direct advertiser, own business,
+  marketplace, content rewards, social monetization, manual source and custom;
+- deterministic capability fallback:
+  `S2S/Webhook → API → Scheduled import → CSV → Manual`;
 - Last Qualified Click, direct, explicit unknown, dedupe, replay, and HMAC
   rules;
 - immutable cost/revenue events and allocations;
@@ -287,6 +316,12 @@ E1 acceptance:
 9. The monetization registry is versioned, typed and provider-neutral; no real
    affiliate adapter or payment is implemented as part of R1 or this Core
    acceptance.
+10. Source Adapter conformance tests cover import/sync, immutable snapshots,
+    assets, GEO/platform and money/status mappings, link/sub-ID rules,
+    conversion/payout/reversal ingestion, health, capability metadata, all
+    source kinds and each deterministic fallback transition.
+11. Source Adapter tests use only deterministic fakes; no real affiliate
+    adapter, account, credential, postback or provider sync is invoked.
 
 ### C6 — Telegram Control Plane and Reports Core
 

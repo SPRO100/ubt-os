@@ -1,6 +1,7 @@
 # Autonomous Repository-First Ralph Loop Protocol
 
-**Status:** PROPOSED — INDEPENDENT AUDIT REQUIRED BEFORE ACTIVATION
+**Status:** CONDITIONALLY OWNER-AUTHORIZED — ACTIVATES ONLY AFTER EXACT-HEAD
+INDEPENDENT PASS AND INTEGRATION
 
 **Owner authorization date:** 2026-07-29
 
@@ -31,6 +32,9 @@ The protocol becomes active only when all conditions are true:
    and testing/evidence audits on the exact PR HEAD.
 8. Push and PR CI are green on that exact HEAD.
 9. R0.1 is merged only into `codex/repository-first-core`.
+10. `main` and `codex/repository-first-core` are protected against direct and
+    force pushes, require pull requests, require exact-head CI and require the
+    three independent audit status contexts defined in section 8.
 
 Until all nine conditions pass, R1 must not start.
 
@@ -192,11 +196,21 @@ Then:
 1. record the component implementation SHA;
 2. finalize Completion Report, Evidence Manifest and audit records;
 3. update execution state and append the execution log;
-4. push the evidence commit and rerun exact-head CI/audits when evidence
-   changes;
-5. merge only into `codex/repository-first-core`;
-6. record merge SHA and new integration HEAD;
-7. start the next repository-only milestone from that exact integration HEAD.
+4. push the evidence commit and rerun exact-head CI;
+5. obtain the three external exact-head audit attestations described in
+   section 8 without changing the audited Git tree;
+6. move the Draft PR to ready-for-review only after all gates pass;
+7. run `scripts/verify_autonomous_gate.py` against the exact PR head;
+8. merge only into `codex/repository-first-core`;
+9. record merge SHA and new integration HEAD in the next milestone's initial
+   state/log entry;
+10. start the next repository-only milestone from that exact integration HEAD.
+
+The evidence commit is the final in-tree commit before independent
+attestation. An audit result is stored as an immutable GitHub commit status on
+that exact SHA, not by editing the audited tree. This removes the
+self-referential cycle in which recording an audit would create a new,
+unaudited HEAD.
 
 ## 5. State continuity
 
@@ -212,9 +226,11 @@ SHA fields have distinct meanings:
 - `integrationSha`: merge commit or fast-forward integration HEAD after PASS.
 
 The state file may honestly contain `null` while a SHA has not yet been
-created or verified. It must never predict a future SHA. After compaction or a
-new session, work resumes only after state is reconciled with local Git,
-remote GitHub, PR and CI.
+created or verified. It must never predict a future SHA. The pull-request
+lifecycle is an enum (`draft`, `ready`, `merged`, `closed`), not a permanent
+boolean invariant. After compaction or a new session, work resumes only after
+state is reconciled with local Git, remote GitHub, PR, CI, branch protection
+and exact-head audit statuses.
 
 Every state change records:
 
@@ -230,7 +246,45 @@ Every state change records:
 - blockers;
 - production-readiness status.
 
-## 6. Error and stop behavior
+The state committed into the evidence tree ends at
+`awaiting_external_attestations`. The authoritative terminal result is the
+combination of:
+
+1. that immutable tree;
+2. exact-head GitHub CI/check runs;
+3. the three exact-head independent audit commit statuses;
+4. protected-branch state;
+5. PR state and merge metadata.
+
+An external attestation does not rewrite repository history. The next
+milestone records the prior merge SHA and links back to these immutable
+external facts.
+
+## 6. Fail-closed gate validation
+
+The repository provides `scripts/verify_autonomous_gate.py`. Before any Core
+milestone merge it must prove all of the following against GitHub:
+
+- the requested SHA is a full 40-character object and equals local HEAD,
+  remote branch HEAD and PR head;
+- the milestone base is `codex/repository-first-core`;
+- the PR is no longer Draft and is not closed;
+- the integration base, implementation SHA and last verified SHA are valid
+  ancestors of the exact PR head;
+- the worktree is clean;
+- required CI contexts are successful on the exact head;
+- all three independent audit contexts are successful on the exact head;
+- `main` and `codex/repository-first-core` have strict required checks,
+  enforced administrator protection, pull-request-only changes, no force
+  pushes and no deletion;
+- the Completion Report and Evidence Manifest exist and identify the
+  implementation SHA and evidence boundary;
+- production readiness is `NO-GO`.
+
+Missing, stale, ambiguous, unreachable or mismatched data fails the command.
+Documentation, a local state edit or a prior-SHA status cannot override it.
+
+## 7. Error and stop behavior
 
 Ordinary test failure, red CI or an audit finding is not a stop condition.
 Diagnose, remediate, add regression coverage and repeat the loop.
@@ -251,7 +305,35 @@ Stop only when:
 A stop report records completed work, milestone/phase, SHA/PR, CI, audits,
 exact blocker, attempts, one owner question and the safest default.
 
-## 7. Evidence boundary
+## 8. Exact-head independent attestation and protected branches
+
+The authoritative independent audit contexts are:
+
+- `independent-audit/specification`;
+- `independent-audit/architecture-security`;
+- `independent-audit/testing-evidence`.
+
+Each auditor independently receives the canonical sources, exact base/head
+SHAs, full diff, test evidence and source package path where local artifact
+verification is required. Each result must be posted to the audited commit as
+`success`, `failure` or `error`, with a durable target URL or PR evidence
+reference. A status on any other SHA is irrelevant. Auditors may not share
+their conclusions before independently finishing.
+
+The required CI contexts are `test`, `security` and `dashboard`. Both `main`
+and `codex/repository-first-core` must require those contexts plus all three
+audit contexts with strict branch freshness, enforced administrator
+protection, pull-request-only changes, conversation resolution, and force
+push/deletion disabled. This policy is a merge-control boundary, not runtime
+evidence and not deployment authorization.
+
+The PR begins as Draft. It may become ready only after the immutable evidence
+tree, exact-head CI and all three audit statuses pass. The ready transition
+does not alter the Git tree. A successful protected merge into the integration
+branch activates the next repository-only milestone; it does not authorize a
+merge to `main`, Runtime work or any E2/E3/E4 claim.
+
+## 9. Evidence boundary
 
 - E1 PASS never changes E2/E3/E4.
 - `DEFERRED BY OWNER` is not evidence and cannot become PASS automatically.

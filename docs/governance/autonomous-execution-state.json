@@ -1,8 +1,8 @@
 {
-  "schemaVersion": "1.0",
-  "updatedAtUtc": "2026-07-29T18:00:00Z",
+  "schemaVersion": "1.1",
+  "updatedAtUtc": "2026-07-29T19:00:00Z",
   "currentMilestone": "R0.1",
-  "ralphPhase": "exact_head_ci_and_audit_pending",
+  "ralphPhase": "independent_audit_remediation",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
   "implementationSha": "2423220afc27fcda1c0f173d8ac024da9c379188",
@@ -13,9 +13,9 @@
     "url": "https://github.com/SPRO100/ubt-os/pull/63",
     "base": "codex/repository-first-core",
     "head": "codex/r00-spec-traceability",
-    "draft": true
+    "lifecycle": "draft"
   },
-  "iteration": 2,
+  "iteration": 3,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -38,23 +38,46 @@
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
     "currentDiffLocal": "pass: 481 passed, 15 environment-dependent skipped; governance tests 5 passed",
-    "currentHeadPushCi": "pending",
-    "currentHeadPullRequestCi": "pending"
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30478840290",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30478844574"
   },
   "independentAuditStatus": {
-    "specification": "pending",
-    "architectureSecurity": "pending",
-    "testingEvidence": "pending",
-    "auditedSha": null
+    "specification": "fail",
+    "architectureSecurity": "fail",
+    "testingEvidence": "fail",
+    "auditedSha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1"
   },
-  "openFindings": [],
+  "terminalAttestation": {
+    "subject": "current_pr_head",
+    "status": "pending_external",
+    "requiredContexts": [
+      "independent-audit/specification",
+      "independent-audit/architecture-security",
+      "independent-audit/testing-evidence"
+    ]
+  },
+  "branchProtection": {
+    "branches": [
+      "main",
+      "codex/repository-first-core"
+    ],
+    "required": true,
+    "verified": false
+  },
+  "openFindings": [
+    "complete Source Adapter roadmap mapping and content/fleet traceability remediation",
+    "add R0.1 Completion Report, Evidence Manifest and source-package transcript",
+    "replace self-referential audit commits with exact-head external attestations",
+    "enforce protected PR-only integration and main branch gates",
+    "strengthen restart, RG/DIR and evidence validation"
+  ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
     "C1 E2 remains DEFERRED BY OWNER, mandatory and unpassed",
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Push the protocol state commit, wait for exact-head CI, then run three independent audits on the exact PR head.",
+  "nextStep": "Complete audit remediation, create an immutable evidence head, run exact-head CI, then repeat all three independent audits.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -38,8 +39,30 @@ def test_traceability_and_runtime_register_are_complete() -> None:
     ):
         row = next(line for line in matrix.splitlines() if line.startswith(f"| {requirement_id} "))
         assert "RESOLVED BY OWNER AMENDMENT" in row
-    assert {f"RG-{number:02d}" for number in range(1, 23)} <= set(re.findall(r"RG-\d{2}", matrix))
-    assert {f"DIR-{number:03d}" for number in range(1, 32)} <= set(re.findall(r"DIR-\d{3}", matrix))
+    assert "Fleet-scale criterion needs clarification" not in matrix
+    assert "Fleet-scale acceptance should be made explicit" not in matrix
+    assert (
+        "Content Blueprint → Master Creative → Creative Revision → "
+        "Platform Variant → Account Edition → Publication Job"
+    ) in matrix
+
+    register = (GOVERNANCE / "deferred-infrastructure-register.md").read_text(
+        encoding="utf-8"
+    )
+    rows = [
+        line for line in register.splitlines() if re.match(r"^\| DIR-\d{3} \|", line)
+    ]
+    dir_ids = [re.match(r"^\| (DIR-\d{3}) \|", line).group(1) for line in rows]
+    assert dir_ids == [f"DIR-{number:03d}" for number in range(1, 32)]
+    assert len(set(dir_ids)) == 31
+    for row in rows:
+        columns = [column.strip() for column in row.strip("|").split("|")]
+        assert len(columns) == 10
+        assert all(columns)
+        assert columns[6] != "-"
+        assert columns[7] != "-"
+    assert "ALL ITEMS UNEXECUTED" in register
+    assert "No deferred task may be closed by a mock" in register
 
 
 def test_initial_runtime_gates_remain_22_and_exclude_r11() -> None:
@@ -51,6 +74,39 @@ def test_initial_runtime_gates_remain_22_and_exclude_r11() -> None:
     assert [int(line.split(".", 1)[0]) for line in gate_lines] == list(range(1, 23))
     assert "R11" not in "\n".join(gate_lines)
     assert "production readiness is `NO-GO`" in roadmap
+    matrix = (GOVERNANCE / "spec-traceability-matrix.md").read_text(encoding="utf-8")
+    rg_ids = set(re.findall(r"RG-\d{2}", matrix))
+    assert {f"RG-{number:02d}" for number in range(1, 23)} <= rg_ids
+
+
+def test_source_adapter_contract_is_fully_mapped() -> None:
+    roadmap = (GOVERNANCE / "repository-first-roadmap.md").read_text(encoding="utf-8")
+    amendment = (GOVERNANCE / "R0.1-roadmap-amendment.md").read_text(encoding="utf-8")
+    matrix = (GOVERNANCE / "spec-traceability-matrix.md").read_text(encoding="utf-8")
+    combined = "\n".join((roadmap, amendment, matrix))
+    for phrase in (
+        "campaign/offer import",
+        "terms snapshots",
+        "allowed GEO/platform",
+        "link/sub-ID",
+        "conversion/payout",
+        "correction/reversal",
+        "connection health",
+        "S2S postback",
+        "last successful synchronization",
+        "schema version",
+        "affiliate network",
+        "direct advertiser",
+        "own business",
+        "marketplace",
+        "content rewards",
+        "social monetization",
+        "manual source",
+        "custom source",
+        "S2S/Webhook → API → Scheduled import → CSV → Manual",
+    ):
+        assert phrase in combined
+    assert "RESOLVED BY R0.1 AUDIT REMEDIATION" in matrix
 
 
 def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
@@ -67,6 +123,8 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         "milestoneRequirements",
         "testStatus",
         "independentAuditStatus",
+        "terminalAttestation",
+        "branchProtection",
         "openFindings",
         "deferredTasks",
         "nextStep",
@@ -75,9 +133,24 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
     }
     assert required <= state.keys()
     assert state["productionReadiness"] == "NO-GO"
-    assert state["pullRequest"]["draft"] is True
+    assert state["pullRequest"]["lifecycle"] in {"draft", "ready", "merged", "closed"}
     assert state["pullRequest"]["base"] == "codex/repository-first-core"
     assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
+    sha_pattern = re.compile(r"^[0-9a-f]{40}$")
+    for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
+        assert sha_pattern.fullmatch(state[field])
+    audited_sha = state["independentAuditStatus"]["auditedSha"]
+    assert audited_sha is None or sha_pattern.fullmatch(audited_sha)
+    assert state["terminalAttestation"]["subject"] == "current_pr_head"
+    assert set(state["terminalAttestation"]["requiredContexts"]) == {
+        "independent-audit/specification",
+        "independent-audit/architecture-security",
+        "independent-audit/testing-evidence",
+    }
+    assert set(state["branchProtection"]["branches"]) == {
+        "main",
+        "codex/repository-first-core",
+    }
 
     inventory = json.loads(
         (ROOT / "docs" / "design" / "dashboard-v4-reference-inventory.json").read_text(encoding="utf-8")
@@ -90,6 +163,70 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         "41a7e9e53501e0c2f041af5cd0110e53c79685b3726c2093d0487b170b043078",
         "e7a32298a961387f3cd2bb51a11e1886b284a063aa1518dbad7fd9c9667e83fa",
     }
+    transcript = (
+        ROOT / "docs" / "completion" / "evidence" / "R0.1" / "inventory-verification.md"
+    ).read_text(encoding="utf-8")
+    assert inventory["generatedFrom"]["packageSha256"] in transcript
+    for item in inventory["files"]:
+        assert item["sourceName"] in transcript
+        assert item["sha256"] in transcript
+        assert f"{item['width']} × {item['height']}" in transcript
+
+
+def test_r01_completion_evidence_is_present_and_bounded() -> None:
+    report = (ROOT / "docs" / "completion" / "R0.1-completion-report.md").read_text(
+        encoding="utf-8"
+    )
+    for section in range(1, 13):
+        assert re.search(rf"^## {section}\.", report, re.MULTILINE)
+    assert "production readiness: `NO-GO`" in report
+    assert "R1 has not" in report
+
+    manifest_path = ROOT / "docs" / "completion" / "evidence" / "R0.1" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["phase"] == "R0.1"
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest["commit_sha"])
+    assert manifest["environment"] == "test"
+    assert manifest["owner_accepted"] is False
+    assert manifest["evidence_boundary"]["runtime_evidence_claimed"] is False
+    assert manifest["evidence_boundary"]["production_readiness"] == "no_go"
+    assert len({criterion["id"] for criterion in manifest["criteria"]}) == len(
+        manifest["criteria"]
+    )
+    for criterion in manifest["criteria"]:
+        assert criterion["required_level"] == "E1"
+        assert criterion["status"] in {"pass", "fail", "blocked"}
+        assert criterion["evidence_type"] in {"automated", "external", "owner"}
+        artifact = criterion["artifact"]
+        if not artifact.startswith("https://"):
+            assert (manifest_path.parent / artifact).resolve().exists()
+    assert manifest["blocked_items"]
+
+
+def test_c1_automated_evidence_points_to_a_test() -> None:
+    manifest = json.loads(
+        (ROOT / "docs" / "completion" / "evidence" / "C1" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    criterion = next(item for item in manifest["criteria"] if item["id"] == "C1-AC-10")
+    assert criterion["evidence_type"] == "automated"
+    assert criterion["artifact"].endswith("tests/test_orchestrator_integration_spine.py")
+
+
+def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_autonomous_gate", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    assert module.REQUIRED_CI == {"test", "security", "dashboard"}
+    assert module.REQUIRED_AUDITS == {
+        "independent-audit/specification",
+        "independent-audit/architecture-security",
+        "independent-audit/testing-evidence",
+    }
+    assert module.PROTECTED_BRANCHES == {"main", "codex/repository-first-core"}
 
 
 def test_agents_points_to_the_protocol() -> None:
