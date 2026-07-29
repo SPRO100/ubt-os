@@ -36,7 +36,7 @@ The protocol becomes active only when all conditions are true:
     force pushes, require pull requests, require exact-head CI and require the
     three independent audit status contexts defined in section 8.
 
-Until all nine conditions pass, R1 must not start.
+Until all ten conditions pass, R1 must not start.
 
 ## 2. Authorized scope
 
@@ -207,8 +207,10 @@ Then:
 10. start the next repository-only milestone from that exact integration HEAD.
 
 The evidence commit is the final in-tree commit before independent
-attestation. An audit result is stored as an immutable GitHub commit status on
-that exact SHA, not by editing the audited tree. This removes the
+attestation. An audit result is stored as an external GitHub status on that
+exact SHA, not by editing the audited tree. GitHub statuses are appendable and
+therefore not intrinsically immutable: the gate evaluates the latest status
+per context, its trusted publisher and durable evidence target. This removes the
 self-referential cycle in which recording an audit would create a new,
 unaudited HEAD.
 
@@ -252,7 +254,8 @@ combination of:
 
 1. that immutable tree;
 2. exact-head GitHub CI/check runs;
-3. the three exact-head independent audit commit statuses;
+3. the latest trusted exact-head independent audit statuses and their durable
+   evidence targets;
 4. protected-branch state;
 5. PR state and merge metadata.
 
@@ -273,12 +276,22 @@ milestone merge it must prove all of the following against GitHub:
   ancestors of the exact PR head;
 - the worktree is clean;
 - required CI contexts are successful on the exact head;
-- all three independent audit contexts are successful on the exact head;
+- separate push and pull-request CI suites are successful on the exact head
+  and originate from the allowlisted GitHub Actions app;
+- the latest value of all three independent audit contexts is successful on
+  the exact head, has a unique durable HTTPS evidence target and comes from
+  the separately allowlisted publisher for that audit class;
 - `main` and `codex/repository-first-core` have strict required checks,
   enforced administrator protection, pull-request-only changes, no force
-  pushes and no deletion;
-- the Completion Report and Evidence Manifest exist and identify the
-  implementation SHA and evidence boundary;
+  pushes, no deletion, no bypass allowances and required conversation
+  resolution; every required context is app-bound;
+- repository identity, origin, PR number/URL/base/head and remote head match
+  the pinned `SPRO100/ubt-os` trust domain;
+- state is at `awaiting_external_attestations`, has no open findings or
+  blockers, and records branch protection as verified;
+- the Completion Report and Evidence Manifest exist, identify the
+  implementation SHA and evidence boundary, and contain no unresolved blocker
+  other than the exact-head external attestation dispositions;
 - production readiness is `NO-GO`.
 
 Missing, stale, ambiguous, unreachable or mismatched data fails the command.
@@ -320,12 +333,21 @@ verification is required. Each result must be posted to the audited commit as
 reference. A status on any other SHA is irrelevant. Auditors may not share
 their conclusions before independently finishing.
 
+Each audit context has its own trusted publisher identity recorded in the
+execution state. The three identities must be resolved, non-empty and distinct.
+The gate uses the latest status ID for each context, rejects a later
+failure/error, rejects a non-HTTPS or duplicated evidence target and rejects a
+publisher mismatch. Creating or authorizing those publisher identities is an
+external-account action and requires owner approval; one repository
+administrator cannot be recorded as three independent publishers.
+
 The required CI contexts are `test`, `security` and `dashboard`. Both `main`
 and `codex/repository-first-core` must require those contexts plus all three
 audit contexts with strict branch freshness, enforced administrator
 protection, pull-request-only changes, conversation resolution, and force
-push/deletion disabled. This policy is a merge-control boundary, not runtime
-evidence and not deployment authorization.
+push/deletion disabled. Bypass allowances must be empty and all required
+contexts must be bound to trusted GitHub Apps. This policy is a merge-control
+boundary, not runtime evidence and not deployment authorization.
 
 The PR begins as Draft. It may become ready only after the immutable evidence
 tree, exact-head CI and all three audit statuses pass. The ready transition

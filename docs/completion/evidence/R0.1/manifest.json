@@ -90,10 +90,20 @@
       "evidence_type": "external",
       "artifact": "branch-protection-blocker.md",
       "notes": "GitHub blocks enforceable protection for this private repository unless its plan is upgraded or visibility is made public."
+    },
+    {
+      "id": "R01-AC-10",
+      "required_level": "E1",
+      "status": "blocked",
+      "disposition": "external_audit_identity_decision",
+      "evidence_type": "external",
+      "artifact": "audit-publisher-blocker.md",
+      "notes": "Three distinct trusted publisher identities/apps and durable audit evidence targets are not authorized or configured."
     }
   ],
   "blocked_items": [
     "Mandatory branch protection is unavailable on the current private repository plan.",
+    "Three distinct trusted audit publisher identities/apps are unresolved.",
     "Exact-head independent re-audit remains pending.",
     "PR #63 must not merge and R1 must not start until the protected gate passes."
   ],

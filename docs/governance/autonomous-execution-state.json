@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T19:35:00Z",
+  "updatedAtUtc": "2026-07-29T20:10:00Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "blocked_external_branch_protection_plan_gate",
   "branch": "codex/r00-spec-traceability",
@@ -15,7 +15,7 @@
     "head": "codex/r00-spec-traceability",
     "lifecycle": "draft"
   },
-  "iteration": 4,
+  "iteration": 5,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -38,14 +38,14 @@
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
     "remediationLocal": "pass: 485 passed, 15 environment-dependent skipped; Dashboard 42 passed, lint and build passed",
-    "currentHeadPushCi": "pending after evidence sync",
-    "currentHeadPullRequestCi": "pending after evidence sync"
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30480803921",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30480806303"
   },
   "independentAuditStatus": {
     "specification": "fail",
     "architectureSecurity": "fail",
     "testingEvidence": "fail",
-    "auditedSha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1"
+    "auditedSha": "1e0bb5ea066f551fec3687fc1801302b88a156c3"
   },
   "terminalAttestation": {
     "subject": "current_pr_head",
@@ -54,7 +54,12 @@
       "independent-audit/specification",
       "independent-audit/architecture-security",
       "independent-audit/testing-evidence"
-    ]
+    ],
+    "trustedPublishers": {
+      "independent-audit/specification": null,
+      "independent-audit/architecture-security": null,
+      "independent-audit/testing-evidence": null
+    }
   },
   "branchProtection": {
     "branches": [
@@ -65,12 +70,7 @@
     "verified": false,
     "blocker": "GitHub Free private repository returns HTTP 403 for REST protection, repository rulesets and GraphQL branch protection; GitHub Pro or public visibility is required."
   },
-  "openFindings": [
-    "complete Source Adapter roadmap mapping and content/fleet traceability remediation",
-    "add R0.1 Completion Report, Evidence Manifest and source-package transcript",
-    "replace self-referential audit commits with exact-head external attestations",
-    "enforce protected PR-only integration and main branch gates after owner resolves the GitHub plan/privacy blocker"
-  ],
+  "openFindings": [],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
     "C1 E2 remains DEFERRED BY OWNER, mandatory and unpassed",
@@ -89,6 +89,17 @@
         "GitHub GraphQL createBranchProtectionRule: FORBIDDEN"
       ],
       "requiredDecision": "Upgrade the private repository to a plan that supports protection, or explicitly authorize making it public. No automatic fallback is allowed."
+    },
+    {
+      "id": "R01-BLOCK-002",
+      "type": "external_audit_identity_decision",
+      "criterion": "three independently trusted audit status publishers with durable HTTPS evidence targets",
+      "attempts": [
+        "Independent subagents produced separate reviews, but all available GitHub writes use one repository operator identity.",
+        "A single administrator-created status cannot cryptographically prove three publisher identities.",
+        "No external GitHub Apps/accounts/credentials may be created without owner authorization."
+      ],
+      "requiredDecision": "Authorize and provide three distinct trusted publisher identities/apps, or approve an equivalently strong signed-attestation design after independent review."
     }
   ],
   "productionReadiness": "NO-GO"

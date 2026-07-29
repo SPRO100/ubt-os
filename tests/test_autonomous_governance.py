@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 GOVERNANCE = ROOT / "docs" / "governance"
@@ -227,9 +229,187 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
         "independent-audit/testing-evidence",
     }
     assert module.PROTECTED_BRANCHES == {"main", "codex/repository-first-core"}
+    assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
+
+
+def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_autonomous_gate_behavior", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    complete = {"test", "security", "dashboard"}
+    module.validate_ci_matrix({"push": complete, "pull_request": complete})
+    with pytest.raises(RuntimeError, match="pull_request CI suite is missing"):
+        module.validate_ci_matrix({"push": complete})
+    with pytest.raises(RuntimeError, match="push CI contexts are incomplete"):
+        module.validate_ci_matrix(
+            {"push": {"test", "security"}, "pull_request": complete}
+        )
+
+    publishers = {
+        context: f"auditor-{index}"
+        for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
+    }
+    passing_audits = [
+        {
+            "id": index,
+            "context": context,
+            "state": "success",
+            "target_url": f"https://github.com/SPRO100/ubt-os/pull/63#audit-{index}",
+            "creator": {"login": publishers[context]},
+        }
+        for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
+    ]
+    module.validate_audit_statuses(passing_audits, publishers)
+    with pytest.raises(RuntimeError, match="independent audits are incomplete"):
+        module.validate_audit_statuses(passing_audits[:-1], publishers)
+    with pytest.raises(RuntimeError, match="latest status is not success"):
+        module.validate_audit_statuses(
+            passing_audits
+            + [
+                {
+                    **passing_audits[0],
+                    "id": 99,
+                    "state": "failure",
+                }
+            ],
+            publishers,
+        )
+    duplicated_publishers = dict(publishers)
+    duplicated_publishers[next(iter(duplicated_publishers))] = list(
+        duplicated_publishers.values()
+    )[1]
+    with pytest.raises(RuntimeError, match="publishers are not independent"):
+        module.validate_audit_statuses(passing_audits, duplicated_publishers)
+
+    requested = "a" * 40
+    state = {"branch": "codex/r00-spec-traceability"}
+    pr = {
+        "state": "open",
+        "draft": False,
+        "base": {"ref": "codex/repository-first-core"},
+        "head": {"sha": requested, "ref": state["branch"]},
+    }
+    remote = {"object": {"sha": requested}}
+    module.validate_identity(pr, remote, state, requested)
+    with pytest.raises(RuntimeError, match="PR head differs"):
+        module.validate_identity(
+            {**pr, "head": {**pr["head"], "sha": "b" * 40}},
+            remote,
+            state,
+            requested,
+        )
+    with pytest.raises(RuntimeError, match="remote branch head differs"):
+        module.validate_identity(
+            pr, {"object": {"sha": "b" * 40}}, state, requested
+        )
+    binding_state = {
+        "pullRequest": {
+            "number": 63,
+            "url": "https://github.com/SPRO100/ubt-os/pull/63",
+        }
+    }
+    module.validate_repository_binding(
+        "SPRO100/ubt-os",
+        63,
+        "https://github.com/SPRO100/ubt-os.git",
+        binding_state,
+    )
+    with pytest.raises(RuntimeError, match="outside trust domain"):
+        module.validate_repository_binding(
+            "attacker/ubt-os",
+            63,
+            "https://github.com/SPRO100/ubt-os.git",
+            binding_state,
+        )
+
+    ancestry_state = {
+        "baseSha": "1" * 40,
+        "implementationSha": "2" * 40,
+        "lastVerifiedSha": "3" * 40,
+    }
+    monkeypatch.setattr(module, "_run", lambda *args: "commit")
+    monkeypatch.setattr(
+        module, "_is_ancestor", lambda ancestor, descendant: ancestor != "2" * 40
+    )
+    with pytest.raises(RuntimeError, match="implementationSha is not an ancestor"):
+        module.validate_ancestry(ancestry_state, requested)
+
+    protection = {
+        "required_status_checks": {
+            "strict": True,
+            "checks": [
+                {"context": context, "app_id": index}
+                for index, context in enumerate(
+                    module.REQUIRED_CI | module.REQUIRED_AUDITS, start=1
+                )
+            ],
+        },
+        "enforce_admins": {"enabled": True},
+        "required_pull_request_reviews": {
+            "bypass_pull_request_allowances": {
+                "users": [],
+                "teams": [],
+                "apps": [],
+            }
+        },
+        "required_conversation_resolution": {"enabled": True},
+        "allow_force_pushes": {"enabled": False},
+        "allow_deletions": {"enabled": False},
+    }
+    module.validate_protection_payload("main", protection)
+    with pytest.raises(RuntimeError, match="administrator enforcement"):
+        module.validate_protection_payload(
+            "main", {**protection, "enforce_admins": {"enabled": False}}
+        )
+    with pytest.raises(RuntimeError, match="conversation resolution"):
+        module.validate_protection_payload(
+            "main",
+            {**protection, "required_conversation_resolution": {"enabled": False}},
+        )
+    with pytest.raises(RuntimeError, match="bypass allowances"):
+        module.validate_protection_payload(
+            "main",
+            {
+                **protection,
+                "required_pull_request_reviews": {
+                    "bypass_pull_request_allowances": {
+                        "users": [{"login": "bypass"}],
+                        "teams": [],
+                        "apps": [],
+                    }
+                },
+            },
+        )
+
+    current_state = json.loads(
+        (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
+    )
+    with pytest.raises(RuntimeError, match="terminal pre-attestation phase"):
+        module.validate_repository_evidence(ROOT, current_state)
 
 
 def test_agents_points_to_the_protocol() -> None:
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "docs/governance/autonomous-ralph-loop-protocol.md" in agents
     assert "docs/governance/autonomous-execution-state.json" in agents
+
+
+def test_protocol_activation_gate_has_ten_consistent_conditions() -> None:
+    protocol = (GOVERNANCE / "autonomous-ralph-loop-protocol.md").read_text(
+        encoding="utf-8"
+    )
+    activation = protocol.split("## 1. Activation gate", 1)[1].split(
+        "## 2. Authorized scope", 1
+    )[0]
+    numbered = [
+        int(match.group(1))
+        for match in re.finditer(r"(?m)^(\d+)\. ", activation)
+    ]
+    assert numbered == list(range(1, 11))
+    assert "Until all ten conditions pass" in activation
+    assert "Until all nine conditions pass" not in activation

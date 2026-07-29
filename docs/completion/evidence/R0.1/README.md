@@ -7,13 +7,20 @@ This directory contains repository-level evidence for R0.1 only.
   owner-supplied ZIP without committing its binary members.
 - `independent-audit-iteration-1.md` records the first exact-head audit
   findings and remediation requirements.
+- `independent-audit-iteration-2.md` records the second exact-head audit and
+  separates remediated repository findings from external blockers.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
-independent results are immutable GitHub commit statuses on the exact PR head:
+independent results are the latest trusted GitHub statuses on the exact PR
+head:
 
 - `independent-audit/specification`;
 - `independent-audit/architecture-security`;
 - `independent-audit/testing-evidence`.
+
+Each context requires a distinct allowlisted publisher and unique durable
+HTTPS evidence target. GitHub statuses are appendable rather than immutable,
+so a later failure/error supersedes an earlier success.
 
 Those external statuses may resolve an in-tree
 `pending_external_exact_head_attestation` disposition without editing the
