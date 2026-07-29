@@ -674,6 +674,7 @@ def test_postgres_c1_currency_migration_and_guarded_rollback():
 
         with pytest.raises(psycopg.Error, match="extended currency data"):
             connection.execute(rollback)
+        connection.rollback()
 
         connection.execute(
             "DELETE FROM campaigns WHERE id=%s",
