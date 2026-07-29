@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "status": "ACTIVE_LOCK REGISTRY",
+  "rules": {
+    "sourceForR0.1": "current_r0.1_bootstrap",
+    "sourceForR1ToR9": "integration_base",
+    "nextMilestoneRule": "Before a milestone branch is created, the preceding accepted milestone must add and independently audit the next milestone LOCKED entry in the integration baseline.",
+    "selfDeclarationProhibited": true,
+    "criterionRemovalRequiresOwnerApproval": true,
+    "runtimeEvidenceCannotBeSubstituted": true
+  },
+  "milestones": {
+    "R0.1": {
+      "status": "LOCKED",
+      "source": "canonical v3/v4, owner R0.1 instructions and autonomous protocol activation gate",
+      "criteria": [
+        {"id": "R01-AC-01", "summary": "Canonical v3/v4 hashes are immutable."},
+        {"id": "R01-AC-02", "summary": "Traceability contains 91 unique requirement IDs."},
+        {"id": "R01-AC-03", "summary": "RG-01 through RG-22 remain mandatory."},
+        {"id": "R01-AC-04", "summary": "DIR-001 through DIR-031 retain real closure criteria."},
+        {"id": "R01-AC-05", "summary": "Five owner roadmap gaps remain resolved without canonical changes."},
+        {"id": "R01-AC-06", "summary": "Dashboard package/member inventory is independently verified."},
+        {"id": "R01-AC-07", "summary": "All three independent audit classes complete on the exact head."},
+        {"id": "R01-AC-08", "summary": "Exact-head push/PR CI and trusted external attestations pass."},
+        {"id": "R01-AC-09", "summary": "Main and integration branches enforce the protected merge policy."},
+        {"id": "R01-AC-10", "summary": "Independent audit publisher identities and durable targets are trusted."}
+      ]
+    },
+    "R1": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R1 E1 acceptance and R0.1 Source Adapter amendment",
+      "criteria": [
+        {"id": "R1-AC-01", "summary": "Project/subproject hierarchy, API isolation and PostgreSQL/RLS cross-boundary rejection pass."},
+        {"id": "R1-AC-02", "summary": "Extensible CurrencyCode and explicit amount/scale money support USDT, USD and RUB."},
+        {"id": "R1-AC-03", "summary": "Mixed currencies remain separate without a confirmed exchange-rate snapshot and formatting is honest."},
+        {"id": "R1-AC-04", "summary": "Versioned typed monetization registry covers every mandatory model and correction state."},
+        {"id": "R1-AC-05", "summary": "Provider-neutral ports, closed registries, deterministic fakes and conformance suites pass."},
+        {"id": "R1-AC-06", "summary": "Complete Source Adapter capabilities, metadata, source kinds and fallback policy pass contract tests."},
+        {"id": "R1-AC-07", "summary": "Tenant-ready boundaries and extension points pass without implementing SaaS or billing."},
+        {"id": "R1-AC-08", "summary": "Additive migrations, guarded rollback, authorization, audit, idempotency and compatibility gates pass without external side effects."}
+      ]
+    }
+  }
+}

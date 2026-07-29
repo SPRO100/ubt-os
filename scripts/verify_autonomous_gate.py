@@ -22,10 +22,12 @@ PROTECTED_BRANCHES = {"main", "codex/repository-first-core"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
+MILESTONE_REGISTRY_PATH = (
+    "docs/governance/autonomous-milestone-evidence-registry.json"
+)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HTTPS_RE = re.compile(r"^https://", re.IGNORECASE)
 MILESTONE_RE = re.compile(r"^R(?:0\.1|[1-9])$")
-CRITERION_RE = re.compile(r"^R[A-Z0-9.]*-AC-\d{2,3}$")
 
 
 def _run(*args: str) -> str:
@@ -277,7 +279,9 @@ def validate_manifest(
     manifest: dict[str, Any],
     implementation_sha: str,
     expected_criteria: set[str],
+    milestone: str,
 ) -> None:
+    _require(manifest.get("phase") == milestone, "manifest phase mismatch")
     _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
     _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
     boundary = manifest.get("evidence_boundary") or {}
@@ -300,6 +304,73 @@ def validate_manifest(
         if status == "blocked" and criterion.get("disposition") in allowed_pending:
             continue
         raise RuntimeError(f"{criterion.get('id')}: unresolved or invalid criterion status")
+
+
+def _criterion_prefix(milestone: str) -> str:
+    return "R01" if milestone == "R0.1" else milestone
+
+
+def load_milestone_registry(root: Path, state: dict[str, Any]) -> dict[str, Any]:
+    milestone = state["currentMilestone"]
+    if milestone == "R0.1":
+        raw = (root / MILESTONE_REGISTRY_PATH).read_text(encoding="utf-8")
+    else:
+        raw = _run(
+            "git",
+            "show",
+            f"{state['baseSha']}:{MILESTONE_REGISTRY_PATH}",
+        )
+    return json.loads(raw)
+
+
+def validate_milestone_descriptor(
+    state: dict[str, Any],
+    registry: dict[str, Any],
+) -> tuple[str, str, set[str]]:
+    milestone = state["currentMilestone"]
+    descriptor = state.get("milestoneEvidence") or {}
+    _require(
+        descriptor.get("registryPath") == MILESTONE_REGISTRY_PATH,
+        "milestone registry path mismatch",
+    )
+    expected_source = "current_r0.1_bootstrap" if milestone == "R0.1" else "integration_base"
+    _require(
+        descriptor.get("registrySource") == expected_source,
+        "milestone registry source mismatch",
+    )
+    entries = registry.get("milestones") or {}
+    entry = entries.get(milestone)
+    _require(isinstance(entry, dict), "milestone is absent from authoritative registry")
+    _require(entry.get("status") == "LOCKED", "milestone criteria are not locked")
+    criteria = entry.get("criteria")
+    _require(isinstance(criteria, list) and criteria, "registry criteria are missing")
+    registry_ids = [criterion.get("id") for criterion in criteria]
+    _require(len(registry_ids) == len(set(registry_ids)), "registry criteria are duplicated")
+    prefix = _criterion_prefix(milestone)
+    _require(
+        all(re.fullmatch(rf"{re.escape(prefix)}-AC-\d{{2,3}}", value or "") for value in registry_ids),
+        "registry criterion prefix does not match milestone",
+    )
+    descriptor_ids = descriptor.get("criterionIds")
+    _require(
+        isinstance(descriptor_ids, list) and descriptor_ids,
+        "milestone criterion lock is missing",
+    )
+    _require(
+        descriptor_ids == registry_ids,
+        "milestone criteria differ from authoritative registry",
+    )
+    expected_report = f"docs/completion/{milestone}-completion-report.md"
+    expected_manifest = f"docs/completion/evidence/{milestone}/manifest.json"
+    _require(
+        descriptor.get("completionReport") == expected_report,
+        "completion report path is not milestone-bound",
+    )
+    _require(
+        descriptor.get("manifest") == expected_manifest,
+        "manifest path is not milestone-bound",
+    )
+    return expected_report, expected_manifest, set(registry_ids)
 
 
 def validate_repository_evidence(
@@ -335,26 +406,9 @@ def validate_repository_evidence(
 
     milestone = state.get("currentMilestone")
     _require(bool(MILESTONE_RE.fullmatch(milestone or "")), "invalid current milestone")
-    descriptor = state.get("milestoneEvidence") or {}
-    expected_report = f"docs/completion/{milestone}-completion-report.md"
-    expected_manifest = f"docs/completion/evidence/{milestone}/manifest.json"
-    _require(
-        descriptor.get("completionReport") == expected_report,
-        "completion report path is not milestone-bound",
-    )
-    _require(
-        descriptor.get("manifest") == expected_manifest,
-        "manifest path is not milestone-bound",
-    )
-    criterion_ids = descriptor.get("criterionIds")
-    _require(
-        isinstance(criterion_ids, list) and criterion_ids,
-        "milestone criterion lock is missing",
-    )
-    _require(len(criterion_ids) == len(set(criterion_ids)), "milestone criteria are duplicated")
-    _require(
-        all(CRITERION_RE.fullmatch(value or "") for value in criterion_ids),
-        "invalid milestone criterion ID",
+    registry = load_milestone_registry(root, state)
+    expected_report, expected_manifest, criterion_ids = validate_milestone_descriptor(
+        state, registry
     )
     report_path = root / expected_report
     manifest_path = root / expected_manifest
@@ -364,7 +418,12 @@ def validate_repository_evidence(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     _require(state["implementationSha"] in report, "report implementation SHA mismatch")
     _require("NO-GO" in report, "report production boundary missing")
-    validate_manifest(manifest, state["implementationSha"], set(criterion_ids))
+    validate_manifest(
+        manifest,
+        state["implementationSha"],
+        criterion_ids,
+        milestone,
+    )
 
 
 def validate(args: argparse.Namespace) -> None:

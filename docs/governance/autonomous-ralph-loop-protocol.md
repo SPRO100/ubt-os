@@ -255,9 +255,20 @@ Each milestone state also locks:
 - the milestone-specific Evidence Manifest path;
 - the complete unique acceptance-criterion ID set.
 
+The authoritative sets live in
+`docs/governance/autonomous-milestone-evidence-registry.json`. R0.1 bootstraps
+R0.1 and R1. Before creating each later branch, the preceding accepted
+milestone must add the next milestone's complete `LOCKED` entry and pass
+independent specification audit before it is merged into the integration
+baseline. R1 through R9 load the registry from their exact `baseSha`, never
+from their mutable feature-branch tree.
+
 The merge validator derives safe repository-relative evidence paths from the
-milestone ID and rejects path traversal, a descriptor mismatch, a missing or
-duplicate criterion, or reuse of R0.1 evidence for a later milestone.
+milestone ID, requires `manifest.phase` to match, binds the exact
+milestone-specific criterion prefix and rejects path traversal, a descriptor
+mismatch, a missing/duplicate/truncated criterion set, an unregistered
+milestone or reuse of R0.1 evidence for a later milestone. A milestone branch
+cannot make its own smaller set authoritative.
 
 The state committed into the evidence tree ends at
 `awaiting_external_attestations`. The authoritative terminal result is the

@@ -148,6 +148,10 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
     assert set(state["milestoneEvidence"]["criterionIds"]) == {
         f"R01-AC-{number:02d}" for number in range(1, 11)
     }
+    assert state["milestoneEvidence"]["registryPath"] == (
+        "docs/governance/autonomous-milestone-evidence-registry.json"
+    )
+    assert state["milestoneEvidence"]["registrySource"] == "current_r0.1_bootstrap"
     sha_pattern = re.compile(r"^[0-9a-f]{40}$")
     for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
         assert sha_pattern.fullmatch(state[field])
@@ -495,30 +499,74 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         ],
     }
     expected_criteria = {f"R01-AC-{number:02d}" for number in range(1, 11)}
-    module.validate_manifest(manifest, requested, expected_criteria)
+    manifest["phase"] = "R0.1"
+    module.validate_manifest(manifest, requested, expected_criteria, "R0.1")
     failed_manifest = json.loads(json.dumps(manifest))
     failed_manifest["criteria"][0]["status"] = "fail"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(failed_manifest, requested, expected_criteria)
+        module.validate_manifest(failed_manifest, requested, expected_criteria, "R0.1")
     empty_manifest = {**manifest, "criteria": []}
     with pytest.raises(RuntimeError, match="criteria are missing"):
-        module.validate_manifest(empty_manifest, requested, expected_criteria)
+        module.validate_manifest(empty_manifest, requested, expected_criteria, "R0.1")
     duplicated_manifest = json.loads(json.dumps(manifest))
     duplicated_manifest["criteria"].append(duplicated_manifest["criteria"][0])
     with pytest.raises(RuntimeError, match="criterion IDs are duplicated"):
-        module.validate_manifest(duplicated_manifest, requested, expected_criteria)
+        module.validate_manifest(
+            duplicated_manifest, requested, expected_criteria, "R0.1"
+        )
     unknown_manifest = json.loads(json.dumps(manifest))
     unknown_manifest["criteria"][0]["status"] = "unknown"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(unknown_manifest, requested, expected_criteria)
+        module.validate_manifest(unknown_manifest, requested, expected_criteria, "R0.1")
     missing_manifest = json.loads(json.dumps(manifest))
     missing_manifest["criteria"].pop()
     with pytest.raises(RuntimeError, match="criterion set is incomplete"):
-        module.validate_manifest(missing_manifest, requested, expected_criteria)
+        module.validate_manifest(missing_manifest, requested, expected_criteria, "R0.1")
+    wrong_phase_manifest = json.loads(json.dumps(manifest))
+    wrong_phase_manifest["phase"] = "R1"
+    with pytest.raises(RuntimeError, match="manifest phase mismatch"):
+        module.validate_manifest(
+            wrong_phase_manifest, requested, expected_criteria, "R0.1"
+        )
 
+    registry = json.loads(
+        (
+            GOVERNANCE / "autonomous-milestone-evidence-registry.json"
+        ).read_text(encoding="utf-8")
+    )
     current_state = json.loads(
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
     )
+    report_path, manifest_path, locked_ids = module.validate_milestone_descriptor(
+        current_state, registry
+    )
+    assert report_path == "docs/completion/R0.1-completion-report.md"
+    assert manifest_path == "docs/completion/evidence/R0.1/manifest.json"
+    assert locked_ids == expected_criteria
+
+    r1_entry_ids = [
+        item["id"] for item in registry["milestones"]["R1"]["criteria"]
+    ]
+    r1_state = {
+        "currentMilestone": "R1",
+        "milestoneEvidence": {
+            "registryPath": module.MILESTONE_REGISTRY_PATH,
+            "registrySource": "integration_base",
+            "completionReport": "docs/completion/R1-completion-report.md",
+            "manifest": "docs/completion/evidence/R1/manifest.json",
+            "criterionIds": r1_entry_ids,
+        },
+    }
+    module.validate_milestone_descriptor(r1_state, registry)
+    truncated_r1 = json.loads(json.dumps(r1_state))
+    truncated_r1["milestoneEvidence"]["criterionIds"] = ["R1-AC-01"]
+    with pytest.raises(RuntimeError, match="authoritative registry"):
+        module.validate_milestone_descriptor(truncated_r1, registry)
+    replayed_r1 = json.loads(json.dumps(r1_state))
+    replayed_r1["milestoneEvidence"]["criterionIds"] = ["R01-AC-01"]
+    with pytest.raises(RuntimeError, match="authoritative registry"):
+        module.validate_milestone_descriptor(replayed_r1, registry)
+
     with pytest.raises(RuntimeError, match="terminal pre-attestation phase"):
         module.validate_repository_evidence(ROOT, current_state)
 

@@ -13,6 +13,8 @@ This directory contains repository-level evidence for R0.1 only.
   validator findings and their repository-only remediation.
 - `independent-audit-iteration-4.md` records generic milestone evidence
   binding and same-ID rerun findings and remediation.
+- `independent-audit-iteration-5.md` records the authoritative milestone
+  criterion registry finding and remediation.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR
