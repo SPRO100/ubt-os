@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T19:00:00Z",
+  "updatedAtUtc": "2026-07-29T19:35:00Z",
   "currentMilestone": "R0.1",
-  "ralphPhase": "independent_audit_remediation",
+  "ralphPhase": "blocked_external_branch_protection_plan_gate",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "2423220afc27fcda1c0f173d8ac024da9c379188",
-  "lastVerifiedSha": "a047ed0ed303b06ff8217a1997515de3be3b0797",
+  "implementationSha": "e53f1370e6c4d48b2f4ad4ec774d1de0cd4d23ae",
+  "lastVerifiedSha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -15,7 +15,7 @@
     "head": "codex/r00-spec-traceability",
     "lifecycle": "draft"
   },
-  "iteration": 3,
+  "iteration": 4,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -37,9 +37,9 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "currentDiffLocal": "pass: 481 passed, 15 environment-dependent skipped; governance tests 5 passed",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30478840290",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30478844574"
+    "remediationLocal": "pass: 485 passed, 15 environment-dependent skipped; Dashboard 42 passed, lint and build passed",
+    "currentHeadPushCi": "pending after evidence sync",
+    "currentHeadPullRequestCi": "pending after evidence sync"
   },
   "independentAuditStatus": {
     "specification": "fail",
@@ -62,14 +62,14 @@
       "codex/repository-first-core"
     ],
     "required": true,
-    "verified": false
+    "verified": false,
+    "blocker": "GitHub Free private repository returns HTTP 403 for REST protection, repository rulesets and GraphQL branch protection; GitHub Pro or public visibility is required."
   },
   "openFindings": [
     "complete Source Adapter roadmap mapping and content/fleet traceability remediation",
     "add R0.1 Completion Report, Evidence Manifest and source-package transcript",
     "replace self-referential audit commits with exact-head external attestations",
-    "enforce protected PR-only integration and main branch gates",
-    "strengthen restart, RG/DIR and evidence validation"
+    "enforce protected PR-only integration and main branch gates after owner resolves the GitHub plan/privacy blocker"
   ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
@@ -77,7 +77,19 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Complete audit remediation, create an immutable evidence head, run exact-head CI, then repeat all three independent audits.",
-  "blockers": [],
+  "nextStep": "Owner must choose a permitted enforceable branch-protection path. Safe default: keep the private repository, PR #63 Draft, do not merge and do not start R1.",
+  "blockers": [
+    {
+      "id": "R01-BLOCK-001",
+      "type": "external_plan_or_privacy_decision",
+      "criterion": "protected PR-only main and integration branches with exact-head CI/audit checks",
+      "attempts": [
+        "GitHub REST branch protection API: HTTP 403",
+        "GitHub repository rulesets API: HTTP 403",
+        "GitHub GraphQL createBranchProtectionRule: FORBIDDEN"
+      ],
+      "requiredDecision": "Upgrade the private repository to a plan that supports protection, or explicitly authorize making it public. No automatic fallback is allowed."
+    }
+  ],
   "productionReadiness": "NO-GO"
 }

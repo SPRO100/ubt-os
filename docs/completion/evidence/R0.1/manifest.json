@@ -1,6 +1,6 @@
 {
   "phase": "R0.1",
-  "commit_sha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1",
+  "commit_sha": "e53f1370e6c4d48b2f4ad4ec774d1de0cd4d23ae",
   "environment": "test",
   "generated_at_utc": "2026-07-29T18:30:00Z",
   "operator": "Codex local repository operator",
@@ -68,10 +68,10 @@
       "id": "R01-AC-07",
       "required_level": "E1",
       "status": "blocked",
-      "disposition": "remediation_in_progress",
+      "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
       "artifact": "independent-audit-iteration-1.md",
-      "notes": "Initial exact-head independent audits failed; remediation and re-audit are mandatory."
+      "notes": "Initial exact-head independent audits failed; in-tree remediation is committed and exact-head re-audit remains mandatory."
     },
     {
       "id": "R01-AC-08",
@@ -81,10 +81,20 @@
       "evidence_type": "external",
       "artifact": "https://github.com/SPRO100/ubt-os/pull/63",
       "notes": "Terminal PASS requires green exact-head CI and all three external audit contexts."
+    },
+    {
+      "id": "R01-AC-09",
+      "required_level": "E1",
+      "status": "blocked",
+      "disposition": "external_plan_or_privacy_decision",
+      "evidence_type": "external",
+      "artifact": "branch-protection-blocker.md",
+      "notes": "GitHub blocks enforceable protection for this private repository unless its plan is upgraded or visibility is made public."
     }
   ],
   "blocked_items": [
-    "R0.1 remediation and exact-head independent re-audit are incomplete.",
+    "Mandatory branch protection is unavailable on the current private repository plan.",
+    "Exact-head independent re-audit remains pending.",
     "PR #63 must not merge and R1 must not start until the protected gate passes."
   ],
   "owner_accepted": false
