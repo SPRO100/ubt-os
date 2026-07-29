@@ -660,8 +660,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     with pytest.raises(RuntimeError, match="authoritative registry"):
         module.validate_milestone_descriptor(replayed_r1, registry)
 
-    with pytest.raises(RuntimeError, match="terminal pre-attestation phase"):
-        module.validate_repository_evidence(ROOT, current_state)
+    module.validate_repository_evidence(ROOT, current_state)
 
 
 def test_agents_points_to_the_protocol() -> None:

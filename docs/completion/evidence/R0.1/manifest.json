@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "b6c2fc8421eb68d35916ef492b77baa184da7c8f",
+  "commit_sha": "786dd1bff6c01b8cf307759c2b9b8fecadf39310",
   "environment": "test",
-  "generated_at_utc": "2026-07-29T18:30:00Z",
+  "generated_at_utc": "2026-07-30T00:05:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -85,27 +85,25 @@
     {
       "id": "R01-AC-09",
       "required_level": "E1",
-      "status": "blocked",
-      "disposition": "external_plan_or_privacy_decision",
-      "evidence_type": "external",
-      "artifact": "branch-protection-blocker.md",
-      "notes": "GitHub blocks enforceable protection for this private repository unless its plan is upgraded or visibility is made public."
+      "status": "pass",
+      "evidence_type": "automated",
+      "artifact": "../../../governance/R0.1-autonomous-platform-control-amendment.md",
+      "notes": "Owner-authorized procedural fail-closed control is recorded and validator-tested without claiming unavailable server protection."
     },
     {
       "id": "R01-AC-10",
       "required_level": "E1",
       "status": "blocked",
-      "disposition": "external_audit_identity_decision",
+      "disposition": "pending_external_exact_head_attestation",
       "evidence_type": "external",
-      "artifact": "audit-publisher-blocker.md",
-      "notes": "Three distinct trusted publisher identities/apps and durable audit evidence targets are not authorized or configured."
+      "artifact": "https://github.com/SPRO100/ubt-os/pull/63",
+      "notes": "Three independent auditor-session reports must pass on the exact head and use distinct durable HTTPS targets; the repository operator is transport only."
     }
   ],
   "blocked_items": [
-    "Mandatory branch protection is unavailable on the current private repository plan.",
-    "Three distinct trusted audit publisher identities/apps are unresolved.",
     "Exact-head independent re-audit remains pending.",
-    "PR #63 must not merge and R1 must not start until the protected gate passes."
+    "Exact-head push and pull-request CI remain pending.",
+    "PR #63 must not merge and R1 must not start until the procedural fail-closed gate passes."
   ],
   "owner_accepted": false
 }

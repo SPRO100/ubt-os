@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T23:45:00Z",
+  "updatedAtUtc": "2026-07-30T00:05:00Z",
   "currentMilestone": "R0.1",
-  "ralphPhase": "platform_control_amendment_self_review",
+  "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "b6c2fc8421eb68d35916ef492b77baa184da7c8f",
-  "lastVerifiedSha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1",
+  "implementationSha": "786dd1bff6c01b8cf307759c2b9b8fecadf39310",
+  "lastVerifiedSha": "786dd1bff6c01b8cf307759c2b9b8fecadf39310",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 9,
+  "iteration": 10,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,17 +55,17 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "pass: 487 passed, 15 environment-dependent skipped; Dashboard 42 passed, lint and build passed",
+    "remediationLocal": "pass: 488 passed, 15 environment-dependent skipped; Dashboard 42 passed, lint, type-check, build and BFF bundle passed",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
-    "currentHeadPushCi": "pending after fork-point binding state sync",
-    "currentHeadPullRequestCi": "pending after fork-point binding state sync"
+    "currentHeadPushCi": "pending on final evidence head",
+    "currentHeadPullRequestCi": "pending on final evidence head"
   },
   "independentAuditStatus": {
-    "specification": "pass",
-    "architectureSecurity": "fail",
-    "testingEvidence": "fail",
-    "auditedSha": "c4e1bd407a4e2db6c08b3e44cefe0e7ca6b67b06"
+    "specification": "pending_external",
+    "architectureSecurity": "pending_external",
+    "testingEvidence": "pending_external",
+    "auditedSha": null
   },
   "terminalAttestation": {
     "subject": "current_pr_head",
@@ -112,7 +112,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Complete local self-review/tests, commit the owner-authorized platform-control amendment, synchronize exact-head evidence, run all three independent audits and exact-head CI, then execute the procedural fail-closed merge gate.",
+  "nextStep": "Commit this immutable evidence tree, push it, run exact-head push/PR CI and all three independent auditor sessions, publish their distinct durable targets, execute the procedural fail-closed gate and merge only into codex/repository-first-core.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
