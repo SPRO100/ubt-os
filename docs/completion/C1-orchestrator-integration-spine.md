@@ -108,11 +108,15 @@ Content, publication, spending, external research и C2 handlers отсутст�
 - E1: `PASS`, GitHub CI
   [30443958583](https://github.com/SPRO100/ubt-os/actions/runs/30443958583),
   488 backend/PostgreSQL tests, 42 Dashboard tests, green security job;
-- E2: `BLOCKED`, staging не предоставлен;
-- E3: `NOT APPLICABLE`;
-- E4: `PENDING`.
+- E2: `DEFERRED BY OWNER`, staging evidence остаётся обязательным и
+  непройденным;
+- E3: `PENDING` для будущих внешних интеграций;
+- E4: `PENDING`;
+- production readiness: `NO-GO`.
 
 Ни deploy, ни credentials, ни платные ресурсы, ни feature flags не
 использовались. План E2, стоимость, env names, десять сценариев и удаление
-данных находятся в `docs/completion/C1-staging-plan.md`. PR #62 остаётся Draft;
-Phase C2 не начата.
+данных находятся в `docs/completion/C1-staging-plan.md`. Отсрочка E2 не
+блокирует repository-only Core track, описанный в
+`docs/governance/repository-first-roadmap.md`. PR #62 остаётся Draft; следующий
+Core slice не начат.

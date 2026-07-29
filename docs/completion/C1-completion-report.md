@@ -6,10 +6,12 @@
   `8af6a8a3dec589b66f843bdecb2fada400e84dfc`; GitHub CI run
   [30443958583](https://github.com/SPRO100/ubt-os/actions/runs/30443958583)
   полностью зелёный;
-- staging integrated: `BLOCKED` — отдельная staging-среда, тестовый workspace и
-  доступы не предоставлены;
-- external canary: `NOT APPLICABLE` — C1 запрещает внешние side effects;
-- owner acceptance: `PENDING` — владелец явно не принял C1.
+- staging integrated: `DEFERRED BY OWNER` — E2 остаётся обязательным, но
+  перенесён на заключительный Infrastructure/Runtime track;
+- external canary: `PENDING` — будущие реальные интеграции требуют E3;
+- owner acceptance: repository implementation E1 принят; E4 остаётся
+  `PENDING`, полная Phase C1 не закрыта;
+- production readiness: `NO-GO`.
 
 ## 2. Scope
 
@@ -73,10 +75,10 @@
 - E1: `PASS` — implementation SHA
   `8af6a8a3dec589b66f843bdecb2fada400e84dfc`, CI run `30443958583`, три
   зелёных job: test, dashboard, security;
-- E2: `BLOCKED` — CI, fixtures, mocks и локальная PostgreSQL-среда не заменяют
-  реальную staging UI/API;
-- E3: `NOT APPLICABLE` для C1; внешние side effects отсутствуют;
-- E4: `PENDING`; `owner_accepted=false`.
+- E2: `DEFERRED BY OWNER` — CI, fixtures, mocks и локальная
+  PostgreSQL-среда не заменяют реальную staging UI/API и не закрывают E2;
+- E3: `PENDING` для будущих внешних интеграций;
+- E4: `PENDING`; repository E1 принят владельцем, production acceptance нет.
 
 ## 6. Security and privacy
 
@@ -113,8 +115,9 @@
 
 ## 10. Known limitations
 
-- E2 остаётся `BLOCKED` до отдельного разрешения на реальные staging resources,
-  credentials, deploy и включение flags.
+- E2 остаётся `DEFERRED BY OWNER` до отдельного разрешения на реальные staging
+  resources, credentials, deploy и включение flags. Отсрочка не считается
+  прохождением E2, но не блокирует следующий repository-only Core slice.
 - Default responder детерминированный и безопасный; внешний LLM/provider не
   подключён.
 - Exchange-rate provider/snapshot не подключён в C1: разные валюты не
@@ -127,12 +130,15 @@
 ## 11. Решения владельца
 
 - требуется: отдельно разрешить staging-инфраструктуру и выполнение десяти E2
-  сценариев либо оставить E2 `BLOCKED`;
+  сценариев; до этого E2 имеет статус `DEFERRED BY OWNER`;
 - рекомендация Codex: выполнять E2 только в изолированном test workspace по
   `C1-staging-plan.md`, с hard spend cap и staging-only Telegram bot;
-- безопасный default: flags выключены, PR Draft, Phase C2 не начинать.
+- безопасный default: flags выключены, PR Draft; следующую массовую реализацию
+  не начинать до принятия repository-first roadmap.
 
 ## 12. Следующий шаг
 
-Следующая phase не начата. Ожидается отдельное решение владельца по staging/E2 и
-последующее явное принятие Phase C1. Phase C2 не начата.
+Repository/Core E1 принят. E2 отложен владельцем и остаётся непройденным.
+Следующий Core slice не начат: сначала требуется согласовать
+`docs/governance/repository-first-governing-spec.md` и
+`docs/governance/repository-first-roadmap.md`.

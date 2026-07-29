@@ -3,6 +3,14 @@
 Evidence зафиксирован для implementation SHA
 `8af6a8a3dec589b66f843bdecb2fada400e84dfc`.
 
+Owner disposition on 2026-07-29:
+
+- E1: `PASS`;
+- E2: `DEFERRED BY OWNER`, mandatory and unpassed;
+- E3: `PENDING`;
+- E4: `PENDING`;
+- production readiness: `NO-GO`.
+
 ## E1 artifacts
 
 - `repository-checks.md` — sanitized checks и skipped disclosure.
@@ -26,4 +34,5 @@ Evidence зафиксирован для implementation SHA
 staging database, test workspace и staging Telegram bot не были предоставлены.
 CI, fixtures, mocks и вручную добавленные строки не считаются реальным staging
 evidence. Credentials, cookies, PII и реальные external IDs в evidence
-отсутствуют. `owner_accepted=false`.
+отсутствуют. Repository E1 принят владельцем, но phase-level
+`owner_accepted=false` до E4.

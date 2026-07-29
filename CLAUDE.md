@@ -2,14 +2,36 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Governing repository-first mode
+
+The owner moved UBT OS to repository-first development on 2026-07-29.
+Before planning or implementing another Completion Phase, read:
+
+- `docs/governance/repository-first-governing-spec.md`;
+- `docs/governance/repository-first-roadmap.md`;
+- `docs/governance/deferred-infrastructure-register.md`;
+- `docs/architecture/video-generation-provider-contract.md` for video work.
+
+Repository/Core E1 work may continue while E2/E3 runtime evidence remains
+deferred, but no repository test can close E2/E3/E4. Production is `NO-GO`.
+Do not create resources, use credentials, deploy, enable flags, or call real
+providers without a separate owner approval.
+
+Core architecture is provider-neutral. Existing Higgsfield, Anthropic,
+Supabase, Redis, Publer, Keitaro, Telegram, and platform-specific modules are
+legacy/concrete adapters, not canonical domain boundaries. New core contracts,
+entities, states, queue names, and business rules must not be tied to any one
+provider. Deterministic fakes are test-only and must never report real external
+success.
+
 ## What This Is
 
-UBT OS is a multi-agent AI system that generates organic traffic to affiliate
-offers via short-form video. It runs a lean roster of **13 numbered agents
-(A13–A36)** — generation + safe delivery only, no research/search layer —
-across TikTok, Facebook, Instagram, Pinterest, and YouTube Shorts, orchestrated
-by n8n, powered by Claude Sonnet 5 (orchestrator) and Haiku 4.5 (routine
-tasks), and deployed on a single Linux server (FirstVDS Amsterdam).
+UBT OS is a multi-agent AI system for controlled content and affiliate
+operations. The current legacy runtime includes **13 numbered agents
+(A13–A36)**, n8n, provider-specific model/media integrations, and a historical
+single-host deployment. Those are compatibility implementations, not mandated
+providers or the target Core architecture. New work uses provider-neutral
+ports and separate adapters.
 
 **Language:** Russian is used throughout — code comments, log messages, the
 Obsidian vault, and n8n workflows. Keep that convention.
@@ -85,14 +107,14 @@ without changing legacy traffic.
 always:** A21 content_creator → A19 humanizer → A25 compliance_gate.
 **Optional by profile:**
 
-| `output` | Adds | Higgsfield (A30) |
+| `output` | Adds | Legacy video adapter/queue |
 |----------|------|------------------|
 | `text` / `native` / `script` | — | **skipped** (no Redis video queue touched) |
 | `video` (default) | UGC 9:16 | enqueued |
 | `carousel` | carousel | enqueued |
 | `full` | video (multi-platform) | enqueued |
 
-A white/text campaign must NOT be forced through Higgsfield/TTS. `/run/nutra`
+A white/text campaign must NOT be forced through a paid video/TTS provider. `/run/nutra`
 and `/run/ubt` read `output` from the request body (default `video` for
 backward compat with n8n crons). The orchestrator system prompt (and KB entry
 `master_prompt.orchestrator.any.any`) tell the orchestrator to pick the
@@ -429,8 +451,10 @@ When reading Claude responses, prefer `getattr(resp.content[0], "text", "")` —
 
 ## Environment Variables
 
-See `.env.template` for the full list. Required for all services:
-`ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `REDIS_URL`.
+See `.env.template` for the legacy runtime inventory. Provider credentials are
+adapter-specific and are not Core requirements. The repository-first Core
+must remain testable with deterministic fakes and local PostgreSQL 16; no real
+credential is required for E1.
 
 Security: `WEBHOOK_SECRET`, `WEBHOOK_SIGNATURE_V2` (default `false`),
 `WEBHOOK_MAX_CLOCK_SKEW_SECONDS` (default `300`),
@@ -543,7 +567,9 @@ in unit tests.
 
 ## Deployment
 
-Production: FirstVDS Amsterdam, Ubuntu 22.04, `docker compose up -d`.
+Historical production notes refer to FirstVDS/Ubuntu and Docker Compose.
+Production is currently `NO-GO`; the future host/provider is selected in the
+deferred Runtime track and must not change Core contracts.
 `deploy/nginx.conf` is the reverse proxy (TLS via certbot once a domain is set).
 The dashboard is a React 18 + Vite SPA in `dashboard/`. n8n workflows are JSON
 files in `n8n/workflows/`, imported via the n8n UI.

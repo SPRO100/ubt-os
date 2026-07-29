@@ -188,5 +188,6 @@ the test project. Verify zero matching rows in every scoped table, revoke test
 users, rotate staging credentials, remove staging Redis keys by the E2 prefix,
 and retain only sanitized evidence plus backup metadata.
 
-E2 remains **BLOCKED** until the owner separately authorizes real staging
-resources, credentials, deployment and feature-flag activation.
+E2 is **DEFERRED BY OWNER** until the owner separately authorizes real staging
+resources, credentials, deployment and feature-flag activation. It remains
+mandatory and unpassed; the deferral only unblocks repository-only Core work.
