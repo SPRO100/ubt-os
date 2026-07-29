@@ -1,8 +1,15 @@
 # UBT OS Repository-First Governing Specification
 
-Status: **PROPOSED — OWNER APPROVAL REQUIRED**
+Status: **APPROVED — OWNER ACCEPTED**
 
 Decision date: 2026-07-29
+Owner acceptance date: 2026-07-29
+Audited governance SHA:
+`4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
+
+This approval authorizes the repository-first order of work. It does not
+automatically authorize starting any Core milestone. Every milestone still
+requires a separate explicit owner authorization naming its scope.
 
 This document changes execution order and evidence disposition. It does not
 remove any product requirement or lower any evidence requirement from:
@@ -230,8 +237,8 @@ exception must receive its own review and must not contain Core implementation.
 
 Only after a separate owner authorization may an integration branch such as
 `codex/repository-first-core` be created from the final accepted governance
-HEAD. The integration branch must not be created while this specification is
-still proposed.
+HEAD. Approval of this specification alone does not authorize creating that
+branch.
 
 Each Core milestone must:
 
@@ -278,9 +285,11 @@ carried forward.
 ## 12. Current execution boundary
 
 - PR #62 remains Draft.
-- No Phase C2 implementation is authorized by this proposal.
-- No R1 implementation or integration branch is authorized by this proposal.
+- No Phase C2 implementation is authorized by this governance approval.
+- No R1 implementation or integration branch is authorized by this governance
+  approval.
 - No external resource, credential, provider call, deployment, or flag change
   is authorized.
-- The next action after review is an explicit owner decision approving or
-  amending this specification and selecting the first Core slice.
+- The next action is a separate explicit owner decision authorizing creation
+  of the integration branch or naming and authorizing the first Core
+  milestone.

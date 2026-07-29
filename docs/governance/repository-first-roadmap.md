@@ -1,6 +1,14 @@
 # UBT OS Repository-First Roadmap
 
-Status: **PROPOSED — OWNER APPROVAL REQUIRED**
+Status: **APPROVED — OWNER ACCEPTED**
+
+Owner acceptance date: 2026-07-29
+Audited governance SHA:
+`4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
+
+This approval authorizes the repository-first order of work. It does not
+automatically authorize starting any Core milestone. Every milestone still
+requires a separate explicit owner authorization naming its scope.
 
 This roadmap applies
 `docs/governance/repository-first-governing-spec.md` to Completion Phases
@@ -396,7 +404,7 @@ silently omit or downgrade a gate.
 ## 6. Approval boundary
 
 This roadmap is a planning artifact. The next repository Core milestone starts
-only after the owner explicitly approves this roadmap and names its scope.
+only after the owner separately authorizes that milestone and names its scope.
 
 ## 7. Branch and PR strategy
 
@@ -426,8 +434,8 @@ The repository flow is:
 7. Before server connection, the combined release candidate undergoes ancestry
    verification, reconciliation, and final review.
 
-This proposal does not authorize creating the integration branch or starting
-R1.
+This approved roadmap does not authorize creating the integration branch or
+starting R1.
 
 ## 8. Release-candidate SHA policy
 
