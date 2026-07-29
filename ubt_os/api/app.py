@@ -50,6 +50,9 @@ from ubt_os.services.expansion import ExpansionStore
 from ubt_os.services.idempotency import IdempotencyStore, RedisIdempotencyStore
 from ubt_os.services.n8n_api import N8nApiClient
 from ubt_os.services.orchestrator_control import OrchestratorControlStore
+from ubt_os.services.orchestrator_conversation import (
+    OrchestratorConversationService,
+)
 from ubt_os.services.phase8 import Phase8Store
 from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.publication import PublicationStore
@@ -86,6 +89,7 @@ def create_app(
     domain_store: DomainStore | None = None,
     durable_job_store: DurableJobStore | None = None,
     orchestrator_control_store: OrchestratorControlStore | None = None,
+    orchestrator_conversation_service: OrchestratorConversationService | None = None,
     project_brain_store: ProjectBrainStore | None = None,
     content_v3_store: ContentV3Store | None = None,
     publication_store: PublicationStore | None = None,
@@ -167,6 +171,13 @@ def create_app(
     app.state.project_brain_store = (
         project_brain_store or ProjectBrainStore(data_client)
     )
+    app.state.orchestrator_conversation_service = (
+        orchestrator_conversation_service
+        or OrchestratorConversationService(
+            control_store=app.state.orchestrator_control_store,
+            project_brain_store=app.state.project_brain_store,
+        )
+    )
     app.state.content_v3_store = content_v3_store or ContentV3Store(data_client)
     app.state.publication_store = publication_store or PublicationStore(data_client)
     app.state.attribution_store = attribution_store or AttributionStore(data_client)
@@ -181,6 +192,7 @@ def create_app(
         identity_store=identity_store,
         phase8_store=canonical_phase8_store,
         sender=TelegramApiClient(gateway_settings.telegram_bot),
+        conversation_service=app.state.orchestrator_conversation_service,
     )
     app.state.white_pilot_store = canonical_white_pilot_store
     app.state.expansion_store = expansion_store or ExpansionStore(data_client)

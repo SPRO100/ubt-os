@@ -18,6 +18,8 @@ from pydantic import (
     model_validator,
 )
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 _SLUG_PATTERN = r"^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$"
 _KEY_PATTERN = r"^[a-z][a-z0-9_.-]{1,79}$"
 _EVENT_KEY_PATTERN = r"^[A-Z][A-Z0-9_]{1,99}$"
@@ -124,7 +126,7 @@ class RiskClass(StrEnum):
 
 class BudgetEnvelope(DomainModel):
     limit_minor: int = Field(ge=0)
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode
     period: Literal["daily", "weekly", "monthly", "campaign"]
 
 
@@ -156,6 +158,10 @@ class ProjectPolicyDocument(DomainModel):
     claims_rules: dict[str, Any] = Field(default_factory=dict)
     risk_class: RiskClass
     autonomy_levels: dict[str, AutonomyLevel] = Field(min_length=1, max_length=20)
+    approved_runbooks: list[DomainKey] = Field(
+        default_factory=list,
+        max_length=100,
+    )
     budget_envelope: BudgetEnvelope | None = None
     expensive_action_threshold_minor: int | None = Field(default=None, ge=0)
     publication_rules: dict[str, Any] = Field(default_factory=dict)
@@ -190,6 +196,13 @@ class ProjectPolicyDocument(DomainModel):
     ) -> dict[str, AutonomyLevel]:
         if any(re.fullmatch(_KEY_PATTERN, key) is None for key in value):
             raise ValueError("Autonomy domain key is invalid")
+        return value
+
+    @field_validator("approved_runbooks")
+    @classmethod
+    def require_unique_runbooks(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Approved runbooks must be unique")
         return value
 
 
@@ -326,10 +339,7 @@ class CampaignCreateRequest(DomainModel):
     primary_conversion_key: EventKey
     conversion_schema: dict[str, Any]
     budget_minor: int | None = Field(default=None, ge=0)
-    budget_currency: str | None = Field(
-        default=None,
-        pattern=r"^[A-Z]{3}$",
-    )
+    budget_currency: CurrencyCode | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
 

@@ -75,7 +75,7 @@ async def test_worker_uses_transactional_claim_heartbeat_complete_and_reap():
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_claim_uses_pause_aware_phase3_rpc():
+async def test_orchestrator_claim_uses_pause_aware_c1_rpc():
     client = FakeDataClient()
     store = DurableJobStore(client)
 
@@ -87,7 +87,7 @@ async def test_orchestrator_claim_uses_pause_aware_phase3_rpc():
 
     assert claimed is not None
     assert client.calls[-1] == (
-        "claim_orchestrator_action_v3",
+        "claim_orchestrator_action_c1",
         {"p_worker_id": "control-worker-1", "p_lease_seconds": 75},
         "trace-control",
     )

@@ -1,0 +1,113 @@
+{
+  "phase": "C1",
+  "commit_sha": "8af6a8a3dec589b66f843bdecb2fada400e84dfc",
+  "environment": "test",
+  "generated_at_utc": "2026-07-29T10:33:26Z",
+  "operator": "Codex local repository operator",
+  "evidence_summary": {
+    "E1": "pass",
+    "E2": "deferred_by_owner",
+    "E3": "pending",
+    "E4": "pending",
+    "production_readiness": "no_go"
+  },
+  "criteria": [
+    {
+      "id": "C1-AC-01",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "repository-checks.md",
+      "notes": "Dialogue-to-project path, editable intake and USDT/USD/RUB CurrencyCode contracts pass E1; real staging UI/API evidence is unavailable."
+    },
+    {
+      "id": "C1-AC-02",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Atomic project, market, USDT campaign and policy creation plus currency migration/guarded rollback pass PostgreSQL 16 CI; staging evidence is pending."
+    },
+    {
+      "id": "C1-AC-03",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Duplicate/replay and mixed-currency uncertainty controls pass E1 on browser and Telegram paths; staging replay is pending."
+    },
+    {
+      "id": "C1-AC-04",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_control_api.py",
+      "notes": "Typed contract, policy and role checks block unauthorized actions at E1; staging proof is pending."
+    },
+    {
+      "id": "C1-AC-05",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Only explicitly allowed L1 runbooks auto-queue; dialogue-created proposals still require approval."
+    },
+    {
+      "id": "C1-AC-06",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "L2/L3 and owner-only action authorization passes API and PostgreSQL role tests; staging is pending."
+    },
+    {
+      "id": "C1-AC-07",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Emergency pause blocks claims and owner-only resume passes E1; staging observation is pending."
+    },
+    {
+      "id": "C1-AC-08",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../tests/test_orchestrator_worker.py",
+      "notes": "Restart, retry and DLQ behavior passes E1; staging restart evidence is pending."
+    },
+    {
+      "id": "C1-AC-09",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../dashboard/src/v3/OrchestratorPanel.test.jsx",
+      "notes": "Conversation, audit, all lifecycle fields and honest minor-unit formatting pass E1 UI/API tests; staging observation is pending."
+    },
+    {
+      "id": "C1-AC-10",
+      "required_level": "E2",
+      "status": "blocked",
+      "disposition": "deferred_by_owner",
+      "evidence_type": "automated",
+      "artifact": "../../../../ubt_os/services/orchestrator_handlers.py",
+      "notes": "The registry is internal-only and external side effects are absent; staging verification is pending."
+    }
+  ],
+  "blocked_items": [
+    "E2 deferred by owner: no authorized staging environment, test workspace, credentials or deployment.",
+    "No E2 execution through real staging browser and Telegram surfaces; E2 remains mandatory and unpassed.",
+    "E3 external integrations and E4 production acceptance remain pending."
+  ],
+  "repository_e1_owner_accepted": true,
+  "owner_accepted": false
+}

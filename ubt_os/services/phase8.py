@@ -224,7 +224,7 @@ class Phase8Store:
         trace_id: str,
     ) -> dict[str, Any]:
         row = await self._one(
-            "create_telegram_confirmation_v8",
+            "create_telegram_confirmation_c1",
             {
                 "p_confirmation_id": str(confirmation_id),
                 "p_interaction_id": str(interaction_id),
@@ -258,7 +258,7 @@ class Phase8Store:
         trace_id: str,
     ) -> dict[str, Any]:
         row = await self._one(
-            "confirm_telegram_action_v8",
+            "confirm_telegram_action_c1",
             {
                 "p_interaction_id": str(interaction_id),
                 "p_approval_id": str(approval_id),
