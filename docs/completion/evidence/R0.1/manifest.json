@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "786dd1bff6c01b8cf307759c2b9b8fecadf39310",
+  "commit_sha": "44bd13d8ea5fa14fa2cdfc4a98ee4a7194999b3c",
   "environment": "test",
-  "generated_at_utc": "2026-07-30T00:05:00Z",
+  "generated_at_utc": "2026-07-30T00:25:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-1.md",
-      "notes": "Initial exact-head independent audits failed; in-tree remediation is committed and exact-head re-audit remains mandatory."
+      "artifact": "independent-audit-iteration-8.md",
+      "notes": "Iteration 8 exposed audit-report verification gaps; repository remediation is committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",
