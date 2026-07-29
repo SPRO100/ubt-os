@@ -248,6 +248,17 @@ Every state change records:
 - blockers;
 - production-readiness status.
 
+Each milestone state also locks:
+
+- its validated milestone ID (`R0.1` or `R1` through `R9`);
+- the milestone-specific Completion Report path;
+- the milestone-specific Evidence Manifest path;
+- the complete unique acceptance-criterion ID set.
+
+The merge validator derives safe repository-relative evidence paths from the
+milestone ID and rejects path traversal, a descriptor mismatch, a missing or
+duplicate criterion, or reuse of R0.1 evidence for a later milestone.
+
 The state committed into the evidence tree ends at
 `awaiting_external_attestations`. The authoritative terminal result is the
 combination of:

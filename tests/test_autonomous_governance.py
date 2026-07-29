@@ -121,6 +121,7 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         "implementationSha",
         "lastVerifiedSha",
         "pullRequest",
+        "milestoneEvidence",
         "iteration",
         "milestoneRequirements",
         "testStatus",
@@ -138,6 +139,15 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
     assert state["pullRequest"]["lifecycle"] in {"draft", "ready", "merged", "closed"}
     assert state["pullRequest"]["base"] == "codex/repository-first-core"
     assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
+    assert state["milestoneEvidence"]["completionReport"] == (
+        "docs/completion/R0.1-completion-report.md"
+    )
+    assert state["milestoneEvidence"]["manifest"] == (
+        "docs/completion/evidence/R0.1/manifest.json"
+    )
+    assert set(state["milestoneEvidence"]["criterionIds"]) == {
+        f"R01-AC-{number:02d}" for number in range(1, 11)
+    }
     sha_pattern = re.compile(r"^[0-9a-f]{40}$")
     for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
         assert sha_pattern.fullmatch(state[field])
@@ -232,9 +242,9 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
     assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
     assert module.EXPECTED_CI_NAME == "CI"
     assert module.EXPECTED_CI_PATH == ".github/workflows/ci.yml"
-    assert module.EXPECTED_R01_CRITERIA == {
-        f"R01-AC-{number:02d}" for number in range(1, 11)
-    }
+    assert module.MILESTONE_RE.fullmatch("R0.1")
+    assert module.MILESTONE_RE.fullmatch("R9")
+    assert not module.MILESTONE_RE.fullmatch("R11")
 
 
 def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protection(
@@ -265,6 +275,8 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "head_sha": requested,
             "name": "CI",
             "path": ".github/workflows/ci.yml",
+            "run_attempt": 1,
+            "updated_at": "2026-07-29T18:00:00Z",
         },
         {
             "id": 102,
@@ -274,10 +286,12 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "head_sha": requested,
             "name": "CI",
             "path": ".github/workflows/ci.yml",
+            "run_attempt": 1,
+            "updated_at": "2026-07-29T18:00:01Z",
         },
     ]
     jobs = {
-        run["id"]: [
+        (run["id"], run["run_attempt"]): [
             {
                 "name": name,
                 "status": "completed",
@@ -295,11 +309,13 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     assert module.ci_matrix_from_actions_payload(
         actions_runs
         + [
-            {
-                **actions_runs[0],
-                "id": 103,
-                "conclusion": "failure",
-            }
+                {
+                    **actions_runs[0],
+                    "id": 99,
+                    "run_attempt": 2,
+                    "updated_at": "2026-07-29T19:00:00Z",
+                    "conclusion": "failure",
+                }
         ],
         jobs,
         requested,
@@ -308,8 +324,10 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     def fake_gh_json(endpoint: str) -> dict:
         if endpoint.startswith("repos/SPRO100/ubt-os/actions/runs?"):
             return {"workflow_runs": actions_runs}
-        run_id = int(endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0])
-        return {"jobs": jobs[run_id]}
+        suffix = endpoint.split("/actions/runs/", 1)[1]
+        run_id = int(suffix.split("/", 1)[0])
+        attempt = int(suffix.split("/attempts/", 1)[1].split("/", 1)[0])
+        return {"jobs": jobs[(run_id, attempt)]}
 
     monkeypatch.setattr(module, "_gh_json", fake_gh_json)
     assert module.exact_head_ci_matrix("SPRO100/ubt-os", requested) == {
@@ -476,18 +494,27 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             for number in range(1, 11)
         ],
     }
-    module.validate_manifest(manifest, requested)
+    expected_criteria = {f"R01-AC-{number:02d}" for number in range(1, 11)}
+    module.validate_manifest(manifest, requested, expected_criteria)
     failed_manifest = json.loads(json.dumps(manifest))
     failed_manifest["criteria"][0]["status"] = "fail"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(failed_manifest, requested)
+        module.validate_manifest(failed_manifest, requested, expected_criteria)
     empty_manifest = {**manifest, "criteria": []}
     with pytest.raises(RuntimeError, match="criteria are missing"):
-        module.validate_manifest(empty_manifest, requested)
+        module.validate_manifest(empty_manifest, requested, expected_criteria)
     duplicated_manifest = json.loads(json.dumps(manifest))
     duplicated_manifest["criteria"].append(duplicated_manifest["criteria"][0])
     with pytest.raises(RuntimeError, match="criterion IDs are duplicated"):
-        module.validate_manifest(duplicated_manifest, requested)
+        module.validate_manifest(duplicated_manifest, requested, expected_criteria)
+    unknown_manifest = json.loads(json.dumps(manifest))
+    unknown_manifest["criteria"][0]["status"] = "unknown"
+    with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
+        module.validate_manifest(unknown_manifest, requested, expected_criteria)
+    missing_manifest = json.loads(json.dumps(manifest))
+    missing_manifest["criteria"].pop()
+    with pytest.raises(RuntimeError, match="criterion set is incomplete"):
+        module.validate_manifest(missing_manifest, requested, expected_criteria)
 
     current_state = json.loads(
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")

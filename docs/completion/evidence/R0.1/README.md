@@ -11,6 +11,8 @@ This directory contains repository-level evidence for R0.1 only.
   separates remediated repository findings from external blockers.
 - `independent-audit-iteration-3.md` records the real Actions API/manifest
   validator findings and their repository-only remediation.
+- `independent-audit-iteration-4.md` records generic milestone evidence
+  binding and same-ID rerun findings and remediation.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR

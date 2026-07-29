@@ -22,9 +22,10 @@ PROTECTED_BRANCHES = {"main", "codex/repository-first-core"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
-EXPECTED_R01_CRITERIA = {f"R01-AC-{number:02d}" for number in range(1, 11)}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HTTPS_RE = re.compile(r"^https://", re.IGNORECASE)
+MILESTONE_RE = re.compile(r"^R(?:0\.1|[1-9])$")
+CRITERION_RE = re.compile(r"^R[A-Z0-9.]*-AC-\d{2,3}$")
 
 
 def _run(*args: str) -> str:
@@ -205,7 +206,7 @@ def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
 
 def ci_matrix_from_actions_payload(
     runs: list[dict[str, Any]],
-    jobs_by_run: dict[int, list[dict[str, Any]]],
+    jobs_by_attempt: dict[tuple[int, int], list[dict[str, Any]]],
     requested: str,
 ) -> dict[str, set[str]]:
     latest: dict[str, dict[str, Any]] = {}
@@ -218,16 +219,30 @@ def ci_matrix_from_actions_payload(
         if run.get("name") != EXPECTED_CI_NAME or run.get("path") != EXPECTED_CI_PATH:
             continue
         current = latest.get(event)
-        if current is None or int(run.get("id", 0)) > int(current.get("id", 0)):
+        run_key = (
+            run.get("updated_at") or run.get("run_started_at") or run.get("created_at") or "",
+            int(run.get("run_attempt", 1)),
+            int(run.get("id", 0)),
+        )
+        current_key = (
+            current.get("updated_at")
+            or current.get("run_started_at")
+            or current.get("created_at")
+            or "",
+            int(current.get("run_attempt", 1)),
+            int(current.get("id", 0)),
+        ) if current else None
+        if current is None or run_key > current_key:
             latest[event] = run
 
     matrix: dict[str, set[str]] = {}
     for event, run in latest.items():
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             continue
+        attempt_key = (int(run["id"]), int(run.get("run_attempt", 1)))
         successful = {
             job["name"]
-            for job in jobs_by_run.get(int(run["id"]), [])
+            for job in jobs_by_attempt.get(attempt_key, [])
             if job.get("status") == "completed"
             and job.get("conclusion") == "success"
             and HTTPS_RE.match(job.get("html_url") or "")
@@ -241,26 +256,27 @@ def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
         f"repos/{repo}/actions/runs?head_sha={requested}&per_page=100"
     )
     runs = payload.get("workflow_runs", [])
-    relevant_ids = {
-        int(run["id"])
+    relevant_attempts = {
+        (int(run["id"]), int(run.get("run_attempt", 1)))
         for run in runs
         if run.get("event") in {"push", "pull_request"}
         and run.get("head_sha") == requested
         and run.get("name") == EXPECTED_CI_NAME
         and run.get("path") == EXPECTED_CI_PATH
     }
-    jobs_by_run = {
-        run_id: _gh_json(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100").get(
-            "jobs", []
-        )
-        for run_id in relevant_ids
+    jobs_by_attempt = {
+        (run_id, attempt): _gh_json(
+            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+        ).get("jobs", [])
+        for run_id, attempt in relevant_attempts
     }
-    return ci_matrix_from_actions_payload(runs, jobs_by_run, requested)
+    return ci_matrix_from_actions_payload(runs, jobs_by_attempt, requested)
 
 
 def validate_manifest(
     manifest: dict[str, Any],
     implementation_sha: str,
+    expected_criteria: set[str],
 ) -> None:
     _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
     _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
@@ -272,7 +288,7 @@ def validate_manifest(
     _require(isinstance(criteria, list) and criteria, "manifest criteria are missing")
     ids = [criterion.get("id") for criterion in criteria]
     _require(len(ids) == len(set(ids)), "manifest criterion IDs are duplicated")
-    _require(set(ids) == EXPECTED_R01_CRITERIA, "manifest criterion set is incomplete")
+    _require(set(ids) == expected_criteria, "manifest criterion set is incomplete")
     allowed_pending = {
         "pending_external_exact_head_attestation",
         "pending_exact_head_reaudit",
@@ -317,15 +333,38 @@ def validate_repository_evidence(
         "attestation contexts differ from protocol",
     )
 
-    report_path = root / "docs" / "completion" / "R0.1-completion-report.md"
-    manifest_path = root / "docs" / "completion" / "evidence" / "R0.1" / "manifest.json"
+    milestone = state.get("currentMilestone")
+    _require(bool(MILESTONE_RE.fullmatch(milestone or "")), "invalid current milestone")
+    descriptor = state.get("milestoneEvidence") or {}
+    expected_report = f"docs/completion/{milestone}-completion-report.md"
+    expected_manifest = f"docs/completion/evidence/{milestone}/manifest.json"
+    _require(
+        descriptor.get("completionReport") == expected_report,
+        "completion report path is not milestone-bound",
+    )
+    _require(
+        descriptor.get("manifest") == expected_manifest,
+        "manifest path is not milestone-bound",
+    )
+    criterion_ids = descriptor.get("criterionIds")
+    _require(
+        isinstance(criterion_ids, list) and criterion_ids,
+        "milestone criterion lock is missing",
+    )
+    _require(len(criterion_ids) == len(set(criterion_ids)), "milestone criteria are duplicated")
+    _require(
+        all(CRITERION_RE.fullmatch(value or "") for value in criterion_ids),
+        "invalid milestone criterion ID",
+    )
+    report_path = root / expected_report
+    manifest_path = root / expected_manifest
     _require(report_path.is_file(), "Completion Report missing")
     _require(manifest_path.is_file(), "Evidence Manifest missing")
     report = report_path.read_text(encoding="utf-8")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     _require(state["implementationSha"] in report, "report implementation SHA mismatch")
     _require("NO-GO" in report, "report production boundary missing")
-    validate_manifest(manifest, state["implementationSha"])
+    validate_manifest(manifest, state["implementationSha"], set(criterion_ids))
 
 
 def validate(args: argparse.Namespace) -> None:
