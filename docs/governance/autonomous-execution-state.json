@@ -2,10 +2,10 @@
   "schemaVersion": "1.0",
   "updatedAtUtc": "2026-07-29T18:00:00Z",
   "currentMilestone": "R0.1",
-  "ralphPhase": "local_validation_complete",
+  "ralphPhase": "exact_head_ci_and_audit_pending",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "a047ed0ed303b06ff8217a1997515de3be3b0797",
+  "implementationSha": "2423220afc27fcda1c0f173d8ac024da9c379188",
   "lastVerifiedSha": "a047ed0ed303b06ff8217a1997515de3be3b0797",
   "integrationSha": null,
   "pullRequest": {
@@ -54,7 +54,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Commit and push the protocol, wait for exact-head CI, then run three independent audits on the exact PR head.",
+  "nextStep": "Push the protocol state commit, wait for exact-head CI, then run three independent audits on the exact PR head.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
