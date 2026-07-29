@@ -1,131 +1,103 @@
 # Phase C1 — Orchestrator Integration Spine
 
-Дата: 2026-07-27
+Дата фиксации evidence: 2026-07-29
 
-Implementation HEAD: `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`
+Implementation SHA: `bcc15c6f9fa05deeb3d4334049490644dcf4bf78`
 
 Ветка: `codex/c01-orchestrator-spine`
 
-## Результат
-
-Repository-реализация C1 завершена. Record-only control plane преобразован в
-единый внутренний путь:
+## Канонический путь
 
 ```text
-Strategy Lab / Project Thread
-→ typed conversation turn
-→ context + bounded Project Brain retrieval
-→ persisted response and uncertainty
-→ typed action proposal
-→ policy/risk/cost decision
-→ approval or explicitly approved L1 runbook
+Browser or Telegram message
+→ identity and active context
+→ Strategy Lab or Project Thread
+→ bounded Project Brain context
+→ substantive response with uncertainty
+→ optional typed proposal from the closed registry
+→ policy/autonomy/risk/cost evaluation
+→ role-bound approval
 → durable job
-→ closed internal handler
-→ execution result + audit
+→ internal handler
+→ execution result, error/rollback and audit
 ```
 
-Внешнее исследование, генерация контента, публикация, расходы и публичный SaaS
-не подключались.
+Свободный текст и LLM output не разрешают side effect. Typed contract, policy
+check и approval сохраняются обязательными. Dialogue-created actions всегда
+требуют явного approval, даже если их тип мог бы быть L1.
 
-## Канонические границы
+## Strategy Lab и project intake
 
-- Свободный текст не создаёт и не разрешает side effect.
-- Strategy Lab не выполняет project-scoped действие.
-- Project Thread принимает действие только для собственного `project_id`.
-- Secret-shaped input отклоняется до persistence; secret-shaped responder
-  output заменяется безопасным сообщением об uncertainty.
-- Только `L1_APPROVED_RUNBOOK` с явным `approved_runbooks` ставится в очередь
-  без нового approval.
-- `L2_BOUNDED_AUTONOMY` и `L3_EMERGENCY_CONTROL` требуют approval.
-- `L0_ADVISORY`, prohibited action и превышение budget блокируются.
-- Emergency pause не позволяет worker получить новое действие.
-- Registry закрыт и не допускает произвольный handler name.
+Strategy Lab сравнивает typed ideas по expected effect, evidence, cost, risk и
+time-to-signal, формирует рекомендацию и явно перечисляет недостающие данные.
+Он не выполняет project-scoped side effect.
 
-## Internal handler registry
+Перед `project.create` владелец видит и может изменить цель, KPI, market, GEO,
+language/timezone, monetization model, source, offer, budget/currency, primary
+conversion, risk class, autonomy, prohibited actions и report schedule.
+Approval-bound bootstrap атомарно создаёт project, policy, market, source,
+offer, campaign и Project Brain snapshot без внешнего side effect.
 
-| Handler | Поведение C1 |
-|---|---|
-| `project.propose` | сохраняет объяснимое предложение без side effect |
-| `project.create` | после approval атомарно создаёт внутренний контур проекта |
-| `policy.propose` | формирует внутреннее предложение policy |
-| `policy.activate` | после approval создаёт новую неизменяемую policy version |
-| `project_brain.bootstrap` | строит внутренний niche passport |
-| `task.create` | создаёт workspace-scoped internal task |
-| `report.preview` | возвращает preview без внешней доставки |
-| `project.pause` | переводит проект в `paused` |
-| `project.resume` | переводит проект в `active` после policy/role path |
-| `runbook.checklist` | сохраняет совместимый ограниченный internal runbook |
+## Authorization
 
-Content, publication, spending и external research handler отсутствуют
-намеренно.
+- owner: все финальные решения;
+- admin: только bounded low-risk решения;
+- editor: предложения и emergency pause, но не approval/resume;
+- viewer: read-only;
+- high-risk/L3, `project.create`, `policy.activate` и `project.resume`: только
+  owner;
+- emergency pause безопасно доступен writer-роли; снять pause может только owner.
 
-## Атомарное создание проекта
+API выполняет предварительную проверку, PostgreSQL/RLS — авторитетную повторную
+проверку.
 
-После отдельного approval функция `create_project_from_action_c1` в одной
-транзакции создаёт:
+## Action lifecycle
 
-- project и initial policy/version;
-- market;
-- source и offer;
-- campaign;
-- Project Brain snapshot;
-- audit event с `external_side_effects=false`.
+Browser card и canonical API показывают intent, rationale, project, policy
+version, expected effect, estimated cost/currency, risk, evidence, approval
+requirement, current state, execution result, error и rollback plan.
 
-Resource IDs детерминированы от action ID. Повтор action replay возвращает тот
-же результат и не создаёт дубликаты.
+## Browser/Telegram parity
 
-## Retry и restart
+Обе поверхности используют `OrchestratorConversationService`, один canonical
+thread/action/approval lifecycle и детерминированные idempotency boundaries.
+Telegram `/propose` создаёт typed proposal через закрытый registry и не сообщает
+успех, пока durable state этого не подтверждает. Responder unavailable, replay и
+role denial возвращают честный результат.
 
-`action_executions` хранит отдельный `attempt_no`. После transient failure
-действие возвращается в `queued`, а новый durable claim создаёт следующий
-execution attempt. После истечения lease C1:
+## Durable execution
 
-1. закрывает зависший execution честной ошибкой;
-2. синхронизирует action с retry/DLQ status job;
-3. допускает новый claim только для `queued` action;
-4. сохраняет историю каждого attempt.
+Jobs имеют lease, retry attempts, restart repair и DLQ/error state. Emergency
+pause блокирует новые claims. Каждый execution attempt сохраняется отдельно;
+unknown handler и secret-shaped result fail-closed.
 
-## UI/API
+## Registry
 
-Dashboard V3 Strategy Lab получил:
+В C1 зарегистрированы только внутренние handlers:
 
-- Strategy Lab и Project Thread context;
-- сохранённый диалог;
-- типизированный паспорт нового проекта;
-- summary перед approval;
-- approve/reject;
-- policy reason, state, result и error;
-- polling результата без browser business persistence.
+- `project.propose`;
+- `project.create`;
+- `policy.propose`;
+- `policy.activate`;
+- `project_brain.bootstrap`;
+- `task.create`;
+- `report.preview`;
+- `project.pause`;
+- `project.resume`;
+- `runbook.checklist`.
 
-API добавляет list/detail threads и canonical conversation turns. Все mutation
-проходят cookie-authenticated BFF, trusted-origin и idempotency boundary.
+Content, publication, spending, external research и C2 handlers отсутствуют.
 
-## Rollout
+## Evidence и rollout boundary
 
-1. Оставить `ORCHESTRATOR_V3=false`.
-2. Создать проверенный backup.
-3. Применить migration 26.
-4. Развернуть API, dashboard и worker с флагом выключенным.
-5. Выполнить E2 staging smoke на отдельном test workspace.
-6. Включить `ORCHESTRATOR_V3=true` только в staging.
-7. Проверить десять acceptance criteria C1 и наблюдать audit/jobs.
+- E1: `PASS`, GitHub CI
+  [30302828089](https://github.com/SPRO100/ubt-os/actions/runs/30302828089),
+  479 backend/PostgreSQL tests, 40 Dashboard tests, green security job;
+- E2: `BLOCKED`, staging не предоставлен;
+- E3: `NOT APPLICABLE`;
+- E4: `PENDING`.
 
-Production rollout, deploy и включение flag в этой фазе не выполнялись.
-
-## Rollback
-
-- Runtime: `ORCHESTRATOR_V3=false`, затем перезапуск API/worker.
-- Schema: compensation
-  `deploy/26_orchestrator_integration_spine.rollback.sql`.
-- Compensation откажется удалять C1 schema, если найдёт C1 messages, actions
-  или retry attempts. Сначала требуется reconciliation и сохранение audit.
-- Legacy остаётся доступным rollback-контуром и не удалён.
-
-## Evidence status
-
-- E1: `PASS`; local checks и GitHub CI run `30296553077` зелёные,
-  включая PostgreSQL 16 migration/RLS scenario.
-- E2: `BLOCKED` — staging environment/access в текущей сессии отсутствует.
-- E3: не требуется и сознательно исключён, потому что C1 не вызывает external
-  side effect.
-- E4: ожидается решение владельца после E2.
+Ни deploy, ни credentials, ни платные ресурсы, ни feature flags не
+использовались. План E2, стоимость, env names, десять сценариев и удаление
+данных находятся в `docs/completion/C1-staging-plan.md`. PR #62 остаётся Draft;
+Phase C2 не начата.

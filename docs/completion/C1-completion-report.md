@@ -2,113 +2,127 @@
 
 ## 1. Статус
 
-- repository implemented: `PASS` на
-  `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`, GitHub CI
-  `30296553077` — green;
-- staging integrated: `BLOCKED`, staging access/environment не предоставлены;
-- external canary: `NOT APPLICABLE`, external side effects вне C1;
-- owner acceptance: `PENDING`.
+- repository implemented: `PASS` на implementation SHA
+  `bcc15c6f9fa05deeb3d4334049490644dcf4bf78`; GitHub CI run
+  [30302828089](https://github.com/SPRO100/ubt-os/actions/runs/30302828089)
+  полностью зелёный;
+- staging integrated: `BLOCKED` — отдельная staging-среда, тестовый workspace и
+  доступы не предоставлены;
+- external canary: `NOT APPLICABLE` — C1 запрещает внешние side effects;
+- owner acceptance: `PENDING` — владелец явно не принял C1.
 
 ## 2. Scope
 
-- выполнено: conversation runtime, context isolation, closed internal handler
-  registry, atomic project bootstrap, policy/approval matrix, durable
-  retry/restart, emergency pause, action UI/API, tests и rollback;
-- не выполнено: E2 staging acceptance;
-- сознательно вне scope: external research, content generation, publication,
-  spending, credentials, deploy, production flags и public SaaS.
+- выполнено: содержательный Strategy Lab, сравнение идей и uncertainty; optional
+  typed action proposal из диалога; закрытый registry; полный project intake;
+  action lifecycle; owner-only authorization; browser/Telegram parity; durable
+  retry/restart/DLQ; emergency pause; тесты, rollback и staging plan;
+- не выполнено: E2 в реальной staging-среде;
+- сознательно вне scope: C2, внешний research/LLM provider, публикация, платные
+  ресурсы, credentials, deploy, включение flags и расходы.
 
 ## 3. Изменения
 
-- commits:
-  `e14cf3524f5a9cb0d460e0d736b43ffd7a46a872`,
-  `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`;
-- files: backend contracts/services/worker, Dashboard Strategy Lab, migration,
-  rollback, tests и completion evidence;
-- migrations: `26_orchestrator_integration_spine.sql` и guarded compensation;
-- API/contracts: thread list/detail, conversation turn, typed project intake,
-  explainable action lifecycle;
-- handlers/adapters: 10 internal handlers; внешних adapters нет;
-- feature flags: `ORCHESTRATOR_V3` сохранён выключенным по умолчанию, значения
-  environment не менялись.
+- commits: `e14cf3524f5a9cb0d460e0d736b43ffd7a46a872`,
+  `5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`,
+  `a2d9a4924dbf4755e6dff246bd356ad89db0d1fc`,
+  `f83d0d06ab1af0bd200f71a1fc52e820b7bc51c2`,
+  `bcc15c6f9fa05deeb3d4334049490644dcf4bf78`;
+- files: 36 файлов backend, Dashboard/static bundle, migration/rollback, tests и
+  completion evidence относительно `origin/main`;
+- migrations: `deploy/26_orchestrator_integration_spine.sql` и guarded
+  compensation `deploy/26_orchestrator_integration_spine.rollback.sql`;
+- API/contracts: canonical conversation turn, typed ideas/action draft, complete
+  project intake, action detail/decision и pause/resume;
+- handlers/adapters: 10 внутренних handlers; browser и Telegram используют один
+  conversation/action/approval lifecycle; внешних adapters нет;
+- feature flags: значения не менялись; `ORCHESTRATOR_V3` остаётся выключенным по
+  умолчанию.
 
 ## 4. Проверки
 
-- команда: `ruff check ubt_os/`;
-- результат: pass;
-- команда: `mypy ubt_os/ --ignore-missing-imports`;
-- результат: pass, 129 source files;
-- команда: `pytest tests/ -q`;
-- результат: local 451 passed / 14 skipped; GitHub PostgreSQL 16 CI
-  465 passed / 0 skipped;
-- команда: `npm audit --omit=dev --audit-level=high`;
-- результат: 0 production vulnerabilities;
-- команда: `npm run lint && npm test && npm run build && npm run check:bff-bundle`;
-- результат: pass, 38 tests, production и BFF builds verified;
-- команда: `python -m ubt_os.cli.phase1_security_gate`;
-- результат: repository gate pass; production gate pending external validation;
-- skipped: 14 только в local environment;
-- причина skipped: `RLS_TEST_DATABASE_URL` и внешние environments отсутствуют
-  локально. PostgreSQL 16 CI выполнил весь suite без skipped. Staging E2
-  по-прежнему недоступен.
+- команда: `ruff check ubt_os/`; результат: `PASS`;
+- команда: `mypy ubt_os/ --ignore-missing-imports`; результат: `PASS`, 130 source
+  files;
+- команда: `pytest tests/`; результат: GitHub PostgreSQL 16 CI — `479 passed`,
+  `0 skipped`;
+- команда: локальный `pytest tests/ -q`; результат: `464 passed / 14 skipped` на
+  основном implementation commit до двух test-only стабилизаций очереди;
+- команда: `npm audit --omit=dev --audit-level=high`; результат: `PASS`, 0
+  production vulnerabilities;
+- команда: `npm run lint && npm test && npm run build && npm run
+  check:bff-bundle`; результат: `PASS`, 40 tests, production и BFF bundles;
+- команда: `python -m ubt_os.cli.phase1_security_gate`; результат: repository
+  gate `PASS`, production external gate `PENDING_EXTERNAL_VALIDATION`;
+- команда: SQL parse через `pglast` и `git diff --check`; результат: `PASS`;
+- skipped: 14 только в локальном полном прогоне;
+- причина skipped: локально отсутствовали `RLS_TEST_DATABASE_URL` и внешние
+  environments. GitHub CI выполнил PostgreSQL/RLS suite без skipped. Повторная
+  локальная установка полного окружения на финальном test-only SHA остановилась
+  из-за нехватки места на диске; финальный SHA проверен GitHub CI.
 
 ## 5. Evidence
 
-- E1: `PASS`, local repository checks и green GitHub CI run `30296553077`;
-- E2: `BLOCKED`, staging UI/API и staging database недоступны;
-- E3: `NOT APPLICABLE` для C1, external side effects запрещены;
-- E4: `PENDING`, владелец ещё не принимал C1.
+- E1: `PASS` — implementation SHA
+  `bcc15c6f9fa05deeb3d4334049490644dcf4bf78`, CI run `30302828089`, три
+  зелёных job: test, dashboard, security;
+- E2: `BLOCKED` — CI, fixtures, mocks и локальная PostgreSQL-среда не заменяют
+  реальную staging UI/API;
+- E3: `NOT APPLICABLE` для C1; внешние side effects отсутствуют;
+- E4: `PENDING`; `owner_accepted=false`.
 
 ## 6. Security and privacy
 
-- auth/RLS: API сохраняет session, workspace role, trusted-origin и database
-  tenancy boundaries; migration не включает flags;
-- secrets: secret-shaped input/output fail-closed; BFF bundle не содержит
-  credentials/control-plane markers;
-- PII: новых PII flows нет; evidence sanitized;
-- audit: conversation turn, policy decision, approval, execution, project
-  bootstrap и status change записываются.
+- auth/RLS: owner-only для high-risk/L3, `project.create`, `policy.activate` и
+  `project.resume`; editor может предлагать, но не решать; viewer не мутирует;
+  owner/admin/editor/viewer проверены API и PostgreSQL tests;
+- secrets: secret-shaped input/output fail-closed; credentials не подключались;
+- PII: новых PII flows нет; evidence очищен;
+- audit: messages, policy decision, approval, execution, retry/error, project
+  bootstrap и pause/resume сохраняются server-side.
 
 ## 7. Costs and performance
 
-- измерено: frontend production bundle около 293.5 kB JS / 87.9 kB gzip;
-  BFF bundle около 294.7 kB JS / 88.0 kB gzip;
-- не измерено: staging latency, worker throughput и database query profile.
+- измерено: 479 backend tests, 40 Dashboard tests, production dependency audit и
+  успешные production/BFF builds;
+- не измерено: staging latency, worker throughput, database query profile и
+  фактическая месячная стоимость. Оценка без закупки дана в
+  `docs/completion/C1-staging-plan.md`.
 
 ## 8. Rollout
 
 - текущий environment: local test + GitHub CI;
-- включённые flags: ни один flag не включался и production не менялся;
-- observation: требуется E2 staging run с test workspace и без внешних
-  credentials.
+- включённые flags: ни один C1 flag не включался;
+- observation: staging/production не изменялись, deploy не выполнялся.
 
 ## 9. Rollback
 
-- runtime: установить `ORCHESTRATOR_V3=false` и перезапустить API/worker;
-- schema: guarded migration 26 compensation;
-- data reconciliation: compensation блокируется при наличии C1 data; сначала
-  сохранить audit, завершить/reconcile jobs и согласовать удаление test data.
+- runtime: оставить/вернуть `ORCHESTRATOR_V3=false`, остановить новые claims и
+  перезапустить API/worker только в разрешённой среде;
+- schema: применить guarded compensation migration 26 только после backup и
+  проверки data guard;
+- data reconciliation: сохранить audit, завершить/reconcile leased jobs и
+  удалять только staging-данные с E2 run ID по плану.
 
 ## 10. Known limitations
 
-- E2 не выполнен без staging.
-- Browser UI реализован; Telegram parity не заявлен как доказанный без
-  integrated staging contract.
-- Deterministic bounded responder является безопасным default. Подключение
-  внешнего LLM/provider не выполнялось.
-- PostgreSQL integration подтверждён CI, но не заменяет staging E2.
-- GitHub Actions сообщает deprecation warning для Node.js 20 actions runtime;
-  jobs выполняются принудительно на Node.js 24 и проходят.
+- E2 остаётся `BLOCKED` до отдельного разрешения на реальные staging resources,
+  credentials, deploy и включение flags.
+- Default responder детерминированный и безопасный; внешний LLM/provider не
+  подключён.
+- CI доказывает E1 browser/Telegram contract, но не заменяет интегрированное E2
+  наблюдение через реальные staging-поверхности.
+- PR #62 остаётся Draft и не должен merge/deploy до решения владельца.
 
 ## 11. Решения владельца
 
-- требуется: предоставить staging path или принять статус `BLOCKED` до его
-  появления; затем отдельно принять C1;
-- рекомендация Codex: не включать production flag до прохождения всех 10 E2
-  criteria на изолированном test workspace;
-- безопасный default: `ORCHESTRATOR_V3=false`, Phase C2 не начинать.
+- требуется: отдельно разрешить staging-инфраструктуру и выполнение десяти E2
+  сценариев либо оставить E2 `BLOCKED`;
+- рекомендация Codex: выполнять E2 только в изолированном test workspace по
+  `C1-staging-plan.md`, с hard spend cap и staging-only Telegram bot;
+- безопасный default: flags выключены, PR Draft, Phase C2 не начинать.
 
 ## 12. Следующий шаг
 
-Следующая phase не начата. Ожидается явное подтверждение владельца после E2:
-`Подтверждаю Phase C1. Разрешаю начать Phase C2.`
+Следующая phase не начата. Ожидается отдельное решение владельца по staging/E2 и
+последующее явное принятие Phase C1. Phase C2 не начата.

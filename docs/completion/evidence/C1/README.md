@@ -1,23 +1,26 @@
 # C1 evidence
 
-Evidence относится к implementation HEAD
-`5d620df1bca3ebf7cb8c46a01dd83412ecfd9893`.
+Evidence зафиксирован для implementation SHA
+`bcc15c6f9fa05deeb3d4334049490644dcf4bf78`.
 
-## Доступные доказательства
+## E1 artifacts
 
-- `repository-checks.md` — sanitized local E1 commands/results.
-- GitHub CI run `30296553077` — 3 green jobs, PostgreSQL 16 suite без skipped.
-- `manifest.json` — состояние каждого C1 acceptance criterion.
-- PostgreSQL 16 integration scenario:
+- `repository-checks.md` — sanitized checks и skipped disclosure.
+- `manifest.json` — status каждого C1 acceptance criterion.
+- GitHub CI
+  [30302828089](https://github.com/SPRO100/ubt-os/actions/runs/30302828089)
+  — test, dashboard и security jobs зелёные.
+- PostgreSQL/authorization/retry/parity:
   `tests/test_orchestrator_integration_spine.py`.
-- Dashboard BFF contract:
-  `dashboard/src/api/orchestrator-c1.test.js`.
+- API role matrix: `tests/test_orchestrator_control_api.py`.
+- Telegram parity: `tests/test_telegram_v2.py`.
+- Dashboard intake/lifecycle: `dashboard/src/v3/OrchestratorPanel.test.jsx`.
+- Staging execution plan: `docs/completion/C1-staging-plan.md`.
 
-## Ограничение уровня
+## Evidence boundary
 
-Artifacts подтверждают E1. GitHub CI run `30296553077` прошёл. Они не
-заменяют E2: в текущей сессии нет staging environment, staging database или
-test workspace. Fixtures и automated PostgreSQL tests не считаются реальным
-staging project.
-
-Evidence не содержит credentials, cookies, PII или реальные external IDs.
+Эти artifacts подтверждают E1. Они не заменяют E2: staging environment,
+staging database, test workspace и staging Telegram bot не были предоставлены.
+CI, fixtures, mocks и вручную добавленные строки не считаются реальным staging
+evidence. Credentials, cookies, PII и реальные external IDs в evidence
+отсутствуют. `owner_accepted=false`.

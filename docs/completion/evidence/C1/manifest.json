@@ -1,8 +1,8 @@
 {
   "phase": "C1",
-  "commit_sha": "5d620df1bca3ebf7cb8c46a01dd83412ecfd9893",
+  "commit_sha": "bcc15c6f9fa05deeb3d4334049490644dcf4bf78",
   "environment": "test",
-  "generated_at_utc": "2026-07-27T19:04:00Z",
+  "generated_at_utc": "2026-07-29T09:37:13Z",
   "operator": "Codex local repository operator",
   "criteria": [
     {
@@ -11,7 +11,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "repository-checks.md",
-      "notes": "UI/API path exists and is tested at E1; no staging environment was available."
+      "notes": "Dialogue-to-project path and complete editable intake pass E1; real staging UI/API evidence is unavailable."
     },
     {
       "id": "C1-AC-02",
@@ -19,7 +19,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Atomic project bootstrap has PostgreSQL 16 automation; staging proof is pending."
+      "notes": "Atomic project, market, campaign and policy creation passes PostgreSQL 16 CI; staging evidence is pending."
     },
     {
       "id": "C1-AC-03",
@@ -27,15 +27,15 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Deterministic IDs and replay are tested; staging replay is pending."
+      "notes": "Duplicate and replay controls pass E1 on browser and Telegram paths; staging replay is pending."
     },
     {
       "id": "C1-AC-04",
       "required_level": "E2",
       "status": "blocked",
       "evidence_type": "automated",
-      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Unapproved and cross-project actions fail closed at E1."
+      "artifact": "../../../../tests/test_orchestrator_control_api.py",
+      "notes": "Typed contract, policy and role checks block unauthorized actions at E1; staging proof is pending."
     },
     {
       "id": "C1-AC-05",
@@ -43,7 +43,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Explicit approved_runbooks controls L1 automatic queueing."
+      "notes": "Only explicitly allowed L1 runbooks auto-queue; dialogue-created proposals still require approval."
     },
     {
       "id": "C1-AC-06",
@@ -51,7 +51,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "L2 and L3 are forced through approval by the C1 policy RPC."
+      "notes": "L2/L3 and owner-only action authorization passes API and PostgreSQL role tests; staging is pending."
     },
     {
       "id": "C1-AC-07",
@@ -59,23 +59,23 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Emergency pause blocks new durable claims in automation."
+      "notes": "Emergency pause blocks claims and owner-only resume passes E1; staging observation is pending."
     },
     {
       "id": "C1-AC-08",
       "required_level": "E2",
       "status": "blocked",
       "evidence_type": "automated",
-      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Retry attempts and stale lease repair are implemented; staging restart is pending."
+      "artifact": "../../../../tests/test_orchestrator_worker.py",
+      "notes": "Restart, retry and DLQ behavior passes E1; staging restart evidence is pending."
     },
     {
       "id": "C1-AC-09",
       "required_level": "E2",
       "status": "blocked",
       "evidence_type": "automated",
-      "artifact": "repository-checks.md",
-      "notes": "Thread action result and audit are implemented; staging observation is pending."
+      "artifact": "../../../../dashboard/src/v3/OrchestratorPanel.test.jsx",
+      "notes": "Conversation, audit and all lifecycle fields pass E1 UI/API tests; staging observation is pending."
     },
     {
       "id": "C1-AC-10",
@@ -83,13 +83,13 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../ubt_os/services/orchestrator_handlers.py",
-      "notes": "Registry contains internal-only handlers; no external canary was attempted."
+      "notes": "The registry is internal-only and external side effects are absent; staging verification is pending."
     }
   ],
   "blocked_items": [
-    "No staging environment or test workspace access.",
-    "No owner acceptance for Phase C1.",
-    "Telegram parity not proven in integrated staging."
+    "No authorized staging environment, test workspace, credentials or deployment.",
+    "No E2 execution through real staging browser and Telegram surfaces.",
+    "No owner acceptance for Phase C1."
   ],
   "owner_accepted": false
 }
