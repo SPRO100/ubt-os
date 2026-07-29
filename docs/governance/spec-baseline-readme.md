@@ -19,6 +19,15 @@
 The independently supplied Desktop copy of v3 has the same SHA-256 and is
 byte-for-byte identical to the package copy.
 
+## Owner amendments
+
+- `docs/governance/R0.1-roadmap-amendment.md` records the owner-approved
+  resolution of the five roadmap traceability gaps. It changes roadmap
+  planning and does not alter either canonical specification.
+- `docs/design/dashboard-v4-reference-inventory.json` records hashes and
+  metadata for visual files in the exact source package. Inventory presence is
+  not approval to use a visual source.
+
 ## Precedence
 
 1. Explicit later owner decisions control authorization, scheduling and release
