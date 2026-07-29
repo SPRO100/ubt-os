@@ -6,6 +6,7 @@ import {
   fetchOrchestratorThreads,
   sendOrchestratorTurn,
 } from '../api'
+import { CURRENCY_CODES, formatMinorUnits } from './money'
 
 const EMPTY_INTAKE = {
   slug: '',
@@ -375,7 +376,7 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
                 </label>
                 {[
                   ['expectedEffect', 'Ожидаемый эффект', 'text'],
-                  ['cost', 'Оценка стоимости, мин. единицы', 'number'],
+                  ['cost', 'Оценка стоимости, minor units', 'number'],
                   ['risk', 'Риск, 0–100', 'number'],
                   ['signalDays', 'Дней до первого сигнала', 'number'],
                 ].map(([key, label, type]) => (
@@ -406,16 +407,19 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
                   />
                 </label>
                 <label>Валюта
-                  <input
-                    maxLength="3"
+                  <select
                     className="form-control"
                     value={idea.currency}
                     onChange={event => setIdeas(current => current.map(
                       (item, itemIndex) => itemIndex === index
-                        ? { ...item, currency: event.target.value.toUpperCase() }
+                        ? { ...item, currency: event.target.value }
                         : item,
                     ))}
-                  />
+                  >
+                    {CURRENCY_CODES.map(value => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
                 </label>
               </fieldset>
             ))}
@@ -504,7 +508,7 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
                 ))}
               </select>
             </label>
-            <label>Бюджет в минимальных единицах
+            <label>Бюджет (minor units)
               <input
                 required
                 min="0"
@@ -518,16 +522,19 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
               />
             </label>
             <label>Валюта
-              <input
+              <select
                 required
-                maxLength="3"
                 className="form-control"
                 value={intake.currency}
                 onChange={event => setIntake(value => ({
                   ...value,
-                  currency: event.target.value.toUpperCase(),
+                  currency: event.target.value,
                 }))}
-              />
+              >
+                {CURRENCY_CODES.map(value => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
             </label>
             <label>Risk class
               <select
@@ -613,7 +620,7 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
               </label>
             ))}
             {[
-              ['cost', 'Estimated cost, мин. единицы'],
+              ['cost', 'Estimated cost (minor units)'],
               ['risk', 'Risk, 0–100'],
             ].map(([key, label]) => (
               <label key={key}>{label}
@@ -632,15 +639,18 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
               </label>
             ))}
             <label>Currency
-              <input
-                maxLength="3"
+              <select
                 className="form-control"
                 value={actionDraft.currency}
                 onChange={event => setActionDraft(value => ({
                   ...value,
-                  currency: event.target.value.toUpperCase(),
+                  currency: event.target.value,
                 }))}
-              />
+              >
+                {CURRENCY_CODES.map(value => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
             </label>
             {[
               ['payload', 'Typed payload (JSON)'],
@@ -690,7 +700,10 @@ export default function OrchestratorPanel({ workspaceId, project, role }) {
               <div>
                 <dt>Estimated cost</dt>
                 <dd>
-                  {action.estimated_cost_minor} {action.currency || 'без валюты'}
+                  {formatMinorUnits(
+                    action.estimated_cost_minor,
+                    action.currency,
+                  )}
                 </dd>
               </div>
               <div><dt>Risk</dt><dd>{action.risk_score}/100 · {action.autonomy_level}</dd></div>

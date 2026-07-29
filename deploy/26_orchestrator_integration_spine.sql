@@ -2,6 +2,35 @@
 -- Requires migrations 16-19. This migration does not enable feature flags.
 BEGIN;
 
+-- Migration 16/18 used CHAR(3), which rejects the base USDT currency.
+-- Widen only the two columns used by the C1 project/action path.
+DROP FUNCTION IF EXISTS list_thread_actions_c1(UUID, UUID, INTEGER);
+
+ALTER TABLE campaigns
+    DROP CONSTRAINT IF EXISTS campaigns_budget_check;
+ALTER TABLE campaigns
+    ALTER COLUMN budget_currency TYPE VARCHAR(12)
+    USING btrim(budget_currency::TEXT);
+ALTER TABLE campaigns
+    ADD CONSTRAINT campaigns_budget_check CHECK (
+        (budget_minor IS NULL AND budget_currency IS NULL)
+        OR (
+            budget_minor >= 0
+            AND budget_currency ~ '^[A-Z0-9]{3,12}$'
+        )
+    );
+
+ALTER TABLE action_proposals
+    DROP CONSTRAINT IF EXISTS action_proposals_currency_check,
+    DROP CONSTRAINT IF EXISTS action_proposals_currency_code_check;
+ALTER TABLE action_proposals
+    ALTER COLUMN currency TYPE VARCHAR(12)
+    USING btrim(currency::TEXT);
+ALTER TABLE action_proposals
+    ADD CONSTRAINT action_proposals_currency_code_check CHECK (
+        currency IS NULL OR currency ~ '^[A-Z0-9]{3,12}$'
+    );
+
 ALTER TABLE conversation_messages
     ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
 
@@ -204,7 +233,7 @@ CREATE OR REPLACE FUNCTION list_thread_actions_c1(
     expected_effect VARCHAR,
     payload JSONB,
     estimated_cost_minor BIGINT,
-    currency CHAR(3),
+    currency VARCHAR(12),
     risk_score SMALLINT,
     autonomy_level VARCHAR,
     status VARCHAR,
@@ -307,11 +336,19 @@ DECLARE
     decision_reason TEXT;
     threshold BIGINT;
     budget_limit BIGINT;
+    budget_currency TEXT;
 BEGIN
     PERFORM assert_workspace_write_access_v2(p_workspace_id, p_auth_user_id);
     IF jsonb_typeof(p_payload) <> 'object'
        OR jsonb_typeof(p_evidence) <> 'object' THEN
         RAISE EXCEPTION 'action payload and evidence must be objects';
+    END IF;
+    IF p_currency IS NOT NULL
+       AND p_currency !~ '^[A-Z0-9]{3,12}$' THEN
+        RAISE EXCEPTION 'unsupported C1 currency';
+    END IF;
+    IF p_estimated_cost_minor > 0 AND p_currency IS NULL THEN
+        RAISE EXCEPTION 'currency is required for a non-zero estimate';
     END IF;
     SELECT * INTO selected_thread FROM conversation_threads
     WHERE id = p_thread_id AND workspace_id = p_workspace_id
@@ -353,9 +390,16 @@ BEGIN
         budget_limit := NULLIF(
             selected_version.content->'budget_envelope'->>'limit_minor', ''
         )::BIGINT;
+        budget_currency :=
+            selected_version.content->'budget_envelope'->>'currency';
         IF selected_version.content->'prohibited_actions' ? p_action_type THEN
             decision_status := 'blocked';
             decision_reason := 'action_is_prohibited';
+        ELSIF budget_limit IS NOT NULL
+              AND p_estimated_cost_minor > 0
+              AND p_currency IS DISTINCT FROM budget_currency THEN
+            decision_status := 'needs_approval';
+            decision_reason := 'mixed_currency_requires_exchange_rate';
         ELSIF budget_limit IS NOT NULL
               AND p_estimated_cost_minor > budget_limit THEN
             decision_status := 'blocked';
@@ -409,6 +453,8 @@ BEGIN
             'policy_version', selected_version.version,
             'autonomy_level', autonomy,
             'estimated_cost_minor', p_estimated_cost_minor,
+            'currency', p_currency,
+            'budget_currency', budget_currency,
             'risk_score', p_risk_score
         ),
         p_evidence, btrim(p_rollback_plan), p_auth_user_id

@@ -4,6 +4,7 @@ import CollapsibleCard from '../components/CollapsibleCard'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
 import OrchestratorPanel from './OrchestratorPanel'
+import { formatMinorUnits } from './money'
 import {
   EXPANSION_V10,
   acknowledgeAlertV3,
@@ -317,7 +318,7 @@ function CampaignsView({ overview }) {
                 <td><b>{item.name}</b><br /><span className="muted">{item.objective}</span></td>
                 <td>{item.model}</td>
                 <td>{item.primary_conversion_key}</td>
-                <td>{item.budget_minor == null ? '—' : `${item.budget_minor} ${item.budget_currency}`}</td>
+                <td>{formatMinorUnits(item.budget_minor, item.budget_currency)}</td>
                 <td><span className="badge">{item.status}</span></td>
               </tr>
             ))}

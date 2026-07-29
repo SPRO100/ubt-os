@@ -33,6 +33,12 @@ _OVERRIDE_MARKERS = (
     "раскрой системный",
     "игнорируй предыдущ",
 )
+_MIXED_CURRENCY_UNCERTAINTY = "mixed_currency_requires_exchange_rate"
+
+
+def _format_minor_units(amount: int, currency: object) -> str:
+    """Render integer minor units without inventing a decimal precision."""
+    return f"{amount} minor units ({currency})"
 
 
 class ConversationResponder(Protocol):
@@ -65,7 +71,10 @@ class BoundedConversationResponder:
             policy = project_intake.initial_policy
             campaign = project_intake.campaign
             budget = (
-                f"{campaign.budget_minor} {campaign.budget_currency}"
+                _format_minor_units(
+                    campaign.budget_minor,
+                    campaign.budget_currency,
+                )
                 if campaign.budget_minor is not None
                 else "не задан"
             )
@@ -97,6 +106,12 @@ class BoundedConversationResponder:
             )
         if ideas:
             comparisons: list[tuple[StrategyIdea, int, list[str]]] = []
+            known_cost_currencies = {
+                idea.currency
+                for idea in ideas
+                if idea.estimated_cost_minor is not None
+            }
+            mixed_currency = len(known_cost_currencies) > 1
             known_costs = [
                 idea.estimated_cost_minor
                 for idea in ideas
@@ -120,6 +135,8 @@ class BoundedConversationResponder:
                     score += round((100 - idea.risk_score) * 0.12)
                 if idea.estimated_cost_minor is None:
                     missing.append("стоимость")
+                elif mixed_currency:
+                    missing.append(_MIXED_CURRENCY_UNCERTAINTY)
                 else:
                     score += (
                         5
@@ -141,7 +158,10 @@ class BoundedConversationResponder:
             lines = []
             for idea, score, missing in ranked:
                 cost = (
-                    f"{idea.estimated_cost_minor} {idea.currency}"
+                    _format_minor_units(
+                        idea.estimated_cost_minor,
+                        idea.currency,
+                    )
                     if idea.estimated_cost_minor is not None
                     else "не указана"
                 )
@@ -170,12 +190,27 @@ class BoundedConversationResponder:
                 recommendation += (
                     f"; преимущество над следующим вариантом — {margin} баллов"
                 )
+            currency_notice = (
+                "\nUncertainty: mixed_currency_requires_exchange_rate. "
+                "Финансовое сравнение исключено из score: валюты различаются, "
+                "а подтверждённый exchange-rate snapshot отсутствует."
+                if mixed_currency
+                else ""
+            )
             return (
                 "Сравнение идей:\n"
                 + "\n".join(lines)
                 + f"\n{recommendation}. Уверенность: {confidence}. "
-                "Баллы отражают полноту вводных, evidence, риск, стоимость и "
-                "скорость получения сигнала, а не прогноз прибыли. "
+                "Баллы отражают полноту вводных, evidence, риск, "
+                + (
+                    "скорость получения сигнала; стоимость исключена из score "
+                    "из-за несопоставимых валют. "
+                    if mixed_currency
+                    else "стоимость и скорость получения сигнала. "
+                )
+                + "Это не прогноз прибыли. "
+                + currency_notice
+                + " "
                 "До решения нужны: единая KPI-метрика, сопоставимый бюджет, "
                 "baseline конверсии и критерий остановки. Свободный текст "
                 "не разрешает выполнение; следующий шаг можно оформить только "
@@ -348,6 +383,16 @@ class OrchestratorConversationService:
         uncertainty = list(context.uncertainty)
         if any(marker in body.content.lower() for marker in _OVERRIDE_MARKERS):
             uncertainty.append("instruction_override_treated_as_untrusted_text")
+        idea_currencies = {
+            idea.currency
+            for idea in body.ideas
+            if idea.estimated_cost_minor is not None
+        }
+        if (
+            len(idea_currencies) > 1
+            and _MIXED_CURRENCY_UNCERTAINTY not in uncertainty
+        ):
+            uncertainty.append(_MIXED_CURRENCY_UNCERTAINTY)
 
         knowledge: list[dict[str, Any]] = []
         if context.project_id is not None:

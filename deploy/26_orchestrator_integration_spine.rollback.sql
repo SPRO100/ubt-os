@@ -3,8 +3,26 @@
 BEGIN;
 
 DO $rollback_guard$
-DECLARE has_c1_data BOOLEAN := FALSE;
+DECLARE
+    has_c1_data BOOLEAN := FALSE;
+    has_extended_currency BOOLEAN := FALSE;
 BEGIN
+    SELECT
+        EXISTS (
+            SELECT 1 FROM campaigns
+            WHERE budget_currency IS NOT NULL
+              AND char_length(btrim(budget_currency::TEXT)) > 3
+        )
+        OR EXISTS (
+            SELECT 1 FROM action_proposals
+            WHERE currency IS NOT NULL
+              AND char_length(btrim(currency::TEXT)) > 3
+        )
+    INTO has_extended_currency;
+    IF has_extended_currency THEN
+        RAISE EXCEPTION
+            'C1 rollback refused: reconcile extended currency data first';
+    END IF;
     IF EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public'
@@ -96,6 +114,17 @@ END
 $restore_job_unique$;
 
 ALTER TABLE action_proposals
+    DROP CONSTRAINT IF EXISTS action_proposals_currency_code_check,
+    DROP CONSTRAINT IF EXISTS action_proposals_currency_check;
+ALTER TABLE action_proposals
+    ALTER COLUMN currency TYPE CHAR(3)
+    USING btrim(currency::TEXT);
+ALTER TABLE action_proposals
+    ADD CONSTRAINT action_proposals_currency_check CHECK (
+        currency IS NULL OR currency ~ '^[A-Z]{3}$'
+    );
+
+ALTER TABLE action_proposals
     DROP CONSTRAINT IF EXISTS action_proposals_c1_explanation_check,
     DROP COLUMN IF EXISTS rationale,
     DROP COLUMN IF EXISTS expected_effect,
@@ -104,6 +133,20 @@ ALTER TABLE action_proposals
     ALTER COLUMN project_id SET NOT NULL,
     ALTER COLUMN policy_version_id SET NOT NULL,
     ALTER COLUMN project_policy_id SET NOT NULL;
+
+ALTER TABLE campaigns
+    DROP CONSTRAINT IF EXISTS campaigns_budget_check;
+ALTER TABLE campaigns
+    ALTER COLUMN budget_currency TYPE CHAR(3)
+    USING btrim(budget_currency::TEXT);
+ALTER TABLE campaigns
+    ADD CONSTRAINT campaigns_budget_check CHECK (
+        (budget_minor IS NULL AND budget_currency IS NULL)
+        OR (
+            budget_minor >= 0
+            AND budget_currency ~ '^[A-Z]{3}$'
+        )
+    );
 
 ALTER TABLE conversation_messages
     DROP CONSTRAINT IF EXISTS conversation_messages_metadata_check,

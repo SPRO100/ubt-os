@@ -22,6 +22,7 @@ from ubt_os.api.domain_contracts import (
     ProjectPolicyDocument,
     SourceType,
 )
+from ubt_os.api.money_contracts import CurrencyCode
 
 
 class ControlModel(BaseModel):
@@ -218,7 +219,7 @@ class ProjectCampaignDraft(ControlModel):
     primary_conversion_key: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,99}$")
     conversion_schema: dict[str, Any]
     budget_minor: int | None = Field(default=None, ge=0)
-    budget_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    budget_currency: CurrencyCode | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
 
@@ -312,7 +313,7 @@ class ActionDraft(ControlModel):
     expected_effect: str = Field(min_length=1, max_length=2000)
     payload: dict[str, Any] = Field(default_factory=dict)
     estimated_cost_minor: int = Field(default=0, ge=0)
-    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode | None = None
     risk_score: int = Field(ge=0, le=100)
     evidence: dict[str, Any] = Field(default_factory=dict)
     rollback_plan: str = Field(min_length=1, max_length=2000)
@@ -357,7 +358,7 @@ class ActionProposalCreateRequest(ControlModel):
     )
     payload: dict[str, Any] = Field(default_factory=dict)
     estimated_cost_minor: int = Field(default=0, ge=0)
-    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode | None = None
     risk_score: int = Field(ge=0, le=100)
     evidence: dict[str, Any] = Field(default_factory=dict)
     rollback_plan: str = Field(
@@ -409,7 +410,7 @@ class ActionResponse(ControlModel):
     expected_effect: str = "No expected effect was persisted by the legacy control record"
     payload: dict[str, Any]
     estimated_cost_minor: int
-    currency: str | None
+    currency: CurrencyCode | None
     risk_score: int
     autonomy_level: str
     status: ActionStatus
@@ -452,7 +453,7 @@ class StrategyIdea(ControlModel):
     expected_effect: str | None = Field(default=None, max_length=1000)
     evidence: list[str] = Field(default_factory=list, max_length=20)
     estimated_cost_minor: int | None = Field(default=None, ge=0)
-    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode | None = None
     risk_score: int | None = Field(default=None, ge=0, le=100)
     time_to_signal_days: int | None = Field(default=None, ge=1, le=3650)
 

@@ -11,7 +11,10 @@ from uuid import UUID
 import pytest
 
 from ubt_os.api.errors import ApiProblem
-from ubt_os.api.orchestrator_contracts import ConversationTurnRequest
+from ubt_os.api.orchestrator_contracts import (
+    ActionDraft,
+    ConversationTurnRequest,
+)
 from ubt_os.services.orchestrator_conversation import (
     OrchestratorConversationService,
 )
@@ -245,6 +248,89 @@ async def test_strategy_lab_compares_typed_ideas_and_recommends_with_caveat():
 
 
 @pytest.mark.asyncio
+async def test_strategy_lab_excludes_mixed_currency_cost_from_score():
+    response = await _turn(
+        _service(Control()),
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Сравни идеи без выдуманного курса",
+                "ideas": [
+                    {
+                        "name": "Альфа",
+                        "summary": "Дорогой вариант, который идёт первым",
+                        "expected_effect": "Одинаковый эффект",
+                        "evidence": ["Одинаковое evidence"],
+                        "estimated_cost_minor": 900000,
+                        "currency": "USD",
+                        "risk_score": 20,
+                        "time_to_signal_days": 7,
+                    },
+                    {
+                        "name": "Бета",
+                        "summary": "Меньшее raw-число в другой валюте",
+                        "expected_effect": "Одинаковый эффект",
+                        "evidence": ["Одинаковое evidence"],
+                        "estimated_cost_minor": 1,
+                        "currency": "RUB",
+                        "risk_score": 20,
+                        "time_to_signal_days": 7,
+                    },
+                ],
+            }
+        ),
+    )
+
+    content = response.assistant_message.content
+    assert "Рекомендация: сначала проверить «Альфа»" in content
+    assert "преимущество над следующим вариантом — 0 баллов" in content
+    assert "mixed_currency_requires_exchange_rate" in content
+    assert "стоимость исключена из score" in content
+    assert (
+        "mixed_currency_requires_exchange_rate"
+        in response.active_context.uncertainty
+    )
+
+
+@pytest.mark.asyncio
+async def test_strategy_lab_compares_cost_for_the_same_currency():
+    response = await _turn(
+        _service(Control()),
+        ConversationTurnRequest.model_validate(
+            {
+                "content": "Сравни сопоставимые USD costs",
+                "ideas": [
+                    {
+                        "name": "Дорогой вариант",
+                        "summary": "Одинаковые остальные параметры",
+                        "expected_effect": "Одинаковый эффект",
+                        "evidence": ["Одинаковое evidence"],
+                        "estimated_cost_minor": 900,
+                        "currency": "USD",
+                        "risk_score": 20,
+                        "time_to_signal_days": 7,
+                    },
+                    {
+                        "name": "Экономный вариант",
+                        "summary": "Одинаковые остальные параметры",
+                        "expected_effect": "Одинаковый эффект",
+                        "evidence": ["Одинаковое evidence"],
+                        "estimated_cost_minor": 100,
+                        "currency": "USD",
+                        "risk_score": 20,
+                        "time_to_signal_days": 7,
+                    },
+                ],
+            }
+        ),
+    )
+
+    content = response.assistant_message.content
+    assert "Рекомендация: сначала проверить «Экономный вариант»" in content
+    assert "mixed_currency_requires_exchange_rate" not in content
+    assert "100 minor units (USD)" in content
+
+
+@pytest.mark.asyncio
 async def test_secret_shaped_conversation_input_is_rejected_before_persistence():
     control = Control()
     with pytest.raises(ApiProblem) as raised:
@@ -335,6 +421,8 @@ async def test_dialogue_creates_typed_action_without_automatic_authorization():
                     "rationale": "Owner asked to inspect it before delivery",
                     "expected_effect": "Internal preview without delivery",
                     "payload": {"report_type": "weekly"},
+                    "estimated_cost_minor": 25,
+                    "currency": "USDT",
                     "risk_score": 5,
                     "evidence": {"surface": "browser"},
                     "rollback_plan": "Discard the preview",
@@ -346,6 +434,8 @@ async def test_dialogue_creates_typed_action_without_automatic_authorization():
     assert response.action is not None
     assert response.action.status == "needs_approval"
     assert proposal["action_type"] == "report.preview"
+    assert proposal["estimated_cost_minor"] == 25
+    assert proposal["currency"] == "USDT"
     assert proposal["evidence"]["requires_explicit_approval"] is True
     assert "не является разрешением" in response.assistant_message.content
 
@@ -398,6 +488,8 @@ async def test_typed_project_intake_creates_approval_bound_atomic_payload():
                         "objective": "Generate qualified leads",
                         "primary_conversion_key": "LEAD",
                         "conversion_schema": {"type": "lead"},
+                        "budget_minor": 5000,
+                        "budget_currency": "USDT",
                     },
                     "initial_policy": {
                         "goal": "Generate qualified leads",
@@ -406,6 +498,11 @@ async def test_typed_project_intake_creates_approval_bound_atomic_payload():
                         "risk_class": "low",
                         "autonomy_levels": {
                             "project": "L1_APPROVED_RUNBOOK"
+                        },
+                        "budget_envelope": {
+                            "limit_minor": 5000,
+                            "currency": "USDT",
+                            "period": "campaign",
                         },
                         "reporting_schedule": "daily",
                     },
@@ -419,6 +516,12 @@ async def test_typed_project_intake_creates_approval_bound_atomic_payload():
     assert response.action.status == "needs_approval"
     proposal = next(value for name, value in control.calls if name == "propose")
     assert proposal["project_id"] is None
+    assert proposal["payload"]["campaign"]["budget_currency"] == "USDT"
+    assert (
+        proposal["payload"]["initial_policy"]["budget_envelope"]["currency"]
+        == "USDT"
+    )
+    assert "5000 minor units (USDT)" in response.assistant_message.content
     assert proposal["payload"]["schema_version"] == 1
     assert set(proposal["payload"]["resource_ids"]) == {
         "project_id",
@@ -457,10 +560,145 @@ def test_c1_migration_encodes_acceptance_and_rollback_boundaries():
     assert "only owner can resume orchestrator" in migration
     assert "decide_action_v3(" not in migration
     assert "bootstrap_project_brain_v4" in migration
+    assert "ALTER COLUMN budget_currency TYPE VARCHAR(12)" in migration
+    assert "ALTER COLUMN currency TYPE VARCHAR(12)" in migration
+    assert "mixed_currency_requires_exchange_rate" in migration
+    assert "reconcile extended currency data first" in rollback
+    assert "ALTER COLUMN budget_currency TYPE CHAR(3)" in rollback
+    assert "ALTER COLUMN currency TYPE CHAR(3)" in rollback
     assert "C1 rollback refused" in rollback
     assert "ORCHESTRATOR_V3" in migration
     assert "UPDATE feature_flags" not in migration
     assert "CREATE EXTENSION" not in migration
+
+
+@pytest.mark.parametrize("currency", ["USD", "RUB", "USDT"])
+def test_base_currency_codes_work_for_typed_actions(currency: str):
+    action = ActionDraft.model_validate(
+        {
+            "project_id": str(PROJECT_ID),
+            "action_domain": "reporting",
+            "action_type": "report.preview",
+            "intent": "Preview a report",
+            "rationale": "Verify the shared currency contract",
+            "expected_effect": "An internal preview",
+            "estimated_cost_minor": 100,
+            "currency": currency,
+            "risk_score": 5,
+            "rollback_plan": "Discard preview",
+        }
+    )
+
+    assert action.currency == currency
+
+
+@pytest.mark.parametrize("currency", ["US", "usd", "A" * 13])
+def test_currency_code_rejects_unbounded_or_noncanonical_values(currency: str):
+    with pytest.raises(ValueError):
+        ActionDraft.model_validate(
+            {
+                "project_id": str(PROJECT_ID),
+                "action_domain": "reporting",
+                "action_type": "report.preview",
+                "intent": "Preview a report",
+                "rationale": "Verify the shared currency contract",
+                "expected_effect": "An internal preview",
+                "estimated_cost_minor": 100,
+                "currency": currency,
+                "risk_score": 5,
+                "rollback_plan": "Discard preview",
+            }
+        )
+
+
+@pytest.mark.skipif(
+    not os.getenv("RLS_TEST_DATABASE_URL"),
+    reason="RLS_TEST_DATABASE_URL is required for PostgreSQL integration",
+)
+def test_postgres_c1_currency_migration_and_guarded_rollback():
+    psycopg = pytest.importorskip("psycopg")
+    database_url = os.environ["RLS_TEST_DATABASE_URL"]
+    extended_campaign = "36363636-3636-4636-8636-363636363636"
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        _prepare_database(connection)
+        connection.execute(SECURITY_MIGRATION.read_text(encoding="utf-8"))
+        for dependency in C1_DEPENDENCY_MIGRATIONS:
+            connection.execute(dependency.read_text(encoding="utf-8"))
+        migration = MIGRATION.read_text(encoding="utf-8")
+        rollback = ROLLBACK.read_text(encoding="utf-8")
+        connection.execute(migration)
+        connection.execute(migration)
+
+        column_shapes = connection.execute(
+            """
+            SELECT table_name, data_type, character_maximum_length
+            FROM information_schema.columns
+            WHERE table_schema='public'
+              AND (
+                (table_name='campaigns' AND column_name='budget_currency')
+                OR
+                (table_name='action_proposals' AND column_name='currency')
+              )
+            ORDER BY table_name
+            """
+        ).fetchall()
+        assert column_shapes == [
+            ("action_proposals", "character varying", 12),
+            ("campaigns", "character varying", 12),
+        ]
+
+        _create_domain(connection)
+        connection.execute("SET ROLE service_role")
+        try:
+            connection.execute(
+                """
+                INSERT INTO campaigns (
+                    id, workspace_id, project_id, monetization_model_key,
+                    name, objective, primary_conversion_key,
+                    conversion_schema, budget_minor, budget_currency
+                ) VALUES (
+                    %s,%s,%s,'CPL','USDT rollback guard',
+                    'Verify extended currency guard','LEAD','{}'::jsonb,
+                    100,'USDT'
+                )
+                """,
+                (
+                    extended_campaign,
+                    DATABASE_WORKSPACE_ID,
+                    PROJECT_ID,
+                ),
+            )
+        finally:
+            connection.execute("RESET ROLE")
+
+        with pytest.raises(psycopg.Error, match="extended currency data"):
+            connection.execute(rollback)
+
+        connection.execute(
+            "DELETE FROM campaigns WHERE id=%s",
+            (extended_campaign,),
+        )
+        connection.execute(rollback)
+        connection.execute(rollback)
+
+        restored_shapes = connection.execute(
+            """
+            SELECT table_name, data_type, character_maximum_length
+            FROM information_schema.columns
+            WHERE table_schema='public'
+              AND (
+                (table_name='campaigns' AND column_name='budget_currency')
+                OR
+                (table_name='action_proposals' AND column_name='currency')
+              )
+            ORDER BY table_name
+            """
+        ).fetchall()
+        assert restored_shapes == [
+            ("action_proposals", "character", 3),
+            ("campaigns", "character", 3),
+        ]
 
 
 @pytest.mark.skipif(
@@ -514,6 +752,11 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
             "reporting": "L2_BOUNDED_AUTONOMY",
         },
         "approved_runbooks": ["runbook.checklist"],
+        "budget_envelope": {
+            "limit_minor": 10000,
+            "currency": "USDT",
+            "period": "campaign",
+        },
         "reporting_schedule": "daily",
         "prohibited_actions": [],
     }
@@ -544,6 +787,8 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
             "objective": "Generate leads",
             "primary_conversion_key": "LEAD",
             "conversion_schema": {"type": "lead"},
+            "budget_minor": 10000,
+            "budget_currency": "USDT",
         },
         "initial_policy": policy,
         "policy_reason": "C1 atomic bootstrap",
@@ -635,7 +880,7 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 FROM propose_action_c1(
                     %s,gen_random_uuid(),%s,%s,%s,'reporting','report.preview',
                     'Preview report','Bounded report','Internal preview',
-                    '{}'::jsonb,0,NULL,10,'{}'::jsonb,'Discard preview',
+                    '{}'::jsonb,100,'USDT',10,'{}'::jsonb,'Discard preview',
                     %s,'c1-l2'
                 )
                 """,
@@ -648,6 +893,11 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 ),
             ).fetchone()
             assert l2 == ("needs_approval", "explicit_approval_required")
+            assert connection.execute(
+                "SELECT estimated_cost_minor, currency "
+                "FROM action_proposals WHERE id=%s",
+                (l2_action,),
+            ).fetchone() == (100, "USDT")
             with pytest.raises(psycopg.Error, match="owner or admin"):
                 connection.execute(
                     """
@@ -713,10 +963,11 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                 )
             assert connection.execute(
                 """
-                SELECT status FROM propose_action_c1(
+                SELECT status, policy_decision->>'reason'
+                FROM propose_action_c1(
                     %s,gen_random_uuid(),%s,%s,%s,'reporting','report.preview',
                     'High risk','High risk proposal','Internal preview',
-                    '{}'::jsonb,0,NULL,80,'{}'::jsonb,'Discard preview',
+                    '{}'::jsonb,1,'USD',80,'{}'::jsonb,'Discard preview',
                     %s,'c1-high-risk'
                 )
                 """,
@@ -727,7 +978,10 @@ def test_postgres_c1_policy_pause_retry_and_atomic_project_bootstrap():
                     project_thread,
                     OWNER_ID,
                 ),
-            ).fetchone() == ("needs_approval",)
+            ).fetchone() == (
+                "needs_approval",
+                "mixed_currency_requires_exchange_rate",
+            )
             with pytest.raises(psycopg.Error, match="owner decision"):
                 connection.execute(
                     """

@@ -62,7 +62,7 @@ describe('OrchestratorPanel C1 contracts', () => {
       [/^GEO$/, 'DE'],
       [/^Язык$/, 'de'],
       [/Бюджет/, '250000'],
-      [/^Валюта$/, 'EUR'],
+      [/^Валюта$/, 'USDT'],
       [/Prohibited actions/, 'external.publish,external.spend,account.delete'],
     ]
     for (const [label, value] of changes) {
@@ -114,8 +114,9 @@ describe('OrchestratorPanel C1 contracts', () => {
       monetization_model_key: 'SUBSCRIPTION',
       primary_conversion_key: 'PURCHASE',
       budget_minor: 250000,
-      budget_currency: 'EUR',
+      budget_currency: 'USDT',
     })
+    expect(intake.initial_policy.budget_envelope.currency).toBe('USDT')
   })
 
   it('shows the complete action lifecycle and role-bounds approval', async () => {
@@ -132,7 +133,7 @@ describe('OrchestratorPanel C1 contracts', () => {
         rationale: 'Incident is resolved',
         expected_effect: 'Processing resumes',
         estimated_cost_minor: 500,
-        currency: 'EUR',
+        currency: 'USDT',
         risk_score: 85,
         autonomy_level: 'L3_EMERGENCY_CONTROL',
         evidence: { incident: 'INC-1' },
@@ -168,6 +169,8 @@ describe('OrchestratorPanel C1 contracts', () => {
       expect(await screen.findByText(label)).toBeTruthy()
     }
     expect(screen.getByText('Waiting for owner')).toBeTruthy()
+    expect(screen.getByText('500 minor units (USDT)')).toBeTruthy()
+    expect(screen.queryByText('500 USDT')).toBeNull()
     expect(screen.getByRole('button', { name: 'Подтвердить' }).disabled).toBe(true)
     expect(screen.getByText(/роль editor недостаточна/)).toBeTruthy()
   })
