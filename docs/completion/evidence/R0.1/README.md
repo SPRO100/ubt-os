@@ -17,6 +17,8 @@ This directory contains repository-level evidence for R0.1 only.
   criterion registry finding and remediation.
 - `independent-audit-iteration-6.md` records the feature-only `baseSha`
   replay finding and fork-point binding remediation.
+- `independent-audit-iteration-8.md` records the procedural audit-report
+  verification, authorization-binding and evidence wording findings.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR
@@ -26,13 +28,18 @@ head:
 - `independent-audit/architecture-security`;
 - `independent-audit/testing-evidence`.
 
-Each context requires a distinct allowlisted publisher and unique durable
-HTTPS evidence target. GitHub statuses are appendable rather than immutable,
-so a later failure/error supersedes an earlier success.
+Each context requires a trusted transport publisher and a unique canonical
+GitHub PR-comment target. In `procedural_fail_closed` mode the same repository
+operator may transport all reports; that identity is not an auditor identity.
+Each dereferenced comment must contain a machine-verifiable envelope with a
+distinct auditor-session ID, audit class, exact head/base SHAs, verdict and
+unresolved-finding counts. Fragment/query aliases of one resource do not count
+as distinct evidence. GitHub statuses are appendable rather than immutable, so
+a later failure/error supersedes an earlier success.
 
 Those external statuses may resolve an in-tree
 `pending_external_exact_head_attestation` disposition without editing the
-audited tree. A status on another SHA, a PR comment, a mock, a fixture or this
-documentation alone is not final evidence.
+audited tree. A status on another SHA, an unvalidated PR comment, a mock, a
+fixture or this documentation alone is not final evidence.
 
 No file in this directory is E2, E3 or E4 evidence.

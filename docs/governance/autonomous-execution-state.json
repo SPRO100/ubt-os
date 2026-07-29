@@ -87,6 +87,8 @@
     "mode": "procedural_fail_closed",
     "ownerAuthorized": true,
     "ownerAuthorizationDate": "2026-07-29",
+    "authorizationSha": "786dd1bff6c01b8cf307759c2b9b8fecadf39310",
+    "authorizationSource": "docs/governance/R0.1-autonomous-platform-control-amendment.md",
     "repository": "SPRO100/ubt-os",
     "exactHeadGateRequired": true,
     "directPushesProhibited": true,

@@ -332,9 +332,16 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         requested,
     ) == {"pull_request": complete}
 
+    audit_comments: dict[int, dict] = {}
+
     def fake_gh_json(endpoint: str) -> dict:
         if endpoint.startswith("repos/SPRO100/ubt-os/actions/runs?"):
             return {"workflow_runs": actions_runs}
+        if "/issues/comments/" in endpoint:
+            comment_id = int(endpoint.rsplit("/", 1)[1])
+            if comment_id not in audit_comments:
+                raise RuntimeError("audit comment is unreachable")
+            return audit_comments[comment_id]
         suffix = endpoint.split("/actions/runs/", 1)[1]
         run_id = int(suffix.split("/", 1)[0])
         attempt = int(suffix.split("/attempts/", 1)[1].split("/", 1)[0])
@@ -350,22 +357,84 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         context: f"auditor-{index}"
         for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
     }
-    passing_audits = [
-        {
+    base_sha = "c" * 40
+
+    def audit_fixture(
+        context: str,
+        index: int,
+        publisher: str,
+        session: str,
+    ) -> dict:
+        comment_id = 9000 + index
+        target = (
+            "https://github.com/SPRO100/ubt-os/pull/63"
+            f"#issuecomment-{comment_id}"
+        )
+        envelope = {
+            "schemaVersion": "1.0",
+            "auditClass": module.AUDIT_CLASSES[context],
+            "auditorSessionId": session,
+            "auditedSha": requested,
+            "baseSha": base_sha,
+            "verdict": "pass",
+            "unresolvedFindings": {
+                "critical": 0,
+                "high": 0,
+                "specification": 0,
+            },
+            "summary": f"Independent {context} audit passed.",
+        }
+        audit_comments[comment_id] = {
+            "html_url": target,
+            "user": {"login": publisher},
+            "body": (
+                "<!-- UBT-OS-AUDIT-ATTESTATION\n"
+                f"{json.dumps(envelope)}\n-->\n"
+                "## Independent audit report\n\nEvidence reviewed independently."
+            ),
+        }
+        return {
             "id": index,
             "context": context,
             "state": "success",
-            "target_url": f"https://github.com/SPRO100/ubt-os/pull/63#audit-{index}",
-            "creator": {"login": publishers[context]},
+            "target_url": target,
+            "creator": {"login": publisher},
         }
+
+    def terminal_attestation(publisher_map: dict[str, str]) -> dict:
+        return {
+            "auditModel": "three_independent_subagent_sessions",
+            "transportIsAuditorIdentity": False,
+            "trustedTransportPublishers": publisher_map,
+        }
+
+    passing_audits = [
+        audit_fixture(
+            context,
+            index,
+            publishers[context],
+            f"server-auditor-session-{index}",
+        )
         for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
     ]
     module.validate_audit_statuses(
-        passing_audits, publishers, require_distinct_publishers=True
+        passing_audits,
+        terminal_attestation(publishers),
+        repo="SPRO100/ubt-os",
+        pr_number=63,
+        requested=requested,
+        base_sha=base_sha,
+        require_distinct_publishers=True,
     )
     with pytest.raises(RuntimeError, match="independent audits are incomplete"):
         module.validate_audit_statuses(
-            passing_audits[:-1], publishers, require_distinct_publishers=True
+            passing_audits[:-1],
+            terminal_attestation(publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=True,
         )
     with pytest.raises(RuntimeError, match="latest status is not success"):
         module.validate_audit_statuses(
@@ -377,7 +446,11 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                     "state": "failure",
                 }
             ],
-            publishers,
+            terminal_attestation(publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
             require_distinct_publishers=True,
         )
     duplicated_publishers = dict(publishers)
@@ -387,22 +460,32 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     with pytest.raises(RuntimeError, match="publishers are not distinct"):
         module.validate_audit_statuses(
             passing_audits,
-            duplicated_publishers,
+            terminal_attestation(duplicated_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
             require_distinct_publishers=True,
         )
     procedural_publishers = {
         context: "SPRO100" for context in module.REQUIRED_AUDITS
     }
     procedural_audits = [
-        {
-            **item,
-            "creator": {"login": "SPRO100"},
-        }
-        for item in passing_audits
+        audit_fixture(
+            context,
+            index + 10,
+            "SPRO100",
+            f"subagent-auditor-session-{index}",
+        )
+        for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
     ]
     module.validate_audit_statuses(
         procedural_audits,
-        procedural_publishers,
+        terminal_attestation(procedural_publishers),
+        repo="SPRO100/ubt-os",
+        pr_number=63,
+        requested=requested,
+        base_sha=base_sha,
         require_distinct_publishers=False,
     )
     duplicated_targets = json.loads(json.dumps(procedural_audits))
@@ -410,9 +493,111 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     with pytest.raises(RuntimeError, match="evidence target is not independent"):
         module.validate_audit_statuses(
             duplicated_targets,
-            procedural_publishers,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
             require_distinct_publishers=False,
         )
+    fragment_alias = json.loads(json.dumps(procedural_audits))
+    fragment_alias[0]["target_url"] = (
+        "https://github.com/SPRO100/ubt-os/pull/63#audit-1"
+    )
+    with pytest.raises(RuntimeError, match="not a canonical PR comment"):
+        module.validate_audit_statuses(
+            fragment_alias,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    query_alias = json.loads(json.dumps(procedural_audits))
+    query_alias[0]["target_url"] = (
+        f"{query_alias[0]['target_url']}?duplicate=1"
+    )
+    with pytest.raises(RuntimeError, match="not a canonical PR comment"):
+        module.validate_audit_statuses(
+            query_alias,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    missing_model = terminal_attestation(procedural_publishers)
+    missing_model.pop("auditModel")
+    with pytest.raises(RuntimeError, match="audit model"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            missing_model,
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    false_identity = terminal_attestation(procedural_publishers)
+    false_identity["transportIsAuditorIdentity"] = True
+    with pytest.raises(RuntimeError, match="incorrectly represented"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            false_identity,
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    unreachable = json.loads(json.dumps(procedural_audits))
+    unreachable[0]["target_url"] = (
+        "https://github.com/SPRO100/ubt-os/pull/63#issuecomment-999999"
+    )
+    with pytest.raises(RuntimeError, match="unreachable"):
+        module.validate_audit_statuses(
+            unreachable,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    first_comment_id = int(
+        procedural_audits[0]["target_url"].rsplit("issuecomment-", 1)[1]
+    )
+    valid_first_comment = json.loads(json.dumps(audit_comments[first_comment_id]))
+    audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
+        "body"
+    ].replace("subagent-auditor-session-1", "bad")
+    with pytest.raises(RuntimeError, match="session ID"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    audit_comments[first_comment_id] = valid_first_comment
+    audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
+        "body"
+    ].replace(requested, "b" * 40)
+    with pytest.raises(RuntimeError, match="audited SHA mismatch"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    audit_comments[first_comment_id] = valid_first_comment
 
     state = {"branch": "codex/r00-spec-traceability"}
     pr = {
@@ -698,3 +883,37 @@ def test_platform_control_amendment_preserves_runtime_boundaries() -> None:
     assert "RG-01 through RG-22" in amendment
     assert "DIR-001 through DIR-031" in amendment
     assert "production readiness from `NO-GO`" in amendment
+
+
+def test_platform_control_authorization_is_ancestry_and_baseline_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_platform_binding", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    state = json.loads(
+        (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
+    )
+    current_head = module._run("git", "rev-parse", "HEAD")
+    module.validate_platform_control_binding(state, current_head)
+
+    future = json.loads(json.dumps(state))
+    future["currentMilestone"] = "R1"
+    baseline = json.loads(json.dumps(state))
+    original_run = module._run
+
+    def bound_run(*args: str) -> str:
+        if args[:3] == ("git", "show", f"{future['baseSha']}:{module.EXECUTION_STATE_PATH}"):
+            return json.dumps(baseline)
+        return original_run(*args)
+
+    monkeypatch.setattr(module, "_run", bound_run)
+    module.validate_platform_control_binding(future, current_head)
+
+    mutated = json.loads(json.dumps(future))
+    mutated["repositoryPlatformControl"]["exactHeadGateRequired"] = False
+    with pytest.raises(RuntimeError, match="outside integration baseline"):
+        module.validate_platform_control_binding(mutated, current_head)

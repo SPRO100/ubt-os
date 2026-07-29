@@ -18,6 +18,11 @@ REQUIRED_AUDITS = {
     "independent-audit/architecture-security",
     "independent-audit/testing-evidence",
 }
+AUDIT_CLASSES = {
+    "independent-audit/specification": "specification",
+    "independent-audit/architecture-security": "architecture-security",
+    "independent-audit/testing-evidence": "testing-evidence",
+}
 PROTECTED_BRANCHES = {"main", "codex/repository-first-core"}
 PLATFORM_MODES = {"server_enforced", "procedural_fail_closed"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
@@ -26,9 +31,19 @@ EXPECTED_CI_PATH = ".github/workflows/ci.yml"
 MILESTONE_REGISTRY_PATH = (
     "docs/governance/autonomous-milestone-evidence-registry.json"
 )
+EXECUTION_STATE_PATH = "docs/governance/autonomous-execution-state.json"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HTTPS_RE = re.compile(r"^https://", re.IGNORECASE)
 MILESTONE_RE = re.compile(r"^R(?:0\.1|[1-9])$")
+AUDIT_TARGET_RE = re.compile(
+    r"^https://github\.com/SPRO100/ubt-os/pull/(?P<pr>\d+)"
+    r"#issuecomment-(?P<comment>\d+)$"
+)
+AUDIT_ENVELOPE_RE = re.compile(
+    r"<!--\s*UBT-OS-AUDIT-ATTESTATION\s*(?P<json>\{.*?\})\s*-->",
+    re.DOTALL,
+)
+AUDITOR_SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{7,127}$")
 
 
 def _run(*args: str) -> str:
@@ -190,10 +205,26 @@ def validate_ancestry(state: dict[str, Any], requested: str) -> None:
 
 def validate_audit_statuses(
     statuses: list[dict[str, Any]],
-    trusted_transport_publishers: dict[str, str | None],
+    terminal_attestation: dict[str, Any],
     *,
+    repo: str,
+    pr_number: int,
+    requested: str,
+    base_sha: str,
     require_distinct_publishers: bool,
 ) -> None:
+    _require(
+        terminal_attestation.get("auditModel")
+        == "three_independent_subagent_sessions",
+        "independent audit model is missing or invalid",
+    )
+    _require(
+        terminal_attestation.get("transportIsAuditorIdentity") is False,
+        "transport identity is incorrectly represented as auditor identity",
+    )
+    trusted_transport_publishers = terminal_attestation.get(
+        "trustedTransportPublishers"
+    ) or {}
     _require(
         set(trusted_transport_publishers) == REQUIRED_AUDITS,
         "trusted audit transport publisher mapping is incomplete",
@@ -218,16 +249,61 @@ def validate_audit_statuses(
             latest[context] = item
     _require(set(latest) == REQUIRED_AUDITS, "independent audits are incomplete")
     targets: set[str] = set()
+    sessions: set[str] = set()
     for context, item in latest.items():
         _require(item.get("state") == "success", f"{context}: latest status is not success")
         target = item.get("target_url") or ""
-        _require(bool(HTTPS_RE.match(target)), f"{context}: durable HTTPS evidence target missing")
+        match = AUDIT_TARGET_RE.fullmatch(target)
+        _require(match is not None, f"{context}: audit target is not a canonical PR comment")
+        _require(int(match.group("pr")) == pr_number, f"{context}: audit target PR mismatch")
         _require(target not in targets, f"{context}: evidence target is not independent")
         targets.add(target)
         creator = (item.get("creator") or {}).get("login")
         _require(
             creator == trusted_transport_publishers[context],
             f"{context}: untrusted status transport publisher",
+        )
+        comment_id = match.group("comment")
+        comment = _gh_json(f"repos/{repo}/issues/comments/{comment_id}")
+        _require(comment.get("html_url") == target, f"{context}: audit target is unreachable or aliased")
+        _require(
+            (comment.get("user") or {}).get("login")
+            == trusted_transport_publishers[context],
+            f"{context}: report transport publisher mismatch",
+        )
+        body = comment.get("body") or ""
+        envelopes = list(AUDIT_ENVELOPE_RE.finditer(body))
+        _require(len(envelopes) == 1, f"{context}: audit report envelope missing or ambiguous")
+        try:
+            envelope = json.loads(envelopes[0].group("json"))
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"{context}: audit report envelope is invalid JSON") from exc
+        _require(envelope.get("schemaVersion") == "1.0", f"{context}: audit envelope schema mismatch")
+        _require(envelope.get("auditClass") == AUDIT_CLASSES[context], f"{context}: audit class mismatch")
+        session = envelope.get("auditorSessionId") or ""
+        _require(
+            bool(AUDITOR_SESSION_RE.fullmatch(session)),
+            f"{context}: auditor session ID is missing or invalid",
+        )
+        _require(session not in sessions, f"{context}: auditor session is not independent")
+        sessions.add(session)
+        _require(envelope.get("auditedSha") == requested, f"{context}: audited SHA mismatch")
+        _require(envelope.get("baseSha") == base_sha, f"{context}: audited base SHA mismatch")
+        _require(envelope.get("verdict") == "pass", f"{context}: report verdict is not pass")
+        findings = envelope.get("unresolvedFindings") or {}
+        for severity in ("critical", "high", "specification"):
+            _require(
+                findings.get(severity) == 0,
+                f"{context}: unresolved {severity} findings remain",
+            )
+        _require(
+            isinstance(envelope.get("summary"), str)
+            and bool(envelope["summary"].strip()),
+            f"{context}: report summary is missing",
+        )
+        _require(
+            "## Independent audit report" in body,
+            f"{context}: human-readable audit report is missing",
         )
 
 
@@ -271,6 +347,43 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
             "procedural mode over-authorizes main merge",
         )
     return mode
+
+
+def validate_platform_control_binding(state: dict[str, Any], requested: str) -> None:
+    control = state["repositoryPlatformControl"]
+    authorization_sha = control.get("authorizationSha") or ""
+    authorization_source = control.get("authorizationSource") or ""
+    _require(
+        bool(SHA_RE.fullmatch(authorization_sha)),
+        "platform-control authorization SHA is invalid",
+    )
+    _require(
+        authorization_source
+        == "docs/governance/R0.1-autonomous-platform-control-amendment.md",
+        "platform-control authorization source is invalid",
+    )
+    _require(
+        _run("git", "cat-file", "-t", authorization_sha) == "commit",
+        "platform-control authorization SHA is not a commit",
+    )
+    _require(
+        _is_ancestor(authorization_sha, requested),
+        "platform-control authorization is not in PR history",
+    )
+    amendment = _run("git", "show", f"{authorization_sha}:{authorization_source}")
+    _require(
+        "OWNER AUTHORIZED" in amendment
+        and f"`{control['mode']}`" in amendment,
+        "platform-control authorization source does not authorize the selected mode",
+    )
+    if state["currentMilestone"] != "R0.1":
+        baseline = json.loads(
+            _run("git", "show", f"{state['baseSha']}:{EXECUTION_STATE_PATH}")
+        )
+        _require(
+            baseline.get("repositoryPlatformControl") == control,
+            "feature branch changed platform control outside integration baseline",
+        )
 
 
 def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
@@ -524,12 +637,17 @@ def validate(args: argparse.Namespace) -> None:
     validate_identity(pr, remote, base_remote, state, requested)
     validate_base_binding(pr, state, requested)
     validate_ancestry(state, requested)
+    validate_platform_control_binding(state, requested)
 
     statuses = _gh_json(f"repos/{args.repo}/commits/{requested}/status")["statuses"]
     mode = validate_platform_control_state(state)
     validate_audit_statuses(
         statuses,
-        state["terminalAttestation"]["trustedTransportPublishers"],
+        state["terminalAttestation"],
+        repo=args.repo,
+        pr_number=args.pr,
+        requested=requested,
+        base_sha=state["baseSha"],
         require_distinct_publishers=mode == "server_enforced",
     )
     validate_ci_matrix(exact_head_ci_matrix(args.repo, requested))

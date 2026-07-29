@@ -279,7 +279,8 @@ combination of:
 1. that immutable tree;
 2. exact-head GitHub CI/check runs;
 3. the latest trusted-transport exact-head independent audit statuses and
-   their distinct durable evidence targets;
+   their distinct, dereferenceable GitHub PR-comment evidence targets with
+   machine-verifiable auditor-session envelopes;
 4. the owner-approved repository platform-control mode;
 5. PR state and merge metadata.
 
@@ -305,6 +306,10 @@ milestone merge it must prove all of the following against GitHub:
 - the latest value of all three independent audit contexts is successful on
   the exact head, has a unique durable HTTPS evidence target and comes from
   the allowlisted transport publisher for that audit class;
+- each evidence target is one canonical GitHub PR comment with no query or
+  alias, can be dereferenced through the GitHub API and contains exactly one
+  envelope binding audit class, unique auditor-session ID, exact head/base
+  SHAs, PASS verdict and zero unresolved critical/high/specification findings;
 - the selected repository platform-control mode is explicitly
   owner-authorized and truthfully represented;
 - in `server_enforced` mode, `main` and `codex/repository-first-core` have
@@ -317,6 +322,9 @@ milestone merge it must prove all of the following against GitHub:
   push and PR CI pass, three separate auditor-session reports are published,
   the gate command passes immediately before merge and the operator merges
   only the audited PR into `codex/repository-first-core`;
+- the selected platform-control authorization commit/source is in the audited
+  ancestry; after R0.1, every feature branch must exactly inherit that control
+  from its integration `baseSha` and cannot self-declare a mode change;
 - repository identity, origin, PR number/URL/base/head and remote head match
   the pinned `SPRO100/ubt-os` trust domain;
 - `baseSha` belongs to remote integration history and equals the exact
@@ -369,9 +377,16 @@ their conclusions before independently finishing.
 
 Each audit context records a trusted transport publisher in the execution
 state. The gate uses the latest status ID for each context, rejects a later
-failure/error, rejects a non-HTTPS or duplicated evidence target and rejects a
-transport-publisher mismatch. The three audit reports must identify three
-separate auditor sessions and independently state the exact audited SHA.
+failure/error and accepts only a canonical comment target of the form
+`https://github.com/SPRO100/ubt-os/pull/<PR>#issuecomment-<ID>`. It
+dereferences the comment and validates exactly one `UBT-OS-AUDIT-ATTESTATION`
+JSON envelope containing the audit class, unique auditor-session ID, exact
+audited and base SHAs, PASS verdict, zero unresolved
+critical/high/specification findings and a non-empty summary. Query aliases,
+arbitrary fragments, duplicate IDs, unreachable comments, publisher mismatch
+or malformed/contradictory envelopes fail closed. The three audit reports must
+identify three separate auditor sessions and independently state the exact
+audited SHA.
 The repository operator may publish all three reports and statuses: transport
 identity is not auditor identity and must not be presented as such.
 
@@ -394,7 +409,10 @@ Two platform-control modes are defined:
    ancestry. Direct/force pushes and merging any other SHA are forbidden by
    this governance protocol.
 
-Changing modes, buying a plan, making the repository public or creating
+The R0.1 authorization commit and amendment path are pinned in execution
+state. Every R1–R9 feature branch loads platform control from its trusted
+integration `baseSha`; a feature-tree change to the mode or authorization is
+rejected. Changing modes, buying a plan, making the repository public or creating
 publisher apps remains an external owner decision. Lack of paid branch
 protection does not by itself block repository-only work in the explicitly
 authorized `procedural_fail_closed` mode. Neither mode authorizes `main`
@@ -403,9 +421,10 @@ E2/E3/E4 claim.
 
 The PR begins as Draft. It may become ready only after the immutable evidence
 tree, exact-head CI and all three audit statuses pass. The ready transition
-does not alter the Git tree. A successful protected merge into the integration
-branch activates the next repository-only milestone; it does not authorize a
-merge to `main`, Runtime work or any E2/E3/E4 claim.
+does not alter the Git tree. A gate-approved procedural or server-enforced
+merge into the integration branch activates the next repository-only
+milestone; it does not authorize a merge to `main`, Runtime work or any
+E2/E3/E4 claim.
 
 ## 9. Evidence boundary
 
