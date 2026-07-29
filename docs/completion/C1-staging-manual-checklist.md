@@ -461,8 +461,8 @@ This stage is mandatory before E2 can be completed, but it must remain last.
   environment is destroyed, and remove only E2-prefixed Redis/test rows.
 
 Phase C1 E2 is `DEFERRED BY OWNER` and remains unpassed until all ten scenarios
-have real staging evidence. This checklist does not authorize the next Core
-slice, merge, or production deployment.
+have real staging evidence. This checklist does not authorize Phase C2, the next
+Core slice, merge, or production deployment.
 
 ## Official references
 
