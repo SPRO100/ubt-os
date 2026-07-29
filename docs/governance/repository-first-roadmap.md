@@ -6,9 +6,14 @@ Owner acceptance date: 2026-07-29
 Audited governance SHA:
 `4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
 
-This approval authorizes the repository-first order of work. It does not
-automatically authorize starting any Core milestone. Every milestone still
-requires a separate explicit owner authorization naming its scope.
+Autonomous execution amendment status:
+**PROPOSED — INDEPENDENT AUDIT REQUIRED BEFORE ACTIVATION**
+
+This approval authorizes the repository-first order of work. The later owner
+authorization recorded in
+`docs/governance/autonomous-ralph-loop-protocol.md` pre-authorizes continuous
+repository-only R1–R9 execution only after the R0.1/protocol activation gate
+passes. R11 and Runtime work remain separately owner-authorized.
 
 This roadmap applies
 `docs/governance/repository-first-governing-spec.md` to Completion Phases
@@ -521,8 +526,12 @@ cannot remove, bypass or satisfy any of these 22 gates.
 
 ## 6. Approval boundary
 
-This roadmap is a planning artifact. The next repository Core milestone starts
-only after the owner separately authorizes that milestone and names its scope.
+This roadmap is a planning artifact. R1 starts only after R0.1 and the
+Autonomous Ralph Loop Protocol pass independent audit and R0.1 is merged into
+`codex/repository-first-core`. After activation, R1–R9 advance under the
+protocol without a new owner confirmation; every milestone still requires its
+own Draft PR, full E1 evidence and independent audit. R11 and Runtime work
+remain separately owner-authorized.
 
 ## 7. Branch and PR strategy
 
@@ -536,14 +545,13 @@ may amend the frozen branch, and it requires its own review.
 
 The repository flow is:
 
-1. The owner separately authorizes creation of an integration branch, for
-   example `codex/repository-first-core`, from the final accepted governance
-   HEAD.
+1. The owner authorized `codex/repository-first-core` from the final accepted
+   governance freeze HEAD.
 2. Each milestone R1–R9 and future R11 uses a separate feature branch and separate Draft PR
    whose base is the integration branch.
 3. A milestone PR contains one milestone only.
-4. Merge into the integration branch requires green E1 checks, an independent
-   E1 audit, and separate owner approval.
+4. Merge into the integration branch requires green E1 checks, all three
+   independent audits and the Autonomous Ralph Loop PASS gate.
 5. A milestone merge records repository integration only; it is not a deploy
    and does not satisfy E2, E3, E4, or production readiness.
 6. Merge of the integration branch or PR #62 into `main` remains prohibited
@@ -552,8 +560,8 @@ The repository flow is:
 7. Before server connection, the combined release candidate undergoes ancestry
    verification, reconciliation, and final review.
 
-This approved roadmap does not authorize creating the integration branch or
-starting R1.
+The integration branch exists at the accepted governance freeze. R1 remains
+blocked until the R0.1/protocol activation gate passes and R0.1 is integrated.
 
 ## 8. Release-candidate SHA policy
 

@@ -27,6 +27,9 @@ byte-for-byte identical to the package copy.
 - `docs/design/dashboard-v4-reference-inventory.json` records hashes and
   metadata for visual files in the exact source package. Inventory presence is
   not approval to use a visual source.
+- `docs/governance/autonomous-ralph-loop-protocol.md` records the owner's
+  limited advance authorization for repository-only R1–R9 execution after its
+  independent activation audit. It does not authorize R11 or Runtime work.
 
 ## Precedence
 

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "1.0",
+  "updatedAtUtc": "2026-07-29T18:00:00Z",
+  "currentMilestone": "R0.1",
+  "ralphPhase": "local_validation_complete",
+  "branch": "codex/r00-spec-traceability",
+  "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
+  "implementationSha": "a047ed0ed303b06ff8217a1997515de3be3b0797",
+  "lastVerifiedSha": "a047ed0ed303b06ff8217a1997515de3be3b0797",
+  "integrationSha": null,
+  "pullRequest": {
+    "number": 63,
+    "url": "https://github.com/SPRO100/ubt-os/pull/63",
+    "base": "codex/repository-first-core",
+    "head": "codex/r00-spec-traceability",
+    "draft": true
+  },
+  "iteration": 2,
+  "milestoneRequirements": [
+    "immutable canonical v3/v4 baseline",
+    "91 unique traceability requirements",
+    "22 mandatory initial runtime gates",
+    "31 Deferred Infrastructure Register items",
+    "five roadmap gaps resolved by owner amendment",
+    "hash-verified Dashboard V4 reference inventory",
+    "persistent autonomous Ralph Loop protocol and restart state",
+    "independent specification, architecture/security and testing/evidence audits"
+  ],
+  "e1Exclusions": [
+    "R1 implementation before R0.1 and protocol PASS",
+    "R11 SaaS Productization",
+    "E2, E3 or E4 acceptance",
+    "staging or production deployment",
+    "external resources, credentials, providers, publications or feature flags"
+  ],
+  "testStatus": {
+    "previousHead": "pass",
+    "previousPushCiRun": 30477502902,
+    "previousPullRequestCiRun": 30477507552,
+    "currentDiffLocal": "pass: 481 passed, 15 environment-dependent skipped; governance tests 5 passed",
+    "currentHeadPushCi": "pending",
+    "currentHeadPullRequestCi": "pending"
+  },
+  "independentAuditStatus": {
+    "specification": "pending",
+    "architectureSecurity": "pending",
+    "testingEvidence": "pending",
+    "auditedSha": null
+  },
+  "openFindings": [],
+  "deferredTasks": [
+    "DIR-001 through DIR-031 remain governed by their real closure criteria",
+    "C1 E2 remains DEFERRED BY OWNER, mandatory and unpassed",
+    "all external providers and Runtime work remain pending",
+    "R11 remains future and separately owner-authorized"
+  ],
+  "nextStep": "Commit and push the protocol, wait for exact-head CI, then run three independent audits on the exact PR head.",
+  "blockers": [],
+  "productionReadiness": "NO-GO"
+}
