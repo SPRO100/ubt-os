@@ -1,8 +1,8 @@
 {
   "phase": "C1",
-  "commit_sha": "bcc15c6f9fa05deeb3d4334049490644dcf4bf78",
+  "commit_sha": "8af6a8a3dec589b66f843bdecb2fada400e84dfc",
   "environment": "test",
-  "generated_at_utc": "2026-07-29T09:37:13Z",
+  "generated_at_utc": "2026-07-29T10:33:26Z",
   "operator": "Codex local repository operator",
   "criteria": [
     {
@@ -11,7 +11,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "repository-checks.md",
-      "notes": "Dialogue-to-project path and complete editable intake pass E1; real staging UI/API evidence is unavailable."
+      "notes": "Dialogue-to-project path, editable intake and USDT/USD/RUB CurrencyCode contracts pass E1; real staging UI/API evidence is unavailable."
     },
     {
       "id": "C1-AC-02",
@@ -19,7 +19,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Atomic project, market, campaign and policy creation passes PostgreSQL 16 CI; staging evidence is pending."
+      "notes": "Atomic project, market, USDT campaign and policy creation plus currency migration/guarded rollback pass PostgreSQL 16 CI; staging evidence is pending."
     },
     {
       "id": "C1-AC-03",
@@ -27,7 +27,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
-      "notes": "Duplicate and replay controls pass E1 on browser and Telegram paths; staging replay is pending."
+      "notes": "Duplicate/replay and mixed-currency uncertainty controls pass E1 on browser and Telegram paths; staging replay is pending."
     },
     {
       "id": "C1-AC-04",
@@ -75,7 +75,7 @@
       "status": "blocked",
       "evidence_type": "automated",
       "artifact": "../../../../dashboard/src/v3/OrchestratorPanel.test.jsx",
-      "notes": "Conversation, audit and all lifecycle fields pass E1 UI/API tests; staging observation is pending."
+      "notes": "Conversation, audit, all lifecycle fields and honest minor-unit formatting pass E1 UI/API tests; staging observation is pending."
     },
     {
       "id": "C1-AC-10",

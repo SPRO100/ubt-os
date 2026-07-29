@@ -2,7 +2,7 @@
 
 Дата фиксации evidence: 2026-07-29
 
-Implementation SHA: `bcc15c6f9fa05deeb3d4334049490644dcf4bf78`
+Implementation SHA: `8af6a8a3dec589b66f843bdecb2fada400e84dfc`
 
 Ветка: `codex/c01-orchestrator-spine`
 
@@ -37,6 +37,21 @@ language/timezone, monetization model, source, offer, budget/currency, primary
 conversion, risk class, autonomy, prohibited actions и report schedule.
 Approval-bound bootstrap атомарно создаёт project, policy, market, source,
 offer, campaign и Project Brain snapshot без внешнего side effect.
+
+## Currency boundary
+
+Один typed `CurrencyCode` (`^[A-Z0-9]{3,12}$`) используется C1-контрактами
+project/campaign budget, policy budget envelope, action estimated cost и
+Strategy Idea cost. Базовые UI-валюты: USDT, USD и RUB. Migration 26 расширяет
+только `campaigns.budget_currency` и `action_proposals.currency` до
+`VARCHAR(12)`; guarded rollback отказывается сужать их при наличии кода длиннее
+трёх символов.
+
+Стоимость хранится и показывается как integer `minor units`; Dashboard не
+применяет неподтверждённую decimal precision, включая USDT. Если Strategy Lab
+получает разные валюты без exchange-rate snapshot, стоимость исключается из
+score, а response/context получают
+`mixed_currency_requires_exchange_rate`. C1 не загружает и не придумывает курс.
 
 ## Authorization
 
@@ -91,8 +106,8 @@ Content, publication, spending, external research и C2 handlers отсутст�
 ## Evidence и rollout boundary
 
 - E1: `PASS`, GitHub CI
-  [30302828089](https://github.com/SPRO100/ubt-os/actions/runs/30302828089),
-  479 backend/PostgreSQL tests, 40 Dashboard tests, green security job;
+  [30443958583](https://github.com/SPRO100/ubt-os/actions/runs/30443958583),
+  488 backend/PostgreSQL tests, 42 Dashboard tests, green security job;
 - E2: `BLOCKED`, staging не предоставлен;
 - E3: `NOT APPLICABLE`;
 - E4: `PENDING`.

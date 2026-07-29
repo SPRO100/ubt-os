@@ -1,20 +1,23 @@
 # C1 evidence
 
 Evidence зафиксирован для implementation SHA
-`bcc15c6f9fa05deeb3d4334049490644dcf4bf78`.
+`8af6a8a3dec589b66f843bdecb2fada400e84dfc`.
 
 ## E1 artifacts
 
 - `repository-checks.md` — sanitized checks и skipped disclosure.
 - `manifest.json` — status каждого C1 acceptance criterion.
 - GitHub CI
-  [30302828089](https://github.com/SPRO100/ubt-os/actions/runs/30302828089)
+  [30443958583](https://github.com/SPRO100/ubt-os/actions/runs/30443958583)
   — test, dashboard и security jobs зелёные.
 - PostgreSQL/authorization/retry/parity:
   `tests/test_orchestrator_integration_spine.py`.
 - API role matrix: `tests/test_orchestrator_control_api.py`.
 - Telegram parity: `tests/test_telegram_v2.py`.
 - Dashboard intake/lifecycle: `dashboard/src/v3/OrchestratorPanel.test.jsx`.
+- Currency contracts, mixed-currency scoring and PostgreSQL migration/rollback:
+  `tests/test_orchestrator_integration_spine.py`.
+- Minor-unit Dashboard formatter: `dashboard/src/v3/money.test.js`.
 - Staging execution plan: `docs/completion/C1-staging-plan.md`.
 
 ## Evidence boundary
