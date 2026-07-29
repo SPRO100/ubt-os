@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "c01d550650e28381eb77dbbe15c38c844b8ad17a",
+  "commit_sha": "f54c8f541e1d14d7037140a9132dfb19710cd378",
   "environment": "test",
-  "generated_at_utc": "2026-07-30T01:25:00Z",
+  "generated_at_utc": "2026-07-29T21:52:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-11.md",
-      "notes": "Iteration 11 exposed last-key-wins in trusted repository/baseline/API JSON; unified strict parsing is committed and all three exact-head audits must repeat."
+      "artifact": "independent-audit-iteration-12.md",
+      "notes": "Iteration 12 exposed non-finite constants and numeric overflow in trusted JSON; strict finite-number parsing is committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",
