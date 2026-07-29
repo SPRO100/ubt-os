@@ -1,11 +1,11 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T22:55:00Z",
+  "updatedAtUtc": "2026-07-29T23:10:00Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "blocked_external_branch_protection_plan_gate",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "535ecfd335811fab2c8962fa7129949fb6b9aad5",
+  "implementationSha": "b6c2fc8421eb68d35916ef492b77baa184da7c8f",
   "lastVerifiedSha": "160e00dfa74e2b1e6cd7e826fc8827f9caffd4f1",
   "integrationSha": null,
   "pullRequest": {
@@ -56,10 +56,10 @@
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
     "remediationLocal": "pass: 487 passed, 15 environment-dependent skipped; Dashboard 42 passed, lint and build passed",
-    "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30483932179",
-    "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30483935884",
-    "currentHeadPushCi": "pending after authoritative registry state sync",
-    "currentHeadPullRequestCi": "pending after authoritative registry state sync"
+    "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
+    "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
+    "currentHeadPushCi": "pending after fork-point binding state sync",
+    "currentHeadPullRequestCi": "pending after fork-point binding state sync"
   },
   "independentAuditStatus": {
     "specification": "pass",
