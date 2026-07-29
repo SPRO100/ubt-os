@@ -21,6 +21,8 @@ This directory contains repository-level evidence for R0.1 only.
   verification, authorization-binding and evidence wording findings.
 - `independent-audit-iteration-9.md` records the one-time bootstrap replay,
   shallow-CI ancestry and boolean finding-count findings.
+- `independent-audit-iteration-10.md` records the duplicate JSON-key
+  contradiction finding after exact-head CI returned green.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR

@@ -589,6 +589,42 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             require_distinct_publishers=False,
         )
     audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
+    duplicate_cases = [
+        ('"verdict": "pass"', '"verdict": "fail", "verdict": "pass"'),
+        (
+            f'"auditedSha": "{requested}"',
+            f'"auditedSha": "{"b" * 40}", "auditedSha": "{requested}"',
+        ),
+        (
+            '"auditClass": "architecture-security"',
+            '"auditClass": "testing-evidence", '
+            '"auditClass": "architecture-security"',
+        ),
+        (
+            '"auditorSessionId": "subagent-auditor-session-1"',
+            '"auditorSessionId": "other-auditor-session", '
+            '"auditorSessionId": "subagent-auditor-session-1"',
+        ),
+        ('"critical": 0', '"critical": 7, "critical": 0'),
+    ]
+    for original, contradictory in duplicate_cases:
+        audit_comments[first_comment_id] = json.loads(
+            json.dumps(valid_first_comment)
+        )
+        audit_comments[first_comment_id]["body"] = audit_comments[
+            first_comment_id
+        ]["body"].replace(original, contradictory)
+        with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
+            module.validate_audit_statuses(
+                procedural_audits,
+                terminal_attestation(procedural_publishers),
+                repo="SPRO100/ubt-os",
+                pr_number=63,
+                requested=requested,
+                base_sha=base_sha,
+                require_distinct_publishers=False,
+            )
+    audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
     audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
         "body"
     ].replace(requested, "b" * 40)

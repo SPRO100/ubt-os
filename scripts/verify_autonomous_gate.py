@@ -66,6 +66,15 @@ def _require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
 def _is_ancestor(ancestor: str, descendant: str) -> bool:
     result = subprocess.run(
         ["git", "merge-base", "--is-ancestor", ancestor, descendant],
@@ -293,9 +302,14 @@ def validate_audit_statuses(
         envelopes = list(AUDIT_ENVELOPE_RE.finditer(body))
         _require(len(envelopes) == 1, f"{context}: audit report envelope missing or ambiguous")
         try:
-            envelope = json.loads(envelopes[0].group("json"))
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"{context}: audit report envelope is invalid JSON") from exc
+            envelope = json.loads(
+                envelopes[0].group("json"),
+                object_pairs_hook=_reject_duplicate_json_keys,
+            )
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise RuntimeError(
+                f"{context}: audit report envelope is invalid or contradictory JSON"
+            ) from exc
         _require(envelope.get("schemaVersion") == "1.0", f"{context}: audit envelope schema mismatch")
         _require(envelope.get("auditClass") == AUDIT_CLASSES[context], f"{context}: audit class mismatch")
         session = envelope.get("auditorSessionId") or ""
