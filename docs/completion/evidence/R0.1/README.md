@@ -19,6 +19,8 @@ This directory contains repository-level evidence for R0.1 only.
   replay finding and fork-point binding remediation.
 - `independent-audit-iteration-8.md` records the procedural audit-report
   verification, authorization-binding and evidence wording findings.
+- `independent-audit-iteration-9.md` records the one-time bootstrap replay,
+  shallow-CI ancestry and boolean finding-count findings.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR

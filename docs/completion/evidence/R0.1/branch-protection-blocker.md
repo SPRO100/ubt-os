@@ -2,6 +2,12 @@
 
 Date: 2026-07-29
 
+> **Historical evidence — superseded on 2026-07-29.** The GitHub API results
+> below remain factual, but the conclusion is no longer the active merge
+> policy. The owner authorized the bounded `procedural_fail_closed` repository
+> control in `docs/governance/R0.1-autonomous-platform-control-amendment.md`
+> without claiming server-side protection.
+
 Repository: `SPRO100/ubt-os` (private)
 
 Required branches:
@@ -26,7 +32,8 @@ No plan purchase, visibility change, public disclosure, branch rule, merge or
 repository content change was made by these failed API calls. No credential or
 secret value is recorded here.
 
-This is an external plan/privacy blocker, not an E1 PASS. Local hooks,
-documentation, CI that merely detects a direct push, or administrator intent
-cannot replace server-enforced protection. Safe default: keep the repository
-private, leave PR #63 Draft, do not merge and do not start R1.
+At the time this was an external plan/privacy blocker, not an E1 PASS. The
+current procedural control does not pretend to replace server enforcement; it
+uses exact-head identity/ancestry/CI, validated independent report envelopes
+and an immediate pre-merge gate under the later owner decision. Paid
+server-enforced hardening remains a separate future option.

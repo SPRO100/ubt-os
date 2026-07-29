@@ -253,6 +253,11 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
     assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
     assert module.EXPECTED_CI_NAME == "CI"
     assert module.EXPECTED_CI_PATH == ".github/workflows/ci.yml"
+    assert module.R01_BOOTSTRAP_PR == 63
+    assert module.R01_BOOTSTRAP_BRANCH == "codex/r00-spec-traceability"
+    assert module.R01_BOOTSTRAP_BASE == (
+        "4807f3ef304fdf9d66534fa9d55426042465eef6"
+    )
     assert module.MILESTONE_RE.fullmatch("R0.1")
     assert module.MILESTONE_RE.fullmatch("R9")
     assert not module.MILESTONE_RE.fullmatch("R11")
@@ -583,7 +588,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             base_sha=base_sha,
             require_distinct_publishers=False,
         )
-    audit_comments[first_comment_id] = valid_first_comment
+    audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
     audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
         "body"
     ].replace(requested, "b" * 40)
@@ -597,7 +602,21 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             base_sha=base_sha,
             require_distinct_publishers=False,
         )
-    audit_comments[first_comment_id] = valid_first_comment
+    audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
+    audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
+        "body"
+    ].replace('"critical": 0', '"critical": false')
+    with pytest.raises(RuntimeError, match="unresolved critical"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
 
     state = {"branch": "codex/r00-spec-traceability"}
     pr = {
@@ -815,6 +834,13 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     current_state = json.loads(
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
     )
+    module.validate_milestone_identity(current_state)
+    replayed_r01 = json.loads(json.dumps(current_state))
+    replayed_r01["branch"] = "codex/r01-masquerading-as-r00"
+    replayed_r01["pullRequest"]["number"] = 999
+    replayed_r01["pullRequest"]["head"] = replayed_r01["branch"]
+    with pytest.raises(RuntimeError, match="bootstrap identity"):
+        module.validate_milestone_identity(replayed_r01)
     report_path, manifest_path, locked_ids = module.validate_milestone_descriptor(
         current_state, registry
     )
@@ -917,3 +943,12 @@ def test_platform_control_authorization_is_ancestry_and_baseline_bound(
     mutated["repositoryPlatformControl"]["exactHeadGateRequired"] = False
     with pytest.raises(RuntimeError, match="outside integration baseline"):
         module.validate_platform_control_binding(mutated, current_head)
+
+
+def test_ci_fetches_history_required_by_authorization_ancestry() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
+    test_job = workflow.split("  test:", 1)[1].split("  security:", 1)[0]
+    assert "uses: actions/checkout@v4" in test_job
+    assert "fetch-depth: 0" in test_job

@@ -28,6 +28,9 @@ PLATFORM_MODES = {"server_enforced", "procedural_fail_closed"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
+R01_BOOTSTRAP_PR = 63
+R01_BOOTSTRAP_BRANCH = "codex/r00-spec-traceability"
+R01_BOOTSTRAP_BASE = "4807f3ef304fdf9d66534fa9d55426042465eef6"
 MILESTONE_REGISTRY_PATH = (
     "docs/governance/autonomous-milestone-evidence-registry.json"
 )
@@ -195,6 +198,21 @@ def validate_repository_binding(
     )
 
 
+def validate_milestone_identity(state: dict[str, Any]) -> None:
+    milestone = state.get("currentMilestone")
+    if milestone != "R0.1":
+        return
+    pr = state.get("pullRequest") or {}
+    _require(
+        pr.get("number") == R01_BOOTSTRAP_PR
+        and pr.get("base") == "codex/repository-first-core"
+        and pr.get("head") == R01_BOOTSTRAP_BRANCH
+        and state.get("branch") == R01_BOOTSTRAP_BRANCH
+        and state.get("baseSha") == R01_BOOTSTRAP_BASE,
+        "R0.1 bootstrap identity is invalid or replayed",
+    )
+
+
 def validate_ancestry(state: dict[str, Any], requested: str) -> None:
     for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
         value = state[field]
@@ -292,8 +310,9 @@ def validate_audit_statuses(
         _require(envelope.get("verdict") == "pass", f"{context}: report verdict is not pass")
         findings = envelope.get("unresolvedFindings") or {}
         for severity in ("critical", "high", "specification"):
+            count = findings.get(severity)
             _require(
-                findings.get(severity) == 0,
+                type(count) is int and count == 0,
                 f"{context}: unresolved {severity} findings remain",
             )
         _require(
@@ -350,6 +369,7 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
 
 
 def validate_platform_control_binding(state: dict[str, Any], requested: str) -> None:
+    validate_milestone_identity(state)
     control = state["repositoryPlatformControl"]
     authorization_sha = control.get("authorizationSha") or ""
     authorization_source = control.get("authorizationSource") or ""
@@ -502,6 +522,7 @@ def _criterion_prefix(milestone: str) -> str:
 def load_milestone_registry(root: Path, state: dict[str, Any]) -> dict[str, Any]:
     milestone = state["currentMilestone"]
     if milestone == "R0.1":
+        validate_milestone_identity(state)
         raw = (root / MILESTONE_REGISTRY_PATH).read_text(encoding="utf-8")
     else:
         raw = _run(
@@ -570,6 +591,7 @@ def validate_repository_evidence(
         state["ralphPhase"] == "awaiting_external_attestations",
         "state is not at the terminal pre-attestation phase",
     )
+    validate_milestone_identity(state)
     _require(state["openFindings"] == [], "state contains open findings")
     _require(state["blockers"] == [], "state contains unresolved blockers")
     validate_platform_control_state(state)
