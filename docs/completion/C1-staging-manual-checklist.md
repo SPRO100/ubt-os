@@ -2,12 +2,17 @@
 
 Status: **PREPARATION ONLY / NO DEPLOYMENT**
 
+This checklist is the current source of truth for initial C1 staging. If an
+older staging plan differs, this checklist controls.
+
 Target:
 
 - GitHub Environment: `c1-staging`;
 - allowed branch: `codex/c01-orchestrator-spine`;
-- accepted implementation SHA:
+- historical accepted C1 implementation SHA:
   `8af6a8a3dec589b66f843bdecb2fada400e84dfc`;
+- current preflight pin remains that historical SHA until a separate
+  owner-approved change designates the integration release-candidate SHA;
 - production host, secrets, data, DNS and Telegram bot are out of scope;
 - Phase C2 is out of scope.
 
@@ -152,9 +157,8 @@ container already defined by this repository, on the isolated staging VM.
   are deleted during cleanup.
 
 If a managed Redis is chosen later, it must be a distinct staging database
-with TLS (`rediss://`), authentication and a hard zero/spend cap. Redis Cloud
-Free does not currently offer TLS; do not place its unencrypted public
-endpoint into this staging.
+with TLS (`rediss://`), authentication, isolation and a separately approved
+cost ceiling. No managed Redis service is selected for initial C1 staging.
 
 ## 5. Configure GitHub Environment `c1-staging`
 
@@ -208,7 +212,7 @@ credential precondition.
 | `C1_STAGING_READY` | `false` or unset until every isolated resource, secret and variable is present; set exact `true` only to run the read-only host preflight |
 | `C1_STAGING_PURPOSE` | exact `isolated-c1-e2` |
 | `C1_STAGING_BRANCH` | exact `codex/c01-orchestrator-spine` |
-| `C1_IMPLEMENTATION_SHA` | exact accepted implementation SHA above |
+| `C1_IMPLEMENTATION_SHA` | exact owner-approved preflight SHA; currently the historical C1 implementation SHA above |
 | `C1_STAGING_HOSTNAME` | hostname only, no scheme/path |
 | `C1_STAGING_SSH_HOST` | staging VM IP or dedicated SSH hostname |
 | `C1_STAGING_SSH_PORT` | numeric, normally `22` |
@@ -307,7 +311,7 @@ The prepared workflow is
 - hard job guard:
   `refs/heads/codex/c01-orchestrator-spine`;
 - environment: exact `c1-staging`;
-- checkout: hardcoded accepted implementation SHA;
+- checkout: hardcoded current preflight SHA;
 - permissions: `contents: read`;
 - secrets: only names prefixed `C1_STAGING_`;
 - production `DEPLOY_*` and environment `production` are never referenced;
@@ -315,6 +319,11 @@ The prepared workflow is
   and listening ports;
 - no checkout from `main`, deploy, migration, flag activation or Telegram API
   call is present.
+
+The hardcoded checkout SHA and `C1_IMPLEMENTATION_SHA` may change only in a
+separate owner-approved update immediately before the Runtime track. The
+approved integration release-candidate SHA must then replace both pins, and
+all affected C1 scenarios must be rerun on that integrated SHA.
 
 GitHub's environment branch policy is a second independent restriction. The
 workflow job guard prevents the job from reaching the environment on another
@@ -333,13 +342,17 @@ GitHub Environment values are ready.
 1. After explicit owner confirmation, set `C1_STAGING_READY=true` and re-run
    the existing `C1 Staging Preflight` workflow. Stop on any failure. The
    preparation-only run does not satisfy this gate.
-2. Record UTC start time, operator, branch, workflow run ID and both SHAs.
-3. Transfer a `git archive` of the accepted implementation SHA. Do not
+2. Record UTC start time, operator, branch, workflow run ID, the approved
+   release-candidate SHA and relevant component implementation SHAs.
+3. Verify ancestry and reconciliation prove that historical C1 implementation
+   SHA `8af6a8a3dec589b66f843bdecb2fada400e84dfc` is present in the approved
+   release candidate.
+4. Transfer a `git archive` of the approved release-candidate SHA. Do not
    `git pull main` and do not build from a mutable branch HEAD.
-4. Create `/opt/ubt-os-c1-staging/.env` with mode `0600`. Render secrets from
+5. Create `/opt/ubt-os-c1-staging/.env` with mode `0600`. Render secrets from
    the GitHub Environment without printing the file.
-5. Confirm every server and Vite feature flag listed above is `false`.
-6. Create and verify an encrypted empty baseline backup using:
+6. Confirm every server and Vite feature flag listed above is `false`.
+7. Create and verify an encrypted empty baseline backup using:
 
    ```bash
    bash scripts/backup-before-migration.sh
@@ -348,7 +361,7 @@ GitHub Environment values are ready.
    Copy the encrypted dump, encrypted schema snapshot and SHA-256 manifest to
    isolated encrypted storage. Verify the copied manifest and
    `pg_restore --list`.
-7. Apply the repository's schema in this exact dependency order:
+8. Apply the repository's schema in this exact dependency order:
 
    ```text
    deploy/01_schema_sot.sql
@@ -391,19 +404,19 @@ GitHub Environment values are ready.
    file. Migrations 19–25 are schema dependencies already present in the
    accepted repository; keep their runtime flags false. Applying their
    schemas does not authorize Completion Phase C2.
-8. Reapply migration 26 once to prove idempotency.
-9. Verify migration state:
+9. Reapply migration 26 once to prove idempotency.
+10. Verify migration state:
    - C1 functions exist;
    - `campaigns.budget_currency` and `action_proposals.currency` are bounded
      `VARCHAR(12)`;
    - anonymous/authenticated direct mutation grants are absent;
    - service role retains required RPC execution grants;
    - all C1 tables have expected RLS/policies.
-10. Build the accepted API image and the default Dashboard bundle with Vite
+11. Build the accepted API image and the default Dashboard bundle with Vite
     flags still false. Run `npm run check:bff-bundle`.
-11. Start only the isolated Redis, API and nginx dark path. Do not start
+12. Start only the isolated Redis, API and nginx dark path. Do not start
     publication, content, attribution, Project Brain or Telegram workers.
-12. Check:
+13. Check:
 
     ```text
     GET https://<staging-hostname>/api/v1/health/live -> 200
@@ -411,14 +424,14 @@ GitHub Environment values are ready.
     protected C1 routes while flags are false -> 404
     ```
 
-13. Call protected readiness with a signed staging HMAC request. Expected
+14. Call protected readiness with a signed staging HMAC request. Expected
     dependency states: `supabase=ok`, `redis=ok`; no raw errors or credentials.
-14. Run the RLS catalog checks from `docs/runbooks/rls-rollout.md` against the
+15. Run the RLS catalog checks from `docs/runbooks/rls-rollout.md` against the
     staging project. Stop if any application table lacks RLS or browser roles
     have unexpected direct grants.
-15. Observe logs for at least ten minutes. Confirm no secret values, cookies,
+16. Observe logs for at least ten minutes. Confirm no secret values, cookies,
     database URLs or provider tokens appear.
-16. Stop and request a separate owner decision before enabling the ordered C1
+17. Stop and request a separate owner decision before enabling the ordered C1
     gates or creating E2 test users/data.
 
 ## 8. Rollback before E2

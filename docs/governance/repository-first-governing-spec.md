@@ -216,10 +216,70 @@ or owner acceptance gate is pending or deferred.
 No feature flag may be enabled, no PR may be merged for deployment, and no
 runtime resource may be created by authority of this document.
 
-## 10. Current execution boundary
+## 10. Branch, PR, and governance freeze policy
+
+After the final independent governance audit and explicit owner acceptance,
+the branch `codex/c01-orchestrator-spine` and Draft PR #62 are frozen. They
+remain the review record for C1 and repository-first governance; R1–R9 must
+not be implemented in that branch or PR.
+
+The freeze prohibits product and milestone implementation. Its only permitted
+future exception is a narrowly scoped, separately owner-approved Runtime-track
+preparation change, such as updating the preflight release-candidate pin. That
+exception must receive its own review and must not contain Core implementation.
+
+Only after a separate owner authorization may an integration branch such as
+`codex/repository-first-core` be created from the final accepted governance
+HEAD. The integration branch must not be created while this specification is
+still proposed.
+
+Each Core milestone must:
+
+1. use its own feature branch from the owner-approved integration baseline;
+2. use its own Draft PR targeting the integration branch;
+3. contain only one milestone;
+4. pass its declared E1 checks and independent E1 audit;
+5. receive separate owner approval before merge into the integration branch.
+
+Merging a milestone into the integration branch is repository integration
+only. It does not authorize deploy, feature flags, runtime resources, or any
+E2/E3/E4 acceptance claim.
+
+Merging the integration branch or PR #62 into `main` is prohibited until the
+applicable runtime gates pass and the owner separately authorizes that exact
+merge. When a server is eventually connected, the combined release candidate
+must undergo ancestry verification, reconciliation, and a final integrated
+review before runtime evidence is collected.
+
+## 11. Release-candidate SHA policy
+
+`8af6a8a3dec589b66f843bdecb2fada400e84dfc` remains the historical C1
+implementation SHA. It identifies the accepted C1 repository implementation;
+it is not automatically the final deployable system.
+
+After the authorized Core milestones are integrated, the owner must designate
+one exact integration release-candidate SHA. Runtime E2, E3, and E4 evidence
+must be produced against that owner-approved release-candidate SHA.
+
+Runtime evidence must record:
+
+- the exact release-candidate SHA;
+- the relevant component implementation SHAs;
+- ancestry proof that the accepted C1 implementation is present;
+- reconciliation results for C1 behavior affected by later integration.
+
+The historical C1 SHA must not be automatically deployed as the final system.
+Any preflight workflow or variable pinned to a C1 SHA may be changed only by a
+separate owner-approved change immediately before the Runtime track. After a
+release-candidate SHA changes, all affected C1 scenarios must be repeated on
+the new integrated SHA; evidence from an earlier SHA cannot be silently
+carried forward.
+
+## 12. Current execution boundary
 
 - PR #62 remains Draft.
 - No Phase C2 implementation is authorized by this proposal.
+- No R1 implementation or integration branch is authorized by this proposal.
 - No external resource, credential, provider call, deployment, or flag change
   is authorized.
 - The next action after review is an explicit owner decision approving or

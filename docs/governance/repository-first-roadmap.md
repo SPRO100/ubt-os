@@ -1,6 +1,6 @@
 # UBT OS Repository-First Roadmap
 
-Status: **PROPOSED — NO IMPLEMENTATION AUTHORIZED**
+Status: **PROPOSED — OWNER APPROVAL REQUIRED**
 
 This roadmap applies
 `docs/governance/repository-first-governing-spec.md` to Completion Phases
@@ -397,3 +397,52 @@ silently omit or downgrade a gate.
 
 This roadmap is a planning artifact. The next repository Core milestone starts
 only after the owner explicitly approves this roadmap and names its scope.
+
+## 7. Branch and PR strategy
+
+After the final governance audit and explicit owner acceptance,
+`codex/c01-orchestrator-spine` and Draft PR #62 are frozen. They are not the
+development branch for R1–R9.
+
+The freeze bars product/milestone work. Only a separately owner-approved,
+narrow Runtime-track preparation change, such as a preflight SHA-pin update,
+may amend the frozen branch, and it requires its own review.
+
+The repository flow is:
+
+1. The owner separately authorizes creation of an integration branch, for
+   example `codex/repository-first-core`, from the final accepted governance
+   HEAD.
+2. Each milestone R1–R9 uses a separate feature branch and separate Draft PR
+   whose base is the integration branch.
+3. A milestone PR contains one milestone only.
+4. Merge into the integration branch requires green E1 checks, an independent
+   E1 audit, and separate owner approval.
+5. A milestone merge records repository integration only; it is not a deploy
+   and does not satisfy E2, E3, E4, or production readiness.
+6. Merge of the integration branch or PR #62 into `main` remains prohibited
+   until applicable runtime gates pass and the owner authorizes the exact
+   merge.
+7. Before server connection, the combined release candidate undergoes ancestry
+   verification, reconciliation, and final review.
+
+This proposal does not authorize creating the integration branch or starting
+R1.
+
+## 8. Release-candidate SHA policy
+
+The accepted historical C1 implementation SHA remains
+`8af6a8a3dec589b66f843bdecb2fada400e84dfc`. It is component evidence, not an
+automatic final deployment target.
+
+After Core integration, the owner designates one exact integration
+release-candidate SHA. All runtime E2/E3/E4 execution uses that approved SHA.
+Evidence records both the release-candidate SHA and all relevant component
+implementation SHAs.
+
+Ancestry and reconciliation must prove that the accepted C1 implementation is
+included in the release candidate and that later Core integration has not
+invalidated its behavior. A pinned preflight SHA may change only through a
+separate owner-approved change before the Runtime track. If the release
+candidate changes, all affected C1 scenarios are rerun against the new
+integrated SHA before its evidence can be accepted.

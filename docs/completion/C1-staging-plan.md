@@ -6,6 +6,10 @@ Prepared: 2026-07-27
 Paid resources, credentials, feature flags and deployment were not created,
 connected or enabled while preparing this plan.
 
+`docs/completion/C1-staging-manual-checklist.md` is the current source of truth
+for initial C1 staging. If this plan and that checklist differ, the manual
+checklist controls.
+
 ## Recommended staging topology
 
 Use a separate, disposable staging environment. Do not point it at production
@@ -13,10 +17,10 @@ Postgres, Redis, Telegram bot, domain, cookies, or storage.
 
 | Service | Recommended staging choice | Purpose |
 |---|---|---|
-| Application host | Hetzner CX33, 4 vCPU / 8 GB RAM / 80 GB disk | nginx, API/BFF, dashboard, orchestrator and reporting workers |
+| Application host | isolated Ubuntu VM, 4 vCPU / 8 GB RAM / 80 GB disk; provider requires owner approval | nginx, API/BFF, Dashboard, orchestrator and reporting workers |
 | Database/Auth/API | dedicated Supabase staging project | Postgres, Auth, PostgREST/RPC and RLS evidence |
-| Queue/idempotency | dedicated Redis Cloud database | jobs, replay protection and idempotency |
-| Telegram | dedicated staging bot and webhook path | real browser/Telegram parity evidence |
+| Queue/idempotency | private `redis:7-alpine` on the isolated staging host, with no published port 6379 | jobs, replay protection and idempotency |
+| Telegram | separate staging bot created only after the server, DNS, HTTPS and browser C1 surface are stable | final browser/Telegram parity evidence |
 | TLS/DNS | staging-only hostname | secure cookie, CORS and webhook validation |
 | Evidence | GitHub Actions artifacts plus sanitized staging export | E1/E2 run IDs, timestamps, screenshots and audit rows |
 
@@ -28,16 +32,15 @@ E2 evidence while keeping staging data and credentials isolated.
 Prices must be rechecked before purchase. No purchase is authorized by this
 document.
 
-| Profile | Estimated monthly cost | Limitations |
+| Profile | Cost envelope | Limitations |
 |---|---:|---|
-| Bounded E2, free managed tiers | about **€10.10/month including 19% VAT** for CX33; Supabase Free and Redis Free are $0 | Supabase Free pauses after one week of inactivity; Redis Free is limited to 30 MB |
-| Stable shared staging | about **€10.10 + $30/month** before domain/traffic taxes | Supabase Pro starts at $25; Redis Essentials starts near $5 |
-| Existing isolated host with adequate spare capacity | incremental compute may be **0** | acceptable only if networks, volumes, secrets and data are still isolated |
+| Initial bounded C1 E2 | owner-approved Linux host quote plus any domain cost; private Redis has no separate service charge; use Supabase Free only if still eligible | stop before purchase or upgrade until the owner approves the exact total and hard cap |
+| Existing isolated host with adequate spare capacity | compute may have no incremental charge | acceptable only with isolated network, volumes, secrets and data |
+| Later managed Redis | not included or selected for initial C1 staging | allowed only with TLS, isolation, authentication and separately approved cost |
 
-Official references checked on 2026-07-27:
-[Hetzner June 2026 pricing](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/),
-[Supabase pricing](https://supabase.com/pricing),
-[Redis pricing](https://redis.io/pricing/).
+Prices and free-tier eligibility must be rechecked immediately before any
+owner-approved purchase. This plan does not select Redis Cloud or another
+managed Redis service.
 
 ## Environment variable names
 
@@ -111,23 +114,31 @@ for the C1 E2 suite.
 
 Every state-changing step below requires separate owner authorization.
 
-1. Reserve a staging hostname and create isolated resource names/tags.
-2. Create Supabase and Redis staging resources with hard spend caps where
-   supported; record project IDs without recording secrets.
-3. Create the staging Telegram bot, restrict its webhook to the staging host,
-   and bind only test identities.
-4. Put values into the host secret store; validate that logs redact them.
-5. Take an empty baseline backup/export and record schema version.
-6. Build the exact reviewed implementation SHA; do not rebuild from `main`.
-7. Start nginx, API/BFF and dashboard with all C1 flags still disabled.
-8. Apply migrations in order through `26_orchestrator_integration_spine.sql`;
-   capture command, checksum, start/end time and row-count verification.
-9. Run health, Auth, RLS and dependency checks with flags disabled.
-10. Enable dependent gates in a controlled sequence, ending with
-    `ORCHESTRATOR_V3`, `TELEGRAM_V2` and `DASHBOARD_V3`; record every change.
-11. Execute the ten E2 scenarios below with unique test IDs.
-12. Disable gates, export sanitized evidence, delete test data, and either stop
-    or destroy the environment according to the owner decision.
+1. Obtain owner approval for the exact host/provider, cost ceiling, domain
+   plan and deletion policy.
+2. Create the isolated Linux host and verify its sentinel, firewall and
+   capacity.
+3. Configure the staging-only DNS name and HTTPS; expose only ports 80/443.
+4. Create the separate Supabase staging project and staging Auth identities.
+5. Configure private `redis:7-alpine` on the host Compose network; do not
+   publish port 6379.
+6. Configure the GitHub Environment and run its read-only preflight with all
+   feature flags disabled.
+7. Put values into the host secret store; validate that logs redact them.
+8. Take an empty baseline backup/export and record schema version.
+9. Build the exact owner-approved release-candidate SHA; do not rebuild from
+   `main` or deploy the historical C1 SHA by implication.
+10. Start private Redis, nginx, API/BFF and Dashboard with all C1 flags still
+    disabled.
+11. Apply migrations in order through `26_orchestrator_integration_spine.sql`;
+    capture command, checksum, start/end time and row-count verification.
+12. Run health, Auth, RLS and dependency checks with flags disabled.
+13. Enable only the bounded browser C1 gates in a controlled sequence and run
+    the browser scenarios first. Do not create or enable Telegram yet.
+14. After the server, DNS, HTTPS and browser surface remain stable, create the
+    isolated staging Telegram bot and run the parity scenarios last.
+15. Disable gates, export sanitized evidence, delete test data, and either
+    stop or destroy the environment according to the owner decision.
 
 ## Ten C1 E2 scenarios
 
@@ -161,10 +172,11 @@ Every state-changing step below requires separate owner authorization.
     failures; verify retry attempts, DLQ/error state, editor emergency pause,
     zero claims while paused, denied admin/editor resume, and owner-only resume.
 
-Each scenario must capture timestamp, implementation SHA, actor role, surface,
-request correlation ID, relevant sanitized rows, expected result and actual
-result. Fixtures, mocks and manually inserted database strings do not count as
-E2 evidence.
+Each scenario must capture timestamp, owner-approved release-candidate SHA,
+relevant component implementation SHAs, actor role, surface, request
+correlation ID, relevant sanitized rows, expected result and actual result.
+Fixtures, mocks and manually inserted database strings do not count as E2
+evidence.
 
 ## Rollback
 
