@@ -1024,3 +1024,33 @@ def test_all_trusted_json_rejects_duplicate_keys(label: str, raw: str) -> None:
     spec.loader.exec_module(module)
     with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
         module._strict_json_loads(raw, label)
+
+
+@pytest.mark.parametrize(
+    ("label", "raw"),
+    [
+        ("execution state", '{"iteration":NaN}'),
+        ("evidence manifest", '{"owner_accepted":Infinity}'),
+        ("milestone registry", '{"criterion":{"status":-Infinity}}'),
+        (
+            "integration baseline",
+            '{"repositoryPlatformControl":{"mode":NaN}}',
+        ),
+        ("GitHub API", '{"state":Infinity}'),
+        (
+            "audit envelope",
+            '{"unresolvedFindings":{"critical":-Infinity}}',
+        ),
+        ("overflowing JSON number", '{"ignoredMetric":1e400}'),
+    ],
+)
+def test_all_trusted_json_rejects_non_finite_constants(
+    label: str, raw: str
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_finite_json", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
+        module._strict_json_loads(raw, label)
