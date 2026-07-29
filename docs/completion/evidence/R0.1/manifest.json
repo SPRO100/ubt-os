@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "44bd13d8ea5fa14fa2cdfc4a98ee4a7194999b3c",
+  "commit_sha": "5906b738f574b01c86058acdd3e901e3a17aa969",
   "environment": "test",
-  "generated_at_utc": "2026-07-30T00:25:00Z",
+  "generated_at_utc": "2026-07-30T00:45:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-8.md",
-      "notes": "Iteration 8 exposed audit-report verification gaps; repository remediation is committed and all three exact-head audits must repeat."
+      "artifact": "independent-audit-iteration-9.md",
+      "notes": "Iteration 9 exposed bootstrap replay, shallow ancestry and finding-count gaps; repository remediation is committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",
