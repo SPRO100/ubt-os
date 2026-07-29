@@ -127,6 +127,7 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         "testStatus",
         "independentAuditStatus",
         "terminalAttestation",
+        "repositoryPlatformControl",
         "branchProtection",
         "openFindings",
         "deferredTasks",
@@ -167,6 +168,11 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         "main",
         "codex/repository-first-core",
     }
+    assert state["repositoryPlatformControl"]["mode"] in {
+        "server_enforced",
+        "procedural_fail_closed",
+    }
+    assert state["repositoryPlatformControl"]["ownerAuthorized"] is True
 
     inventory = json.loads(
         (ROOT / "docs" / "design" / "dashboard-v4-reference-inventory.json").read_text(encoding="utf-8")
@@ -243,6 +249,7 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
         "independent-audit/testing-evidence",
     }
     assert module.PROTECTED_BRANCHES == {"main", "codex/repository-first-core"}
+    assert module.PLATFORM_MODES == {"server_enforced", "procedural_fail_closed"}
     assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
     assert module.EXPECTED_CI_NAME == "CI"
     assert module.EXPECTED_CI_PATH == ".github/workflows/ci.yml"
@@ -353,9 +360,13 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         }
         for index, context in enumerate(sorted(module.REQUIRED_AUDITS), start=1)
     ]
-    module.validate_audit_statuses(passing_audits, publishers)
+    module.validate_audit_statuses(
+        passing_audits, publishers, require_distinct_publishers=True
+    )
     with pytest.raises(RuntimeError, match="independent audits are incomplete"):
-        module.validate_audit_statuses(passing_audits[:-1], publishers)
+        module.validate_audit_statuses(
+            passing_audits[:-1], publishers, require_distinct_publishers=True
+        )
     with pytest.raises(RuntimeError, match="latest status is not success"):
         module.validate_audit_statuses(
             passing_audits
@@ -367,13 +378,41 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                 }
             ],
             publishers,
+            require_distinct_publishers=True,
         )
     duplicated_publishers = dict(publishers)
     duplicated_publishers[next(iter(duplicated_publishers))] = list(
         duplicated_publishers.values()
     )[1]
-    with pytest.raises(RuntimeError, match="publishers are not independent"):
-        module.validate_audit_statuses(passing_audits, duplicated_publishers)
+    with pytest.raises(RuntimeError, match="publishers are not distinct"):
+        module.validate_audit_statuses(
+            passing_audits,
+            duplicated_publishers,
+            require_distinct_publishers=True,
+        )
+    procedural_publishers = {
+        context: "SPRO100" for context in module.REQUIRED_AUDITS
+    }
+    procedural_audits = [
+        {
+            **item,
+            "creator": {"login": "SPRO100"},
+        }
+        for item in passing_audits
+    ]
+    module.validate_audit_statuses(
+        procedural_audits,
+        procedural_publishers,
+        require_distinct_publishers=False,
+    )
+    duplicated_targets = json.loads(json.dumps(procedural_audits))
+    duplicated_targets[1]["target_url"] = duplicated_targets[0]["target_url"]
+    with pytest.raises(RuntimeError, match="evidence target is not independent"):
+        module.validate_audit_statuses(
+            duplicated_targets,
+            procedural_publishers,
+            require_distinct_publishers=False,
+        )
 
     state = {"branch": "codex/r00-spec-traceability"}
     pr = {
@@ -480,6 +519,34 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_protection_payload(
             "main", {**protection, "enforce_admins": {"enabled": False}}
         )
+
+    procedural_state = {
+        "repositoryPlatformControl": {
+            "mode": "procedural_fail_closed",
+            "ownerAuthorized": True,
+            "repository": "SPRO100/ubt-os",
+            "exactHeadGateRequired": True,
+            "directPushesProhibited": True,
+            "forcePushesProhibited": True,
+            "mainMergeAuthorized": False,
+        },
+        "branchProtection": {
+            "branches": ["main", "codex/repository-first-core"],
+            "required": False,
+            "verified": False,
+        },
+    }
+    assert module.validate_platform_control_state(procedural_state) == (
+        "procedural_fail_closed"
+    )
+    lying_procedural_state = json.loads(json.dumps(procedural_state))
+    lying_procedural_state["branchProtection"]["verified"] = True
+    with pytest.raises(RuntimeError, match="must not claim"):
+        module.validate_platform_control_state(lying_procedural_state)
+    unsafe_procedural_state = json.loads(json.dumps(procedural_state))
+    unsafe_procedural_state["repositoryPlatformControl"]["mainMergeAuthorized"] = True
+    with pytest.raises(RuntimeError, match="over-authorizes main merge"):
+        module.validate_platform_control_state(unsafe_procedural_state)
     with pytest.raises(RuntimeError, match="conversation resolution"):
         module.validate_protection_payload(
             "main",
@@ -601,6 +668,7 @@ def test_agents_points_to_the_protocol() -> None:
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "docs/governance/autonomous-ralph-loop-protocol.md" in agents
     assert "docs/governance/autonomous-execution-state.json" in agents
+    assert "owner-approved repository platform-control" in agents
 
 
 def test_protocol_activation_gate_has_ten_consistent_conditions() -> None:
@@ -617,3 +685,17 @@ def test_protocol_activation_gate_has_ten_consistent_conditions() -> None:
     assert numbered == list(range(1, 11))
     assert "Until all ten conditions pass" in activation
     assert "Until all nine conditions pass" not in activation
+    assert "owner-approved repository platform-control mode" in activation
+
+
+def test_platform_control_amendment_preserves_runtime_boundaries() -> None:
+    amendment = (
+        GOVERNANCE / "R0.1-autonomous-platform-control-amendment.md"
+    ).read_text(encoding="utf-8")
+    assert "OWNER AUTHORIZED" in amendment
+    assert "`procedural_fail_closed`" in amendment
+    assert "transport identity is not the auditor identity" in amendment.lower()
+    assert "does not:" in amendment
+    assert "RG-01 through RG-22" in amendment
+    assert "DIR-001 through DIR-031" in amendment
+    assert "production readiness from `NO-GO`" in amendment

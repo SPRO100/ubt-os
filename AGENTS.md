@@ -28,7 +28,8 @@ These rules are mandatory:
   through the mandatory Ralph Loop. R11 and all Runtime work remain separately
   owner-authorized.
 - Never merge a milestone unless `scripts/verify_autonomous_gate.py` passes
-  against the exact PR HEAD and protected integration/main branch rules.
+  against the exact PR HEAD and the owner-approved repository platform-control
+  mode.
 
 The detailed loop, merge gates, stop conditions and restart rules live in the
 protocol. Keep this file compact. Never start R1 from an unmerged or unaudited

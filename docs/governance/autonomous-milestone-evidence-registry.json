@@ -22,8 +22,8 @@
         {"id": "R01-AC-06", "summary": "Dashboard package/member inventory is independently verified."},
         {"id": "R01-AC-07", "summary": "All three independent audit classes complete on the exact head."},
         {"id": "R01-AC-08", "summary": "Exact-head push/PR CI and trusted external attestations pass."},
-        {"id": "R01-AC-09", "summary": "Main and integration branches enforce the protected merge policy."},
-        {"id": "R01-AC-10", "summary": "Independent audit publisher identities and durable targets are trusted."}
+        {"id": "R01-AC-09", "summary": "The owner-approved repository platform-control mode is recorded truthfully and the exact-head gate enforces it."},
+        {"id": "R01-AC-10", "summary": "Three independent auditor sessions have distinct durable report targets; transport identity is not misrepresented as auditor identity."}
       ]
     },
     "R1": {

@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T23:10:00Z",
+  "updatedAtUtc": "2026-07-29T23:45:00Z",
   "currentMilestone": "R0.1",
-  "ralphPhase": "blocked_external_branch_protection_plan_gate",
+  "ralphPhase": "platform_control_amendment_self_review",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
   "implementationSha": "b6c2fc8421eb68d35916ef492b77baa184da7c8f",
@@ -75,20 +75,35 @@
       "independent-audit/architecture-security",
       "independent-audit/testing-evidence"
     ],
-    "trustedPublishers": {
-      "independent-audit/specification": null,
-      "independent-audit/architecture-security": null,
-      "independent-audit/testing-evidence": null
+    "auditModel": "three_independent_subagent_sessions",
+    "transportIsAuditorIdentity": false,
+    "trustedTransportPublishers": {
+      "independent-audit/specification": "SPRO100",
+      "independent-audit/architecture-security": "SPRO100",
+      "independent-audit/testing-evidence": "SPRO100"
     }
+  },
+  "repositoryPlatformControl": {
+    "mode": "procedural_fail_closed",
+    "ownerAuthorized": true,
+    "ownerAuthorizationDate": "2026-07-29",
+    "repository": "SPRO100/ubt-os",
+    "exactHeadGateRequired": true,
+    "directPushesProhibited": true,
+    "forcePushesProhibited": true,
+    "mainMergeAuthorized": false,
+    "serverBranchProtectionAvailable": false,
+    "reason": "The private GitHub Free repository does not expose branch protection. The owner repeated the autonomous repository-only command while paid resources, public visibility changes, external accounts and credentials remain prohibited."
   },
   "branchProtection": {
     "branches": [
       "main",
       "codex/repository-first-core"
     ],
-    "required": true,
+    "required": false,
     "verified": false,
-    "blocker": "GitHub Free private repository returns HTTP 403 for REST protection, repository rulesets and GraphQL branch protection; GitHub Pro or public visibility is required."
+    "status": "unavailable_on_current_private_free_plan",
+    "note": "Not claimed. Server-enforced protection remains optional hardening and requires a separate owner decision."
   },
   "openFindings": [],
   "deferredTasks": [
@@ -97,30 +112,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Owner must choose a permitted enforceable branch-protection path. Safe default: keep the private repository, PR #63 Draft, do not merge and do not start R1.",
-  "blockers": [
-    {
-      "id": "R01-BLOCK-001",
-      "type": "external_plan_or_privacy_decision",
-      "criterion": "protected PR-only main and integration branches with exact-head CI/audit checks",
-      "attempts": [
-        "GitHub REST branch protection API: HTTP 403",
-        "GitHub repository rulesets API: HTTP 403",
-        "GitHub GraphQL createBranchProtectionRule: FORBIDDEN"
-      ],
-      "requiredDecision": "Upgrade the private repository to a plan that supports protection, or explicitly authorize making it public. No automatic fallback is allowed."
-    },
-    {
-      "id": "R01-BLOCK-002",
-      "type": "external_audit_identity_decision",
-      "criterion": "three independently trusted audit status publishers with durable HTTPS evidence targets",
-      "attempts": [
-        "Independent subagents produced separate reviews, but all available GitHub writes use one repository operator identity.",
-        "A single administrator-created status cannot cryptographically prove three publisher identities.",
-        "No external GitHub Apps/accounts/credentials may be created without owner authorization."
-      ],
-      "requiredDecision": "Authorize and provide three distinct trusted publisher identities/apps, or approve an equivalently strong signed-attestation design after independent review."
-    }
-  ],
+  "nextStep": "Complete local self-review/tests, commit the owner-authorized platform-control amendment, synchronize exact-head evidence, run all three independent audits and exact-head CI, then execute the procedural fail-closed merge gate.",
+  "blockers": [],
   "productionReadiness": "NO-GO"
 }

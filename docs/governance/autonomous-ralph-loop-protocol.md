@@ -32,9 +32,9 @@ The protocol becomes active only when all conditions are true:
    and testing/evidence audits on the exact PR HEAD.
 8. Push and PR CI are green on that exact HEAD.
 9. R0.1 is merged only into `codex/repository-first-core`.
-10. `main` and `codex/repository-first-core` are protected against direct and
-    force pushes, require pull requests, require exact-head CI and require the
-    three independent audit status contexts defined in section 8.
+10. The owner-approved repository platform-control mode in section 8 is
+    recorded truthfully and the fail-closed exact-head gate passes in that
+    mode.
 
 Until all ten conditions pass, R1 must not start.
 
@@ -197,7 +197,7 @@ Then:
 2. finalize Completion Report, Evidence Manifest and audit records;
 3. update execution state and append the execution log;
 4. push the evidence commit and rerun exact-head CI;
-5. obtain the three external exact-head audit attestations described in
+5. obtain the three exact-head audit attestations described in
    section 8 without changing the audited Git tree;
 6. move the Draft PR to ready-for-review only after all gates pass;
 7. run `scripts/verify_autonomous_gate.py` against the exact PR head;
@@ -207,12 +207,14 @@ Then:
 10. start the next repository-only milestone from that exact integration HEAD.
 
 The evidence commit is the final in-tree commit before independent
-attestation. An audit result is stored as an external GitHub status on that
-exact SHA, not by editing the audited tree. GitHub statuses are appendable and
-therefore not intrinsically immutable: the gate evaluates the latest status
-per context, its trusted publisher and durable evidence target. This removes the
-self-referential cycle in which recording an audit would create a new,
-unaudited HEAD.
+attestation. An audit result is stored as a GitHub status on that exact SHA,
+not by editing the audited tree. GitHub statuses are appendable and therefore
+not intrinsically immutable: the gate evaluates the latest status per context,
+its trusted transport publisher and durable evidence target. Auditor
+independence is established by the three separate auditor sessions and their
+reports, not by pretending that one repository operator is three identities.
+This removes the self-referential cycle in which recording an audit would
+create a new, unaudited HEAD.
 
 ## 5. State continuity
 
@@ -231,8 +233,8 @@ The state file may honestly contain `null` while a SHA has not yet been
 created or verified. It must never predict a future SHA. The pull-request
 lifecycle is an enum (`draft`, `ready`, `merged`, `closed`), not a permanent
 boolean invariant. After compaction or a new session, work resumes only after
-state is reconciled with local Git, remote GitHub, PR, CI, branch protection
-and exact-head audit statuses.
+state is reconciled with local Git, remote GitHub, PR, CI, the selected
+repository platform-control mode and exact-head audit statuses.
 
 Every state change records:
 
@@ -276,9 +278,9 @@ combination of:
 
 1. that immutable tree;
 2. exact-head GitHub CI/check runs;
-3. the latest trusted exact-head independent audit statuses and their durable
-   evidence targets;
-4. protected-branch state;
+3. the latest trusted-transport exact-head independent audit statuses and
+   their distinct durable evidence targets;
+4. the owner-approved repository platform-control mode;
 5. PR state and merge metadata.
 
 An external attestation does not rewrite repository history. The next
@@ -302,17 +304,25 @@ milestone merge it must prove all of the following against GitHub:
   and originate from the allowlisted GitHub Actions app;
 - the latest value of all three independent audit contexts is successful on
   the exact head, has a unique durable HTTPS evidence target and comes from
-  the separately allowlisted publisher for that audit class;
-- `main` and `codex/repository-first-core` have strict required checks,
-  enforced administrator protection, pull-request-only changes, no force
-  pushes, no deletion, no bypass allowances and required conversation
-  resolution; every required context is app-bound;
+  the allowlisted transport publisher for that audit class;
+- the selected repository platform-control mode is explicitly
+  owner-authorized and truthfully represented;
+- in `server_enforced` mode, `main` and `codex/repository-first-core` have
+  strict required checks, enforced administrator protection,
+  pull-request-only changes, no force pushes, no deletion, no bypass
+  allowances and required conversation resolution; every required context is
+  app-bound;
+- in `procedural_fail_closed` mode, the repository is pinned to
+  `SPRO100/ubt-os`, PR head/base/fork point and remote heads match, exact-head
+  push and PR CI pass, three separate auditor-session reports are published,
+  the gate command passes immediately before merge and the operator merges
+  only the audited PR into `codex/repository-first-core`;
 - repository identity, origin, PR number/URL/base/head and remote head match
   the pinned `SPRO100/ubt-os` trust domain;
 - `baseSha` belongs to remote integration history and equals the exact
   `git merge-base`/fork point between the PR head and GitHub `PR.base.sha`;
 - state is at `awaiting_external_attestations`, has no open findings or
-  blockers, and records branch protection as verified;
+  blockers, and records the selected platform-control mode truthfully;
 - the Completion Report and Evidence Manifest exist, identify the
   implementation SHA and evidence boundary, and contain no unresolved blocker
   other than the exact-head external attestation dispositions;
@@ -342,7 +352,7 @@ Stop only when:
 A stop report records completed work, milestone/phase, SHA/PR, CI, audits,
 exact blocker, attempts, one owner question and the safest default.
 
-## 8. Exact-head independent attestation and protected branches
+## 8. Exact-head independent attestation and repository platform control
 
 The authoritative independent audit contexts are:
 
@@ -357,21 +367,39 @@ verification is required. Each result must be posted to the audited commit as
 reference. A status on any other SHA is irrelevant. Auditors may not share
 their conclusions before independently finishing.
 
-Each audit context has its own trusted publisher identity recorded in the
-execution state. The three identities must be resolved, non-empty and distinct.
-The gate uses the latest status ID for each context, rejects a later
+Each audit context records a trusted transport publisher in the execution
+state. The gate uses the latest status ID for each context, rejects a later
 failure/error, rejects a non-HTTPS or duplicated evidence target and rejects a
-publisher mismatch. Creating or authorizing those publisher identities is an
-external-account action and requires owner approval; one repository
-administrator cannot be recorded as three independent publishers.
+transport-publisher mismatch. The three audit reports must identify three
+separate auditor sessions and independently state the exact audited SHA.
+The repository operator may publish all three reports and statuses: transport
+identity is not auditor identity and must not be presented as such.
 
-The required CI contexts are `test`, `security` and `dashboard`. Both `main`
-and `codex/repository-first-core` must require those contexts plus all three
-audit contexts with strict branch freshness, enforced administrator
-protection, pull-request-only changes, conversation resolution, and force
-push/deletion disabled. Bypass allowances must be empty and all required
-contexts must be bound to trusted GitHub Apps. This policy is a merge-control
-boundary, not runtime evidence and not deployment authorization.
+Two platform-control modes are defined:
+
+1. `server_enforced` is preferred when the GitHub plan supports it. The
+   required CI contexts are `test`, `security` and `dashboard`; both `main`
+   and `codex/repository-first-core` must require those contexts plus all three
+   audit contexts with strict branch freshness, enforced administrator
+   protection, pull-request-only changes, conversation resolution and force
+   push/deletion disabled. Bypass allowances must be empty and all required
+   contexts must be bound to trusted GitHub Apps.
+2. `procedural_fail_closed` is the owner-authorized mode for the current
+   private GitHub Free repository. It does not claim server-side branch
+   protection. The operator must keep the PR Draft until the immutable
+   evidence tree, exact-head push/PR CI and three independent auditor-session
+   reports pass; publish distinct durable report targets; move the PR to ready;
+   run the validator immediately before merge; merge only that exact PR head
+   into `codex/repository-first-core`; and verify the resulting integration
+   ancestry. Direct/force pushes and merging any other SHA are forbidden by
+   this governance protocol.
+
+Changing modes, buying a plan, making the repository public or creating
+publisher apps remains an external owner decision. Lack of paid branch
+protection does not by itself block repository-only work in the explicitly
+authorized `procedural_fail_closed` mode. Neither mode authorizes `main`
+merge, deploy, Runtime work, external resources, credentials, flags or an
+E2/E3/E4 claim.
 
 The PR begins as Draft. It may become ready only after the immutable evidence
 tree, exact-head CI and all three audit statuses pass. The ready transition

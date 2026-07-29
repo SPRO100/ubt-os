@@ -19,6 +19,7 @@ REQUIRED_AUDITS = {
     "independent-audit/testing-evidence",
 }
 PROTECTED_BRANCHES = {"main", "codex/repository-first-core"}
+PLATFORM_MODES = {"server_enforced", "procedural_fail_closed"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
@@ -189,18 +190,24 @@ def validate_ancestry(state: dict[str, Any], requested: str) -> None:
 
 def validate_audit_statuses(
     statuses: list[dict[str, Any]],
-    trusted_publishers: dict[str, str | None],
+    trusted_transport_publishers: dict[str, str | None],
+    *,
+    require_distinct_publishers: bool,
 ) -> None:
     _require(
-        set(trusted_publishers) == REQUIRED_AUDITS,
-        "trusted audit publisher mapping is incomplete",
+        set(trusted_transport_publishers) == REQUIRED_AUDITS,
+        "trusted audit transport publisher mapping is incomplete",
     )
-    publishers = list(trusted_publishers.values())
+    publishers = list(trusted_transport_publishers.values())
     _require(
         all(isinstance(value, str) and value for value in publishers),
-        "trusted audit publisher identity is unresolved",
+        "trusted audit transport publisher identity is unresolved",
     )
-    _require(len(set(publishers)) == len(REQUIRED_AUDITS), "audit publishers are not independent")
+    if require_distinct_publishers:
+        _require(
+            len(set(publishers)) == len(REQUIRED_AUDITS),
+            "server-enforced audit publishers are not distinct",
+        )
     latest: dict[str, dict[str, Any]] = {}
     for item in statuses:
         context = item.get("context")
@@ -219,9 +226,51 @@ def validate_audit_statuses(
         targets.add(target)
         creator = (item.get("creator") or {}).get("login")
         _require(
-            creator == trusted_publishers[context],
-            f"{context}: untrusted status publisher",
+            creator == trusted_transport_publishers[context],
+            f"{context}: untrusted status transport publisher",
         )
+
+
+def validate_platform_control_state(state: dict[str, Any]) -> str:
+    control = state.get("repositoryPlatformControl") or {}
+    mode = control.get("mode")
+    _require(mode in PLATFORM_MODES, "repository platform-control mode is invalid")
+    _require(control.get("ownerAuthorized") is True, "platform-control mode is not owner-authorized")
+    _require(
+        control.get("repository") == EXPECTED_REPOSITORY,
+        "platform-control repository differs from trust domain",
+    )
+    branch_protection = state.get("branchProtection") or {}
+    _require(
+        set(branch_protection.get("branches", [])) == PROTECTED_BRANCHES,
+        "branch-protection scope is incomplete",
+    )
+    if mode == "server_enforced":
+        _require(
+            branch_protection.get("required") is True
+            and branch_protection.get("verified") is True,
+            "server-enforced mode lacks verified branch protection",
+        )
+    else:
+        _require(
+            branch_protection.get("required") is False
+            and branch_protection.get("verified") is False,
+            "procedural mode must not claim server branch protection",
+        )
+        _require(
+            control.get("exactHeadGateRequired") is True,
+            "procedural mode does not require the exact-head gate",
+        )
+        _require(
+            control.get("directPushesProhibited") is True
+            and control.get("forcePushesProhibited") is True,
+            "procedural mode does not prohibit direct/force pushes",
+        )
+        _require(
+            control.get("mainMergeAuthorized") is False,
+            "procedural mode over-authorizes main merge",
+        )
+    return mode
 
 
 def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
@@ -410,10 +459,7 @@ def validate_repository_evidence(
     )
     _require(state["openFindings"] == [], "state contains open findings")
     _require(state["blockers"] == [], "state contains unresolved blockers")
-    _require(
-        state["branchProtection"].get("verified") is True,
-        "state does not record verified branch protection",
-    )
+    validate_platform_control_state(state)
     audits = state["independentAuditStatus"]
     _require(
         all(
@@ -480,11 +526,17 @@ def validate(args: argparse.Namespace) -> None:
     validate_ancestry(state, requested)
 
     statuses = _gh_json(f"repos/{args.repo}/commits/{requested}/status")["statuses"]
-    validate_audit_statuses(statuses, state["terminalAttestation"]["trustedPublishers"])
+    mode = validate_platform_control_state(state)
+    validate_audit_statuses(
+        statuses,
+        state["terminalAttestation"]["trustedTransportPublishers"],
+        require_distinct_publishers=mode == "server_enforced",
+    )
     validate_ci_matrix(exact_head_ci_matrix(args.repo, requested))
 
-    for branch in PROTECTED_BRANCHES:
-        validate_branch_protection(args.repo, branch)
+    if mode == "server_enforced":
+        for branch in PROTECTED_BRANCHES:
+            validate_branch_protection(args.repo, branch)
 
     _require(state["productionReadiness"] == "NO-GO", "production readiness overclaim")
 
