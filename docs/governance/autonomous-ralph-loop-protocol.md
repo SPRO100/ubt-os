@@ -309,6 +309,8 @@ milestone merge it must prove all of the following against GitHub:
   resolution; every required context is app-bound;
 - repository identity, origin, PR number/URL/base/head and remote head match
   the pinned `SPRO100/ubt-os` trust domain;
+- `baseSha` belongs to remote integration history and equals the exact
+  `git merge-base`/fork point between the PR head and GitHub `PR.base.sha`;
 - state is at `awaiting_external_attestations`, has no open findings or
   blockers, and records branch protection as verified;
 - the Completion Report and Evidence Manifest exist, identify the

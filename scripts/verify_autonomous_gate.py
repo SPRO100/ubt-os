@@ -115,6 +115,7 @@ def validate_branch_protection(repo: str, branch: str) -> None:
 def validate_identity(
     pr: dict[str, Any],
     remote: dict[str, Any],
+    base_remote: dict[str, Any],
     state: dict[str, Any],
     requested: str,
 ) -> None:
@@ -124,6 +125,32 @@ def validate_identity(
     _require(pr["head"]["sha"] == requested, "PR head differs from requested SHA")
     _require(pr["head"]["ref"] == state["branch"], "PR branch differs from state")
     _require(remote["object"]["sha"] == requested, "remote branch head differs")
+    _require(
+        pr["base"]["sha"] == base_remote["object"]["sha"],
+        "PR base SHA differs from remote integration head",
+    )
+
+
+def validate_base_binding(
+    pr: dict[str, Any],
+    state: dict[str, Any],
+    requested: str,
+) -> None:
+    base_sha = state["baseSha"]
+    pr_base_sha = pr["base"]["sha"]
+    _require(bool(SHA_RE.fullmatch(pr_base_sha)), "PR base SHA is invalid")
+    _require(
+        _run("git", "cat-file", "-t", pr_base_sha) == "commit",
+        "PR base SHA is not a local commit",
+    )
+    _require(
+        _is_ancestor(base_sha, pr_base_sha),
+        "state baseSha is not in integration history",
+    )
+    _require(
+        _run("git", "merge-base", requested, pr_base_sha) == base_sha,
+        "state baseSha is not the feature/integration fork point",
+    )
 
 
 def _origin_repository(origin: str) -> str:
@@ -445,7 +472,11 @@ def validate(args: argparse.Namespace) -> None:
 
     pr = _gh_json(f"repos/{args.repo}/pulls/{args.pr}")
     remote = _gh_json(f"repos/{args.repo}/git/ref/heads/{state['branch']}")
-    validate_identity(pr, remote, state, requested)
+    base_remote = _gh_json(
+        f"repos/{args.repo}/git/ref/heads/{state['pullRequest']['base']}"
+    )
+    validate_identity(pr, remote, base_remote, state, requested)
+    validate_base_binding(pr, state, requested)
     validate_ancestry(state, requested)
 
     statuses = _gh_json(f"repos/{args.repo}/commits/{requested}/status")["statuses"]

@@ -379,21 +379,27 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     pr = {
         "state": "open",
         "draft": False,
-        "base": {"ref": "codex/repository-first-core"},
+        "base": {"ref": "codex/repository-first-core", "sha": "c" * 40},
         "head": {"sha": requested, "ref": state["branch"]},
     }
     remote = {"object": {"sha": requested}}
-    module.validate_identity(pr, remote, state, requested)
+    base_remote = {"object": {"sha": "c" * 40}}
+    module.validate_identity(pr, remote, base_remote, state, requested)
     with pytest.raises(RuntimeError, match="PR head differs"):
         module.validate_identity(
             {**pr, "head": {**pr["head"], "sha": "b" * 40}},
             remote,
+            base_remote,
             state,
             requested,
         )
     with pytest.raises(RuntimeError, match="remote branch head differs"):
         module.validate_identity(
-            pr, {"object": {"sha": "b" * 40}}, state, requested
+            pr, {"object": {"sha": "b" * 40}}, base_remote, state, requested
+        )
+    with pytest.raises(RuntimeError, match="PR base SHA differs"):
+        module.validate_identity(
+            pr, remote, {"object": {"sha": "d" * 40}}, state, requested
         )
     binding_state = {
         "pullRequest": {
@@ -414,6 +420,26 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "https://github.com/SPRO100/ubt-os.git",
             binding_state,
         )
+
+    base_state = {"baseSha": "1" * 40}
+
+    def honest_base_run(*args: str) -> str:
+        if args[:2] == ("git", "merge-base"):
+            return base_state["baseSha"]
+        return "commit"
+
+    monkeypatch.setattr(module, "_run", honest_base_run)
+    monkeypatch.setattr(module, "_is_ancestor", lambda ancestor, descendant: True)
+    module.validate_base_binding(pr, base_state, requested)
+
+    def malicious_base_run(*args: str) -> str:
+        if args[:2] == ("git", "merge-base"):
+            return "9" * 40
+        return "commit"
+
+    monkeypatch.setattr(module, "_run", malicious_base_run)
+    with pytest.raises(RuntimeError, match="not the feature/integration fork point"):
+        module.validate_base_binding(pr, base_state, requested)
 
     ancestry_state = {
         "baseSha": "1" * 40,

@@ -15,6 +15,8 @@ This directory contains repository-level evidence for R0.1 only.
   binding and same-ID rerun findings and remediation.
 - `independent-audit-iteration-5.md` records the authoritative milestone
   criterion registry finding and remediation.
+- `independent-audit-iteration-6.md` records the feature-only `baseSha`
+  replay finding and fork-point binding remediation.
 
 The in-tree bundle deliberately stops at the pre-attestation boundary. Final
 independent results are the latest trusted GitHub statuses on the exact PR

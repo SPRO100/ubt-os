@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T22:35:00Z",
+  "updatedAtUtc": "2026-07-29T22:55:00Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "blocked_external_branch_protection_plan_gate",
   "branch": "codex/r00-spec-traceability",
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 8,
+  "iteration": 9,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -65,7 +65,7 @@
     "specification": "pass",
     "architectureSecurity": "fail",
     "testingEvidence": "fail",
-    "auditedSha": "14e6de7474da4e5a900f33148b133314f3e9a07c"
+    "auditedSha": "c4e1bd407a4e2db6c08b3e44cefe0e7ca6b67b06"
   },
   "terminalAttestation": {
     "subject": "current_pr_head",
