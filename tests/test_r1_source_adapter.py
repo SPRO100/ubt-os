@@ -72,6 +72,7 @@ def test_metadata_and_all_source_kinds_are_typed() -> None:
     assert adapter.metadata.last_normalized_error == ""
     assert adapter.health() is SourceHealth.HEALTHY
     assert adapter.normalize_event({"external_id": "e", "state": "partial"}).state is NormalizationState.PARTIAL
+    assert adapter.normalize_event({"external_id": "u", "state": "unavailable"}).state is NormalizationState.UNAVAILABLE
 
 
 def test_fallback_order_is_s2s_webhook_api_scheduled_csv_manual() -> None:
@@ -120,3 +121,20 @@ def test_records_preserve_mapping_currency_corrections_and_source_kind() -> None
     assert map_source_kind("manual") is SourceKind.MANUAL
     assert map_source_kind("custom") is SourceKind.CUSTOM
     assert map_source_kind("other") is SourceKind.CUSTOM
+
+
+@pytest.mark.parametrize(
+    ("source_type", "expected"),
+    [
+        ("partner_network", SourceKind.AFFILIATE_NETWORK),
+        ("advertiser", SourceKind.DIRECT_ADVERTISER),
+        ("owned_business", SourceKind.OWN_BUSINESS),
+        ("marketplace", SourceKind.MARKETPLACE),
+        ("content_rewards", SourceKind.CONTENT_REWARDS),
+        ("social_monetization", SourceKind.SOCIAL_MONETIZATION),
+        ("manual", SourceKind.MANUAL),
+        ("custom", SourceKind.CUSTOM),
+    ],
+)
+def test_all_provider_neutral_source_kind_mappings(source_type: str, expected: SourceKind) -> None:
+    assert map_source_kind(source_type) is expected
