@@ -106,7 +106,7 @@ def test_conflict_is_explicit_and_not_silently_activated() -> None:
 def test_policy_activation_requires_explicit_approval() -> None:
     core = ProjectBrainCore()
     item = core.ingest(document("policy publishing rule"))
-    with pytest.raises(ValueError):
+    with pytest.raises(PermissionError):
         core.activate_policy(item)
     approved = core.approve_policy_critical(
         item, approved=True, context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner")
@@ -126,7 +126,7 @@ def test_policy_approval_is_workspace_bound_and_restart_safe() -> None:
     duplicate = restarted.ingest(document("workspace approval"))
     assert duplicate.policy_approved is True
     assert restarted.activate_policy(duplicate) == approved.candidate_id
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         core.approve_policy_critical(
             item,
             approved=True,
