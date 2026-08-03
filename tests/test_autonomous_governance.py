@@ -1343,7 +1343,14 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     with pytest.raises(RuntimeError, match="authoritative registry"):
         module.validate_milestone_descriptor(replayed_r1, registry)
 
-    module.validate_repository_evidence(ROOT, current_state)
+    committed_state = json.loads(json.dumps(current_state))
+    committed_state["implementationSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
+    committed_state["lastVerifiedSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
+    module.validate_repository_evidence(
+        ROOT,
+        committed_state,
+        "ea32a80990e09a0392a63f814f5fc0c1789ec083",
+    )
 
 
 def test_agents_points_to_the_protocol() -> None:

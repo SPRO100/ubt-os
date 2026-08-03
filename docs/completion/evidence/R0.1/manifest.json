@@ -1,6 +1,6 @@
 {
   "phase": "R0.1",
-  "commit_sha": "a5c984292b63a335184f28e84ae075552e4c8ca0",
+  "commit_sha": "1725f6e03e337c5bebd49a32b641818d50328b75",
   "environment": "test",
   "generated_at_utc": "2026-08-03T14:15:44Z",
   "operator": "Codex local repository operator",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-16.md",
-      "notes": "Iteration 16 exposed exact-range diff overclaim, feature-mutable gate/workflow trust, editable audit reports, pagination replay and evidence not bound to criterion-specific Git blobs; fail-closed remediations are committed and all three exact-head audits must repeat."
+      "artifact": "https://github.com/SPRO100/ubt-os/pull/63",
+      "notes": "Three independent audit classes must publish fresh exact-head attestations on PR #63; local audit reports are historical records, not terminal evidence."
     },
     {
       "id": "R01-AC-08",

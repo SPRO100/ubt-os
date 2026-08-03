@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T14:15:44Z",
+  "updatedAtUtc": "2026-08-03T16:22:45Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "a5c984292b63a335184f28e84ae075552e4c8ca0",
-  "lastVerifiedSha": "a5c984292b63a335184f28e84ae075552e4c8ca0",
+  "implementationSha": "1725f6e03e337c5bebd49a32b641818d50328b75",
+  "lastVerifiedSha": "1725f6e03e337c5bebd49a32b641818d50328b75",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 21,
+  "iteration": 22,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,15 +55,15 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "pass: 505 passed, 15 environment-dependent skipped; 29 governance tests passed; ruff, mypy, security gate, Bandit and dependency audit passed; Dashboard 42 passed, audit, lint, build and BFF bundle passed",
+    "remediationLocal": "targeted pass: 31 governance tests; ruff and git diff checks passed. Previous full backend/Dashboard/security checks remain recorded below; exact-head CI is required for this remediation.",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
     "failedRemediationPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821006624; clean-runner ignored-artifact test assumption",
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pending after runner-independent regression remediation",
-    "currentHeadPullRequestCi": "pending after runner-independent regression remediation"
+    "currentHeadPushCi": "pending after iteration-17 trust remediation",
+    "currentHeadPullRequestCi": "pending after iteration-17 trust remediation"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
