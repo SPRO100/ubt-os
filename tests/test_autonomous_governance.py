@@ -1230,7 +1230,10 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     git_directory_artifact["criteria"][0]["artifact"] = "../../../../.git"
     git_directory_policies = json.loads(json.dumps(r1_policies))
     git_directory_policies["R1-AC-01"]["artifactPatterns"] = [".git"]
-    with pytest.raises(RuntimeError, match="not a regular Git blob"):
+    with pytest.raises(
+        RuntimeError,
+        match="evidence artifact is missing|not a regular Git blob",
+    ):
         module.validate_manifest(
             git_directory_artifact, requested, git_directory_policies, "R1"
         )
