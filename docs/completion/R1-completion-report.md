@@ -3,7 +3,7 @@
 ## Status
 
 - implementation SHA: `8f7195a684c8bab07d74b0dc4e99fe05c71eb87e`;
-- evidence HEAD: `976488281231d285a59567fc7c1e759f5402af33`;
+- evidence synchronization snapshot: `976488281231d285a59567fc7c1e759f5402af33`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
