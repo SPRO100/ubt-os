@@ -87,3 +87,8 @@ history. Machine-readable current state is in
 
 - Conflict/supersession mutations are workspace/project scoped and update indexed candidate state; approval verifies project ownership; migration apply validates its ownership marker.
 - Exact push/PR CI passed on `94ea527da47c5df0839c2384b7625cc63cadf4d0`: runs `30861014179` and `30861015435`.
+
+### ARL-0069 — R2 final conflict approval regression (2026-08-04)
+
+- Final conflict/approval regression assertions pass after fail-closed ownership and state checks.
+- Exact push/PR CI passed on `a689cb719fe202ea506b054fabffaea59cbf4d14`: runs `30862065957` and `30862068084`.
