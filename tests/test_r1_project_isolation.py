@@ -1,5 +1,6 @@
 """R1 project/subproject boundary and PostgreSQL isolation evidence."""
 from pathlib import Path
+from uuid import UUID
 
 from ubt_os.api.domain_contracts import MarketCreateRequest, SubprojectCreateRequest
 
@@ -13,6 +14,8 @@ def test_market_is_the_canonical_v3_subproject_contract() -> None:
         "geo_country_codes": ["RU"],
         "languages": ["ru-RU"],
         "timezone": "Europe/Moscow",
+        "project_policy_id": str(UUID("00000000-0000-0000-0000-000000000001")),
+        "policy_version_id": str(UUID("00000000-0000-0000-0000-000000000002")),
     }
     assert isinstance(SubprojectCreateRequest.model_validate(payload), MarketCreateRequest)
 

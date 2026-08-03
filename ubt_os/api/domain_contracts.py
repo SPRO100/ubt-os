@@ -270,8 +270,8 @@ class SubprojectCreateRequest(MarketCreateRequest):
     """Explicit R1 name for the canonical v3 Market subproject entity."""
 
     slug: Slug
-    project_policy_id: UUID | None = None
-    policy_version_id: UUID | None = None
+    project_policy_id: UUID
+    policy_version_id: UUID
 
 
 class SourceType(StrEnum):
