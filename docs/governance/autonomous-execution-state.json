@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-07-29T21:52:00Z",
+  "updatedAtUtc": "2026-08-03T11:32:00Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "f54c8f541e1d14d7037140a9132dfb19710cd378",
-  "lastVerifiedSha": "f54c8f541e1d14d7037140a9132dfb19710cd378",
+  "implementationSha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
+  "lastVerifiedSha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 15,
+  "iteration": 16,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,11 +55,11 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "pass: 502 passed, 15 environment-dependent skipped; 26 governance tests passed; ruff and mypy passed; Dashboard 42 passed, lint, build and BFF bundle passed",
+    "remediationLocal": "pass: 503 passed, 15 environment-dependent skipped; 27 governance tests passed; ruff and mypy passed; Dashboard 42 passed, lint, build and BFF bundle passed",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
-    "currentHeadPushCi": "pending on non-finite-JSON-remediation evidence head",
-    "currentHeadPullRequestCi": "pending on non-finite-JSON-remediation evidence head"
+    "currentHeadPushCi": "pending on collection-and-status-endpoint-remediation evidence head",
+    "currentHeadPullRequestCi": "pending on collection-and-status-endpoint-remediation evidence head"
   },
   "independentAuditStatus": {
     "specification": "pending_external",

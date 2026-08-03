@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "f54c8f541e1d14d7037140a9132dfb19710cd378",
+  "commit_sha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
   "environment": "test",
-  "generated_at_utc": "2026-07-29T21:52:00Z",
+  "generated_at_utc": "2026-08-03T11:32:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-12.md",
-      "notes": "Iteration 12 exposed non-finite constants and numeric overflow in trusted JSON; strict finite-number parsing is committed and all three exact-head audits must repeat."
+      "artifact": "independent-audit-iteration-13.md",
+      "notes": "Iteration 13 exposed collection type/cardinality confusion and a non-creator-bearing GitHub status endpoint; both remediations are committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",
