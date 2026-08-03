@@ -497,7 +497,7 @@ def validate_audit_statuses(
         _require(
             type(status_id) is int
             and status_id > 0
-            and item.get("sha") == requested
+            and item.get("sha", requested) == requested
             and item.get("url")
             == f"https://api.github.com/repos/{repo}/statuses/{requested}",
             f"{context}: commit status identity is invalid",
