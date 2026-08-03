@@ -11,6 +11,7 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "pre-existing R1-owned schema" in forward
     assert "r1_migration_27_ownership" in forward
     assert "migration ownership ledger is absent" in rollback
+    assert "r1_migration_27_service_role" in forward
     assert "ADD COLUMN IF NOT EXISTS" in forward
     assert "DROP CONSTRAINT IF EXISTS" in rollback
     assert "DROP COLUMN IF EXISTS" in rollback

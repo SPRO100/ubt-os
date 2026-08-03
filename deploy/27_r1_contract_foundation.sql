@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS r1_migration_27_ownership (
 );
 ALTER TABLE r1_migration_27_ownership ENABLE ROW LEVEL SECURITY;
 ALTER TABLE r1_migration_27_ownership FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS r1_migration_27_service_role ON r1_migration_27_ownership;
+CREATE POLICY r1_migration_27_service_role
+    ON r1_migration_27_ownership FOR ALL TO service_role
+    USING (TRUE) WITH CHECK (TRUE);
 GRANT SELECT, INSERT ON TABLE r1_migration_27_ownership TO service_role;
 
 DO $preflight$
