@@ -30,8 +30,8 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    # R1 adds the first-class isolated subprojects table.
-    assert len(tables) == 133
+    # R1 adds isolated subprojects; R2 adds the Project Brain Core ledger.
+    assert len(tables) == 138
     assert {
         "accounts",
         "vertical_configs",
@@ -69,6 +69,11 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "learning_runs",
         "research_queue",
         "experiment_learning_events",
+        "r2_migration_28_ownership",
+        "brain_documents",
+        "brain_candidates",
+        "brain_data_gaps",
+        "brain_runs",
         "brand_profiles",
         "persona_profiles",
         "claims",

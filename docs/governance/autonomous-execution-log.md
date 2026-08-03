@@ -70,3 +70,30 @@ history. Machine-readable current state is in
 | ARL-0062 | 2026-08-03 | R1 | Evidence-head synchronization | `976488281231d285a59567fc7c1e759f5402af33`; PR #66 | Evidence HEAD, lastVerifiedSha and CI links synchronized; implementation SHA remains component-pinned at `8f7195a`; push/PR CI green (`30849724109`/`30849727778`) | Run final independent audits on exact evidence HEAD |
 | ARL-0063 | 2026-08-03 | R1 | Migration idempotency and final evidence | `a09dc06f43a13b9027f4262c7471d299790a74d7`; PR #66 | Ownership ledger makes migration 27 rerunnable while refusing unknown pre-existing schema; source state/mapping coverage complete; push/PR CI green (`30851051808`/`30851055115`) | Run final independent audits on exact implementation/evidence SHA |
 | ARL-0064 | 2026-08-03 | R1 | Migration role safety hardening | `9bfaa7b30347a6663734ef610f6a29b222b34627`; PR #66 | Foreign ownership ledger and absent service_role fail closed; migration ledger RLS is executor-safe; push/PR CI green (`30852183690`/`30852187719`) | Bind final evidence and run final independent audits |
+| ARL-0065 | 2026-08-04 | R2 | Implementation | `8e2a132103bc20b77e785d55b86a7ec9d5422c67`; PR #67 | Provider-neutral Project Brain Core, deterministic outcomes, project isolation, migration 28 and guarded rollback implemented; exact-head CI green on `539665f5b4bee7a5b0b039ed9f574e5697d2981b` | Complete three independent R2 audits and exact-head gate |
+### ARL-0066 — R2 evidence baseline rebound (2026-08-04)
+
+- Corrected the R2 execution state's integration baseline to locked SHA `d55550d808a5e3981809da09fe7b88b70ca2de63`.
+- Exact push/PR CI for the resulting repository state passed: runs `30858134096` and `30858137982`.
+- R2 remains repository-only; independent exact-head attestations and the autonomous merge gate are still required.
+
+### ARL-0067 — R2 hardening and evidence rebinding (2026-08-04)
+
+- Hardened approval, index-error, normalization, supersession/conflict/metrics and nightly retry/schedule contracts; guarded migration 28 rollback with object ownership markers.
+- Exact push/PR CI passed on `ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47`: runs `30860147095` and `30860150869`.
+- PostgreSQL 16 repository integration passed; E2/E3/E4 and production remain unclaimed.
+
+### ARL-0068 — R2 scoped conflict and ledger hardening (2026-08-04)
+
+- Conflict/supersession mutations are workspace/project scoped and update indexed candidate state; approval verifies project ownership; migration apply validates its ownership marker.
+- Exact push/PR CI passed on `94ea527da47c5df0839c2384b7625cc63cadf4d0`: runs `30861014179` and `30861015435`.
+
+### ARL-0069 — R2 final conflict approval regression (2026-08-04)
+
+- Final conflict/approval regression assertions pass after fail-closed ownership and state checks.
+- Exact push/PR CI passed on `a689cb719fe202ea506b054fabffaea59cbf4d14`: runs `30862065957` and `30862068084`.
+
+### ARL-0070 — R2 activation-state evidence rebind (2026-08-04)
+
+- Activation now rechecks the current project candidate state, preventing stale approved objects from activating conflicted knowledge.
+- Exact push/PR CI passed on `7a9051d6211a9906b36eaf0596fa96617e7ff000`: runs `30862541888` and `30862543786`.

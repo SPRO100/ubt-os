@@ -204,7 +204,7 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         assert set(state["milestoneEvidence"]["criterionIds"]) == {
             f"R01-AC-{number:02d}" for number in range(1, 11)
         }
-    else:
+    elif state["currentMilestone"] == "R1":
         assert state["currentMilestone"] == "R1"
         assert state["pullRequest"]["head"] == "codex/r01-domain-contract-foundation"
         assert state["milestoneEvidence"]["completionReport"] == (
@@ -215,6 +215,18 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         )
         assert set(state["milestoneEvidence"]["criterionIds"]) == {
             f"R1-AC-{number:02d}" for number in range(1, 9)
+        }
+    else:
+        assert state["currentMilestone"] == "R2"
+        assert state["pullRequest"]["head"] == "codex/r02-project-brain-core"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R2-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R2/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R2-AC-{number:02d}" for number in range(1, 8)
         }
     assert state["milestoneEvidence"]["registryPath"] == (
         "docs/governance/autonomous-milestone-evidence-registry.json"
@@ -1367,9 +1379,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     expected_phase = current_state["currentMilestone"]
     assert report_path == f"docs/completion/{expected_phase}-completion-report.md"
     assert manifest_path == f"docs/completion/evidence/{expected_phase}/manifest.json"
-    expected_criteria = (
-        set(r01_policies) if expected_phase == "R0.1" else set(r1_policies)
-    )
+    expected_criteria = {
+        item["id"] for item in registry["milestones"][expected_phase]["criteria"]
+    }
     assert set(locked_ids) == expected_criteria
 
     r1_entry_ids = [
