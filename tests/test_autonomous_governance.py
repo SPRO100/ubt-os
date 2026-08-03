@@ -795,20 +795,20 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             base_sha=base_sha,
             require_distinct_publishers=False,
         )
-        api_shape_audits = [
-            {key: value for key, value in item.items() if key != "sha"}
-            for item in procedural_audits
-        ]
-        module.validate_audit_statuses(
-            api_shape_audits,
-            terminal_attestation(procedural_publishers),
-            repo="SPRO100/ubt-os",
-            pr_number=63,
-            requested=requested,
-            base_sha=base_sha,
-            require_distinct_publishers=False,
-        )
     audit_comments[first_comment_id] = edited_comment
+    api_shape_audits = [
+        {key: value for key, value in item.items() if key != "sha"}
+        for item in procedural_audits
+    ]
+    module.validate_audit_statuses(
+        api_shape_audits,
+        terminal_attestation(procedural_publishers),
+        repo="SPRO100/ubt-os",
+        pr_number=63,
+        requested=requested,
+        base_sha=base_sha,
+        require_distinct_publishers=False,
+    )
     first_status["description"] = "ubt-os-audit-sha256:" + "0" * 64
     with pytest.raises(RuntimeError, match="digest does not match"):
         module.validate_audit_statuses(
