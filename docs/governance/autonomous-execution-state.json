@@ -1,49 +1,47 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T20:08:00Z",
-  "currentMilestone": "R1",
-  "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r01-domain-contract-foundation",
-  "baseSha": "c650fc920432ceba7f9b67bad3d074a7928dd4b7",
-  "implementationSha": "9bfaa7b30347a6663734ef610f6a29b222b34627",
-  "lastVerifiedSha": "9bfaa7b30347a6663734ef610f6a29b222b34627",
+  "updatedAtUtc": "2026-08-04T00:00:00Z",
+  "currentMilestone": "R2",
+  "ralphPhase": "independent_audit",
+  "branch": "codex/r02-project-brain-core",
+  "baseSha": "23d20482c7d7ed569d1370253dfa254e268572ad",
+  "implementationSha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
+  "lastVerifiedSha": "539665f5b4bee7a5b0b039ed9f574e5697d2981b",
   "integrationSha": null,
   "pullRequest": {
-    "number": 66,
-    "url": "https://github.com/SPRO100/ubt-os/pull/66",
+    "number": 67,
+    "url": "https://github.com/SPRO100/ubt-os/pull/67",
     "base": "codex/repository-first-core",
-    "head": "codex/r01-domain-contract-foundation",
+    "head": "codex/r02-project-brain-core",
     "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R1-completion-report.md",
-    "manifest": "docs/completion/evidence/R1/manifest.json",
+    "completionReport": "docs/completion/R2-completion-report.md",
+    "manifest": "docs/completion/evidence/R2/manifest.json",
     "criterionIds": [
-      "R1-AC-01",
-      "R1-AC-02",
-      "R1-AC-03",
-      "R1-AC-04",
-      "R1-AC-05",
-      "R1-AC-06",
-      "R1-AC-07",
-      "R1-AC-08"
+      "R2-AC-01",
+      "R2-AC-02",
+      "R2-AC-03",
+      "R2-AC-04",
+      "R2-AC-05",
+      "R2-AC-06",
+      "R2-AC-07"
     ]
   },
   "iteration": 1,
   "milestoneRequirements": [
-    "project and canonical v3 subproject isolation",
-    "shared extensible CurrencyCode and explicit amount/scale money",
-    "honest mixed-currency comparison without invented exchange rates",
-    "versioned typed monetization registry for all mandatory models",
-    "provider-neutral ports and closed test registries",
-    "complete Source Adapter metadata, capabilities and deterministic fallback",
-    "tenant-ready boundaries without SaaS behavior",
-    "additive migration and guarded rollback compatibility"
+    "provider-neutral research, extraction, embedding and index ports",
+    "immutable document, candidate, provenance, confidence and data-gap contracts",
+    "deterministic ingestion outcomes and honest retrieval",
+    "project/workspace isolation with no cross-tenant sharing",
+    "idempotent nightly run state machine with restart/repeat safety",
+    "explicit approval boundary for policy-critical knowledge",
+    "additive PostgreSQL 16 migration and guarded rollback contract"
   ],
   "e1Exclusions": [
-    "R2 and later milestones",
+    "R3 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -53,22 +51,22 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "targeted pass: 32 governance tests; ruff and git diff checks passed. Previous full backend/Dashboard/security checks remain recorded below; exact-head CI is required for this remediation.",
+    "remediationLocal": "R2 targeted compile/Ruff/smoke/diff checks pass; local pytest unavailable because current Python 3.15 environment lacks redis. Exact-head GitHub CI is authoritative.",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
     "failedRemediationPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821006624; clean-runner ignored-artifact test assumption",
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30852183690",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30852187719",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30855859070",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30855861728",
     "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
     "architectureSecurity": "pending_external",
     "testingEvidence": "pending_external",
-    "auditedSha": null
+    "auditedSha": "539665f5b4bee7a5b0b039ed9f574e5697d2981b"
   },
   "terminalAttestation": {
     "subject": "current_pr_head",
@@ -117,7 +115,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Run exact-head push/PR CI, complete one independent review plus required exact-head attestations, update evidence, pass the autonomous gate and merge only into codex/repository-first-core.",
+  "nextStep": "Collect three independent R2 reviews on exact HEAD, remediate any critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

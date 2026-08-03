@@ -1,0 +1,24 @@
+{
+  "phase": "R2",
+  "commit_sha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-04T00:00:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {
+    "level": "E1",
+    "production_readiness": "no_go",
+    "terminal_status_source": "exact-head GitHub CI and independent-audit commit statuses",
+    "runtime_evidence_claimed": false
+  },
+  "criteria": [
+    {"id": "R2-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Provider-neutral ports and normalized errors are typed without vendor SDKs."},
+    {"id": "R2-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Migration 28 and guarded rollback include additive tables, idempotency, RLS and project/workspace FKs; PostgreSQL 16 runtime execution remains deferred."},
+    {"id": "R2-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Deterministic fakes cover changed, duplicate, stale, conflicting, malicious, unavailable and rate-limited outcomes."},
+    {"id": "R2-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Answers expose identifiers, provenance, confidence and honest data gaps."},
+    {"id": "R2-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Repeated nightly keys return the original run and do not duplicate knowledge."},
+    {"id": "R2-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r2_project_brain_core.py", "notes": "Project isolation and explicit policy approval are tested."},
+    {"id": "R2-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../docs/completion/R2-completion-report.md", "notes": "Report explicitly excludes real research, scheduler, runtime and external evidence."}
+  ],
+  "blocked_items": [],
+  "owner_accepted": false
+}
