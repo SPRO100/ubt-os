@@ -53,6 +53,7 @@ def test_model_specific_attribution_evidence_is_required() -> None:
     assert registry.calculate("CPS", CalculationInput(**base), source_event_id="evt").reason == "attribution_evidence_missing:sale"
     assert registry.calculate("CPC", CalculationInput(**base), source_event_id="evt").reason == "attribution_evidence_missing:click"
     assert registry.calculate("DIRECT_LEAD", CalculationInput(**base), source_event_id="evt").reason == "attribution_evidence_missing:direct_lead"
+    assert registry.calculate("CUSTOM", CalculationInput(**base), source_event_id="evt").reason == "attribution_evidence_missing:custom_config"
 
 
 def test_registry_is_closed_and_provider_neutral() -> None:

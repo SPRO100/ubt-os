@@ -2,6 +2,18 @@
 -- Run with ON_ERROR_STOP=1 after migrations 16 and 26. No flags or external side effects.
 BEGIN;
 
+DO $preflight$
+BEGIN
+    IF to_regclass('public.subprojects') IS NOT NULL
+       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='markets' AND column_name='subproject_id')
+       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='offers' AND column_name='subproject_id')
+       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='campaigns' AND column_name IN ('subproject_id', 'budget_scale'))
+       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='action_proposals' AND column_name='estimated_cost_scale') THEN
+        RAISE EXCEPTION 'R1 migration 27 refused: pre-existing R1-owned schema requires explicit reconciliation';
+    END IF;
+END
+$preflight$;
+
 COMMENT ON TABLE markets IS
     'Canonical v3 Subproject: project-local GEO/language/timezone and policy boundary';
 
@@ -266,6 +278,8 @@ AS $function$
     ORDER BY action.created_at DESC, action.id DESC
     LIMIT LEAST(GREATEST(p_limit, 1), 100)
 $function$;
+REVOKE ALL ON FUNCTION list_thread_actions_c1(UUID, UUID, INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION list_thread_actions_c1(UUID, UUID, INTEGER) TO service_role;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE subprojects TO service_role;
 

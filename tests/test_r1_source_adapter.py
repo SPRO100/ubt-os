@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from ubt_os.api.money_contracts import Money
 from ubt_os.core.source_adapters import (
     NormalizationState,
     SourceAdapterMetadata,
@@ -56,8 +57,9 @@ def _metadata() -> SourceAdapterMetadata:
         authentication_type="none",
         refresh_supported=False,
         rate_limit_per_minute=None,
-        last_successful_sync=None,
-        last_error_code=None,
+        last_successful_sync="2026-08-03T00:00:00Z",
+        last_error_code="E_NONE",
+        last_normalized_error="",
     )
 
 
@@ -65,6 +67,9 @@ def test_metadata_and_all_source_kinds_are_typed() -> None:
     adapter = FakeSourceAdapter(_metadata())
     assert adapter.metadata.source_kinds == frozenset(SourceKind)
     assert adapter.metadata.capabilities == frozenset(SourceCapability)
+    assert adapter.metadata.last_successful_sync == "2026-08-03T00:00:00Z"
+    assert adapter.metadata.last_error_code == "E_NONE"
+    assert adapter.metadata.last_normalized_error == ""
     assert adapter.health() is SourceHealth.HEALTHY
     assert adapter.normalize_event({"external_id": "e", "state": "partial"}).state is NormalizationState.PARTIAL
 
@@ -100,5 +105,18 @@ def test_records_preserve_mapping_currency_corrections_and_source_kind() -> None
     )
     assert record.currency == "USDT"
     assert record.mapping == {"offer": "offer-1"}
+    rich = SourceRecord(
+        state=NormalizationState.REVERSAL,
+        external_id="e3",
+        conversion=Money(amount=1, scale=0, currency="USD"),
+        payout=Money(amount=2, scale=0, currency="USD"),
+        reversal_of="e2",
+        error_code="normalized_error",
+    )
+    assert rich.conversion is not None and rich.payout is not None
+    assert rich.reversal_of == "e2" and rich.error_code == "normalized_error"
     assert map_source_kind("partner_network") is SourceKind.AFFILIATE_NETWORK
+    assert map_source_kind("social_monetization") is SourceKind.SOCIAL_MONETIZATION
+    assert map_source_kind("manual") is SourceKind.MANUAL
+    assert map_source_kind("custom") is SourceKind.CUSTOM
     assert map_source_kind("other") is SourceKind.CUSTOM

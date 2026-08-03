@@ -82,6 +82,8 @@ AS $function$
     ORDER BY action.created_at DESC, action.id DESC
     LIMIT LEAST(GREATEST(p_limit, 1), 100)
 $function$;
+REVOKE ALL ON FUNCTION list_thread_actions_c1(UUID, UUID, INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION list_thread_actions_c1(UUID, UUID, INTEGER) TO service_role;
 ALTER TABLE offers DROP CONSTRAINT IF EXISTS offers_subproject_scope_fk;
 ALTER TABLE markets DROP CONSTRAINT IF EXISTS markets_subproject_scope_fk;
 ALTER TABLE campaigns DROP COLUMN IF EXISTS subproject_id;
