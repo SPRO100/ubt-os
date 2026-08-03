@@ -22,7 +22,6 @@ class BrainErrorCode(StrEnum):
     INVALID_DOCUMENT = "invalid_document"
     PROJECT_BOUNDARY = "project_boundary"
     CONFLICTING = "conflicting"
-    CONFLICTING = "conflicting"
 
 
 @dataclass(frozen=True, slots=True)
