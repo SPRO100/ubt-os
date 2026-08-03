@@ -39,6 +39,19 @@
         {"id": "R1-AC-07", "summary": "Tenant-ready boundaries and extension points pass without implementing SaaS or billing.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_tenant_boundaries.py"]}},
         {"id": "R1-AC-08", "summary": "Additive migrations, guarded rollback, authorization, audit, idempotency and compatibility gates pass without external side effects.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_migrations.py"]}}
       ]
+    },
+    "R2": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R2 E1 acceptance and v3/v4 Project Brain requirements",
+      "criteria": [
+        {"id": "R2-AC-01", "summary": "Provider-neutral ResearchProvider, DocumentExtractor, EmbeddingProvider and KnowledgeIndex ports use typed normalized errors.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-02", "summary": "Project Brain PostgreSQL migration is additive, idempotent, RLS-scoped and has guarded rollback contracts.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py", "deploy/28_project_brain_core.sql", "deploy/28_project_brain_core.rollback.sql"]}},
+        {"id": "R2-AC-03", "summary": "Deterministic repository fakes cover changed, duplicate, stale, conflicting, malicious, unavailable and rate-limited outcomes.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-04", "summary": "Answers expose knowledge identifiers, provenance, confidence and honest data gaps.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-05", "summary": "Nightly state transitions are restart-safe and repeated keys do not duplicate runs or unchanged knowledge.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-06", "summary": "Policy-critical knowledge cannot activate without explicit approval and project boundaries prevent cross-project retrieval.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-07", "summary": "Core evidence remains repository-only and does not claim real research, scheduler, provider or runtime acceptance.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R2-completion-report.md"]}}
+      ]
     }
   }
 }
