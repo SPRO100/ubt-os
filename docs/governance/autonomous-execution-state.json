@@ -5,8 +5,8 @@
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r01-domain-contract-foundation",
   "baseSha": "c650fc920432ceba7f9b67bad3d074a7928dd4b7",
-  "implementationSha": "177b61381a8b0e170c4ff3f77ef7bc045341d228",
-  "lastVerifiedSha": "177b61381a8b0e170c4ff3f77ef7bc045341d228",
+  "implementationSha": "cf9df2eaa8b8a5ee305338dbc31e60920aa93d5a",
+  "lastVerifiedSha": "cf9df2eaa8b8a5ee305338dbc31e60920aa93d5a",
   "integrationSha": null,
   "pullRequest": {
     "number": 66,

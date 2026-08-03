@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `177b61381a8b0e170c4ff3f77ef7bc045341d228`;
+- implementation SHA: `cf9df2eaa8b8a5ee305338dbc31e60920aa93d5a`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
