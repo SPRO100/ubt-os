@@ -24,6 +24,7 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE subprojects TO service_role" in forward
     assert "GRANT EXECUTE ON FUNCTION propose_action_c1_with_scale" in forward
     assert "estimated_cost_scale" in forward
+    assert "DROP FUNCTION IF EXISTS list_thread_actions_c1" in forward
     assert "power(10::NUMERIC, estimated_cost_scale)" in (
         ROOT / "deploy" / "26_orchestrator_integration_spine.sql"
     ).read_text(encoding="utf-8")

@@ -249,8 +249,8 @@ class MarketCreateRequest(DomainModel):
         ),
     )
     local_policy: dict[str, Any] = Field(default_factory=dict)
-    # Legacy rows may remain unassigned; new API writes must provide a
-    # canonical subproject_id (the route enforces this boundary).
+    # Optional for legacy-compatible callers; hierarchy-aware callers provide
+    # the canonical subproject_id and PostgreSQL composite scope checks it.
     subproject_id: UUID | None = None
 
     @field_validator("geo_country_codes", "languages")

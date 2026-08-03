@@ -230,6 +230,7 @@ ALTER TABLE action_proposals
     ADD CONSTRAINT action_proposals_estimated_cost_scale_check
         CHECK (estimated_cost_scale BETWEEN 0 AND 18);
 
+DROP FUNCTION IF EXISTS list_thread_actions_c1(UUID, UUID, INTEGER);
 CREATE OR REPLACE FUNCTION list_thread_actions_c1(
     p_workspace_id UUID,
     p_thread_id UUID,

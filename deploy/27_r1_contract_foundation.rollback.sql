@@ -48,6 +48,40 @@ REVOKE ALL ON FUNCTION propose_action_c1_with_scale(
 ) FROM service_role;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE subprojects FROM service_role;
 DROP FUNCTION IF EXISTS list_thread_actions_c1(UUID, UUID, INTEGER);
+CREATE OR REPLACE FUNCTION list_thread_actions_c1(
+    p_workspace_id UUID,
+    p_thread_id UUID,
+    p_limit INTEGER DEFAULT 100
+) RETURNS TABLE (
+    id UUID, workspace_id UUID, project_id UUID, thread_id UUID,
+    policy_version_id UUID, action_domain VARCHAR, action_type VARCHAR,
+    intent VARCHAR, rationale VARCHAR, expected_effect VARCHAR, payload JSONB,
+    estimated_cost_minor BIGINT, currency VARCHAR(12), risk_score SMALLINT,
+    autonomy_level VARCHAR, status VARCHAR, policy_decision JSONB, evidence JSONB,
+    rollback_plan VARCHAR, latest_result JSONB, latest_error_summary VARCHAR,
+    created_by_auth_user_id UUID, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+    SELECT action.id, action.workspace_id, action.project_id, action.thread_id,
+        action.policy_version_id, action.action_domain, action.action_type,
+        action.intent, action.rationale, action.expected_effect, action.payload,
+        action.estimated_cost_minor, action.currency, action.risk_score,
+        action.autonomy_level, action.status, action.policy_decision,
+        action.evidence, action.rollback_plan, execution.result,
+        execution.error_summary, action.created_by_auth_user_id,
+        action.created_at, action.updated_at
+    FROM action_proposals action
+    LEFT JOIN LATERAL (
+        SELECT item.result, item.error_summary FROM action_executions item
+        WHERE item.action_proposal_id = action.id
+        ORDER BY item.attempt_no DESC, item.started_at DESC LIMIT 1
+    ) execution ON TRUE
+    WHERE action.workspace_id = p_workspace_id AND action.thread_id = p_thread_id
+    ORDER BY action.created_at DESC, action.id DESC
+    LIMIT LEAST(GREATEST(p_limit, 1), 100)
+$function$;
 ALTER TABLE offers DROP CONSTRAINT IF EXISTS offers_subproject_scope_fk;
 ALTER TABLE markets DROP CONSTRAINT IF EXISTS markets_subproject_scope_fk;
 ALTER TABLE campaigns DROP COLUMN IF EXISTS subproject_id;
