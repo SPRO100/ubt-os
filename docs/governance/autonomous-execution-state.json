@@ -1,51 +1,49 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T16:36:28Z",
-  "currentMilestone": "R0.1",
-  "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r00-spec-traceability",
-  "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "ea99072c4efc92d47caba290d7da49f8b4a378ac",
-  "lastVerifiedSha": "ea99072c4efc92d47caba290d7da49f8b4a378ac",
+  "updatedAtUtc": "2026-08-03T17:10:00Z",
+  "currentMilestone": "R1",
+  "ralphPhase": "awaiting_exact_head_ci_and_review",
+  "branch": "codex/r01-domain-contract-foundation",
+  "baseSha": "c650fc920432ceba7f9b67bad3d074a7928dd4b7",
+  "implementationSha": "81fbfc3a78748e9e971cebc43fbffc47570a2505",
+  "lastVerifiedSha": "81fbfc3a78748e9e971cebc43fbffc47570a2505",
   "integrationSha": null,
   "pullRequest": {
-    "number": 63,
-    "url": "https://github.com/SPRO100/ubt-os/pull/63",
+    "number": 66,
+    "url": "https://github.com/SPRO100/ubt-os/pull/66",
     "base": "codex/repository-first-core",
-    "head": "codex/r00-spec-traceability",
+    "head": "codex/r01-domain-contract-foundation",
     "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
-    "registrySource": "current_r0.1_bootstrap",
-    "completionReport": "docs/completion/R0.1-completion-report.md",
-    "manifest": "docs/completion/evidence/R0.1/manifest.json",
+    "registrySource": "integration_base",
+    "completionReport": "docs/completion/R1-completion-report.md",
+    "manifest": "docs/completion/evidence/R1/manifest.json",
     "criterionIds": [
-      "R01-AC-01",
-      "R01-AC-02",
-      "R01-AC-03",
-      "R01-AC-04",
-      "R01-AC-05",
-      "R01-AC-06",
-      "R01-AC-07",
-      "R01-AC-08",
-      "R01-AC-09",
-      "R01-AC-10"
+      "R1-AC-01",
+      "R1-AC-02",
+      "R1-AC-03",
+      "R1-AC-04",
+      "R1-AC-05",
+      "R1-AC-06",
+      "R1-AC-07",
+      "R1-AC-08"
     ]
   },
-  "iteration": 25,
+  "iteration": 1,
   "milestoneRequirements": [
-    "immutable canonical v3/v4 baseline",
-    "91 unique traceability requirements",
-    "22 mandatory initial runtime gates",
-    "31 Deferred Infrastructure Register items",
-    "five roadmap gaps resolved by owner amendment",
-    "hash-verified Dashboard V4 reference inventory",
-    "persistent autonomous Ralph Loop protocol and restart state",
-    "independent specification, architecture/security and testing/evidence audits"
+    "project and canonical v3 subproject isolation",
+    "shared extensible CurrencyCode and explicit amount/scale money",
+    "honest mixed-currency comparison without invented exchange rates",
+    "versioned typed monetization registry for all mandatory models",
+    "provider-neutral ports and closed test registries",
+    "complete Source Adapter metadata, capabilities and deterministic fallback",
+    "tenant-ready boundaries without SaaS behavior",
+    "additive migration and guarded rollback compatibility"
   ],
   "e1Exclusions": [
-    "R1 implementation before R0.1 and protocol PASS",
+    "R2 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -62,8 +60,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pending after omitted status SHA regression coverage",
-    "currentHeadPullRequestCi": "pending after omitted status SHA regression coverage"
+    "currentHeadPushCi": "pending for R1 exact head",
+    "currentHeadPullRequestCi": "pending for R1 exact head",
+    "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
@@ -118,7 +117,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Commit this immutable evidence tree, push it, run exact-head push/PR CI and all three independent auditor sessions, publish their distinct durable targets, execute the procedural fail-closed gate and merge only into codex/repository-first-core.",
+  "nextStep": "Run exact-head push/PR CI, complete one independent review plus required exact-head attestations, update evidence, pass the autonomous gate and merge only into codex/repository-first-core.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

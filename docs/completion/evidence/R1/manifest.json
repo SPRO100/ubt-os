@@ -1,0 +1,25 @@
+{
+  "phase": "R1",
+  "commit_sha": "81fbfc3a78748e9e971cebc43fbffc47570a2505",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-03T17:10:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {
+    "level": "E1",
+    "production_readiness": "no_go",
+    "terminal_status_source": "exact-head GitHub CI and independent-audit commit statuses",
+    "runtime_evidence_claimed": false
+  },
+  "criteria": [
+    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "Canonical Market-as-Subproject contract, API alias and composite workspace/project PostgreSQL boundary are covered."},
+    {"id": "R1-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "USDT, USD and RUB plus extensible CurrencyCode and explicit Money amount/scale are covered."},
+    {"id": "R1-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "Mixed currencies exclude cost from score without a confirmed snapshot and formatting stays explicit."},
+    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use the versioned typed registry with calculated, unknown, partial, correction and reversal states."},
+    {"id": "R1-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_provider_ports.py", "notes": "Provider-neutral Artifact/Error/Capability ports and closed fake registry are tested without vendor SDKs."},
+    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, capabilities, metadata, health, partial normalization and deterministic S2S/Webhook/API/CSV/Manual fallback are tested."},
+    {"id": "R1-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_tenant_boundaries.py", "notes": "Workspace/project policy boundaries are tenant-ready without user provisioning, billing or subscription behavior."},
+    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale migration and guarded rollback are statically checked alongside the existing currency migration guard."}
+  ],
+  "blocked_items": [],
+  "owner_accepted": false
+}
