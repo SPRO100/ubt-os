@@ -34,6 +34,15 @@ EXPECTED_CI_PATH = ".github/workflows/ci.yml"
 TRUSTED_CONTROL_PATHS = {
     "scripts/verify_autonomous_gate.py",
     EXPECTED_CI_PATH,
+    ".gitattributes",
+}
+CANONICAL_SPEC_HASHES = {
+    "UBT-OS-Codex-Spec-v3.0-2026-07-25.md": (
+        "b2fbdc43573b81b6ae3f154529d6bb73e2af8bd518cb9e7cedeb3d004f686d38"
+    ),
+    "UBT-OS-Codex-Completion-Spec-v4.0-2026-07-27.md": (
+        "71e182ec081e1c1e7c0acffb59e8899c795ab044645d00822b729e05fb3fc5b9"
+    ),
 }
 GITHUB_ACTIONS_APP_ID = 15368
 GITHUB_ACTIONS_APP_SLUG = "github-actions"
@@ -82,8 +91,41 @@ def _run(*args: str) -> str:
     return result.stdout.strip()
 
 
+def _run_bytes(*args: str) -> bytes:
+    result = subprocess.run(args, check=False, capture_output=True)
+    if result.returncode:
+        detail = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"{' '.join(args)} failed: {detail}")
+    return result.stdout
+
+
+def _git_blob_bytes(revision: str, path: str, label: str) -> bytes:
+    tree_entry = _run("git", "ls-tree", revision, "--", path)
+    _require(
+        bool(
+            re.fullmatch(
+                rf"100(?:644|755) blob [0-9a-f]{{40}}\t{re.escape(path)}",
+                tree_entry,
+            )
+        ),
+        f"{label}: path is not a regular Git blob",
+    )
+    return _run_bytes("git", "cat-file", "blob", f"{revision}:{path}")
+
+
+def validate_canonical_specs(requested: str) -> None:
+    for path, expected in CANONICAL_SPEC_HASHES.items():
+        actual = hashlib.sha256(
+            _git_blob_bytes(requested, path, f"canonical spec {path}")
+        ).hexdigest()
+        _require(actual == expected, f"canonical spec hash mismatch: {path}")
+
+
 def _gh_json(endpoint: str) -> Any:
-    return _strict_json_loads(_run("gh", "api", endpoint), f"GitHub API {endpoint}")
+    return _strict_json_loads(
+        _run("gh", "api", "--hostname", "github.com", endpoint),
+        f"GitHub API {endpoint}",
+    )
 
 
 def _paged_endpoint(endpoint: str, page: int) -> str:
@@ -373,7 +415,13 @@ def validate_repository_binding(
 ) -> None:
     _require(repo == EXPECTED_REPOSITORY, "repository argument is outside trust domain")
     _require(_origin_repository(origin) == EXPECTED_REPOSITORY, "origin repository mismatch")
-    _require(state["pullRequest"]["number"] == pr_number, "PR number differs from state")
+    state_pr_number = state["pullRequest"].get("number")
+    _require(type(pr_number) is int and pr_number > 0, "PR number is invalid")
+    _require(
+        type(state_pr_number) is int and state_pr_number > 0,
+        "state PR number is invalid",
+    )
+    _require(state_pr_number == pr_number, "PR number differs from state")
     _require(
         state["pullRequest"]["url"]
         == f"https://github.com/{EXPECTED_REPOSITORY}/pull/{pr_number}",
@@ -662,6 +710,11 @@ def validate_trusted_control_blobs(state: dict[str, Any], requested: str) -> Non
             baseline_blob == requested_blob,
             f"feature branch changed trusted control blob: {path}",
         )
+
+
+def validate_execution_root(root: Path) -> None:
+    git_root = Path(_run("git", "rev-parse", "--show-toplevel")).resolve()
+    _require(git_root == root.resolve(), "Git worktree root differs from gate root")
 
 
 def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
@@ -1014,17 +1067,25 @@ def _criterion_prefix(milestone: str) -> str:
     return "R01" if milestone == "R0.1" else milestone
 
 
-def load_milestone_registry(root: Path, state: dict[str, Any]) -> dict[str, Any]:
+def load_milestone_registry(
+    root: Path,
+    state: dict[str, Any],
+    evidence_sha: str,
+) -> dict[str, Any]:
     milestone = state["currentMilestone"]
     if milestone == "R0.1":
         validate_milestone_identity(state)
-        raw = (root / MILESTONE_REGISTRY_PATH).read_text(encoding="utf-8")
+        raw = _git_blob_bytes(
+            evidence_sha,
+            MILESTONE_REGISTRY_PATH,
+            "milestone registry",
+        ).decode("utf-8")
     else:
-        raw = _run(
-            "git",
-            "show",
-            f"{state['baseSha']}:{MILESTONE_REGISTRY_PATH}",
-        )
+        raw = _git_blob_bytes(
+            state["baseSha"],
+            MILESTONE_REGISTRY_PATH,
+            "integration milestone registry",
+        ).decode("utf-8")
     return _strict_json_loads(raw, f"{milestone} milestone registry")
 
 
@@ -1111,7 +1172,9 @@ def validate_milestone_descriptor(
 def validate_repository_evidence(
     root: Path,
     state: dict[str, Any],
+    evidence_sha: str | None = None,
 ) -> None:
+    evidence_sha = evidence_sha or _run("git", "rev-parse", "HEAD")
     _require(
         state["ralphPhase"] == "awaiting_external_attestations",
         "state is not at the terminal pre-attestation phase",
@@ -1140,17 +1203,19 @@ def validate_repository_evidence(
 
     milestone = state.get("currentMilestone")
     _require(bool(MILESTONE_RE.fullmatch(milestone or "")), "invalid current milestone")
-    registry = load_milestone_registry(root, state)
+    registry = load_milestone_registry(root, state, evidence_sha)
     expected_report, expected_manifest, criterion_policies = validate_milestone_descriptor(
         state, registry
     )
-    report_path = root / expected_report
-    manifest_path = root / expected_manifest
-    _require(report_path.is_file(), "Completion Report missing")
-    _require(manifest_path.is_file(), "Evidence Manifest missing")
-    report = report_path.read_text(encoding="utf-8")
+    report = _git_blob_bytes(
+        evidence_sha,
+        expected_report,
+        "Completion Report",
+    ).decode("utf-8")
     manifest = _strict_json_loads(
-        manifest_path.read_text(encoding="utf-8"),
+        _git_blob_bytes(evidence_sha, expected_manifest, "Evidence Manifest").decode(
+            "utf-8"
+        ),
         f"{milestone} Evidence Manifest",
     )
     _require(state["implementationSha"] in report, "report implementation SHA mismatch")
@@ -1161,22 +1226,27 @@ def validate_repository_evidence(
         criterion_policies,
         milestone,
         root,
-        _run("git", "rev-parse", "HEAD"),
+        evidence_sha,
     )
 
 
 def validate(args: argparse.Namespace) -> None:
     root = Path(__file__).resolve().parents[1]
-    state_path = root / "docs" / "governance" / "autonomous-execution-state.json"
-    state = _strict_json_loads(
-        state_path.read_text(encoding="utf-8"),
-        "autonomous execution state",
-    )
+    validate_execution_root(root)
     requested = _run("git", "rev-parse", args.sha)
     _require(bool(SHA_RE.fullmatch(requested)), "requested SHA is not a full commit SHA")
     _require(_run("git", "cat-file", "-t", requested) == "commit", "SHA is not a commit")
     _require(_run("git", "rev-parse", "HEAD") == requested, "local HEAD differs")
     _require(not _run("git", "status", "--porcelain"), "worktree is not clean")
+    validate_canonical_specs(requested)
+    state = _strict_json_loads(
+        _git_blob_bytes(
+            requested,
+            EXECUTION_STATE_PATH,
+            "autonomous execution state",
+        ).decode("utf-8"),
+        "autonomous execution state",
+    )
     validate_repository_binding(
         args.repo,
         args.pr,
@@ -1184,7 +1254,7 @@ def validate(args: argparse.Namespace) -> None:
         state,
     )
     validate_trusted_control_blobs(state, requested)
-    validate_repository_evidence(root, state)
+    validate_repository_evidence(root, state, requested)
 
     pr = _gh_json(f"repos/{args.repo}/pulls/{args.pr}")
     remote = _gh_json(f"repos/{args.repo}/git/ref/heads/{state['branch']}")

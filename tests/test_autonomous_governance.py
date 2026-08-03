@@ -27,6 +27,39 @@ def test_canonical_spec_hashes_are_immutable() -> None:
     )
 
 
+def test_gate_rechecks_canonical_tree_bytes_and_regular_control_blobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_canonical_tree", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    head = module._run("git", "rev-parse", "HEAD")
+    module.validate_canonical_specs(head)
+    with pytest.raises(RuntimeError, match="canonical spec hash mismatch"):
+        monkeypatch.setattr(module, "_run_bytes", lambda *args: b"tampered")
+        module.validate_canonical_specs(head)
+    with pytest.raises(RuntimeError, match="not a regular Git blob"):
+        module._git_blob_bytes(head, ".git", "metadata")
+
+
+def test_github_api_host_is_pinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_github_host", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        module,
+        "_run",
+        lambda *args: calls.append(args) or "{}",
+    )
+    module._gh_json("repos/SPRO100/ubt-os/pulls/63")
+    assert calls == [("gh", "api", "--hostname", "github.com", "repos/SPRO100/ubt-os/pulls/63")]
+
+
 def test_traceability_and_runtime_register_are_complete() -> None:
     matrix = (GOVERNANCE / "spec-traceability-matrix.md").read_text(encoding="utf-8")
     ids = re.findall(r"^\| (V[34]-[A-Z0-9-]+) ", matrix, re.MULTILINE)
@@ -890,6 +923,15 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         "https://github.com/SPRO100/ubt-os.git",
         binding_state,
     )
+    with pytest.raises(RuntimeError, match="state PR number is invalid"):
+        boolean_state = json.loads(json.dumps(binding_state))
+        boolean_state["pullRequest"]["number"] = True
+        module.validate_repository_binding(
+            "SPRO100/ubt-os",
+            63,
+            "https://github.com/SPRO100/ubt-os.git",
+            boolean_state,
+        )
     with pytest.raises(RuntimeError, match="outside trust domain"):
         module.validate_repository_binding(
             "attacker/ubt-os",
@@ -1070,7 +1112,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         4: "../../../governance/deferred-infrastructure-register.md",
         5: "../../../governance/R0.1-roadmap-amendment.md",
         6: "inventory-verification.md",
-        7: "independent-audit-iteration-15.md",
+            7: "https://github.com/SPRO100/ubt-os/pull/63",
         8: "https://github.com/SPRO100/ubt-os/pull/63",
         9: "../../../governance/R0.1-autonomous-platform-control-amendment.md",
         10: "https://github.com/SPRO100/ubt-os/pull/63",
@@ -1098,7 +1140,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                 ),
                 "required_level": "E1",
                 "evidence_type": (
-                    "external" if number in {8, 10} else "automated"
+                "external" if number in {7, 8, 10} else "automated"
                 ),
                 "artifact": r01_artifacts[number],
                 "notes": f"Criterion {number} evidence.",
@@ -1604,6 +1646,13 @@ def test_validate_fetches_creator_bearing_commit_status_endpoint(
 
     monkeypatch.setattr(module, "_run", fake_run)
     monkeypatch.setattr(module, "validate_repository_binding", lambda *args: None)
+    monkeypatch.setattr(module, "validate_execution_root", lambda *args: None)
+    monkeypatch.setattr(module, "validate_canonical_specs", lambda *args: None)
+    monkeypatch.setattr(
+        module,
+        "_git_blob_bytes",
+        lambda *args: b"{}" if args[1].endswith("autonomous-execution-state.json") else b"",
+    )
     monkeypatch.setattr(module, "validate_trusted_control_blobs", lambda *args: None)
     monkeypatch.setattr(module, "validate_repository_evidence", lambda *args: None)
     monkeypatch.setattr(module, "validate_identity", lambda *args: None)
