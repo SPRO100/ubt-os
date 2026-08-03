@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T14:03:14Z",
+  "updatedAtUtc": "2026-08-03T14:10:06Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "927da7b193817ba13195b40513752d50b4b20176",
-  "lastVerifiedSha": "927da7b193817ba13195b40513752d50b4b20176",
+  "implementationSha": "27edae8bf95694e57389da221b97a4853cbf5e2d",
+  "lastVerifiedSha": "27edae8bf95694e57389da221b97a4853cbf5e2d",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 19,
+  "iteration": 20,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -58,8 +58,10 @@
     "remediationLocal": "pass: 505 passed, 15 environment-dependent skipped; 29 governance tests passed; ruff, mypy, security gate, Bandit and dependency audit passed; Dashboard 42 passed, audit, lint, build and BFF bundle passed",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
-    "currentHeadPushCi": "pending on iteration-16 trust-remediation evidence head",
-    "currentHeadPullRequestCi": "pending on iteration-16 trust-remediation evidence head"
+    "failedRemediationPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821006624; clean-runner ignored-artifact test assumption",
+    "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
+    "currentHeadPushCi": "pending after runner-independent regression remediation",
+    "currentHeadPullRequestCi": "pending after runner-independent regression remediation"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
