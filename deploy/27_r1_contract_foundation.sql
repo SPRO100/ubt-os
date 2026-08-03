@@ -2,12 +2,24 @@
 -- Run with ON_ERROR_STOP=1 after migrations 16 and 26. No flags or external side effects.
 BEGIN;
 
+DO $ledger_guard$
+DECLARE known_marker BOOLEAN;
+BEGIN
+    IF to_regclass('public.r1_migration_27_ownership') IS NOT NULL THEN
+        EXECUTE 'SELECT EXISTS (SELECT 1 FROM r1_migration_27_ownership WHERE migration_id = ''27'')'
+            INTO known_marker;
+        IF NOT known_marker THEN
+            RAISE EXCEPTION 'R1 migration 27 refused: ownership ledger is pre-existing and unrecognized';
+        END IF;
+    END IF;
+END
+$ledger_guard$;
+
 CREATE TABLE IF NOT EXISTS r1_migration_27_ownership (
     migration_id TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE r1_migration_27_ownership ENABLE ROW LEVEL SECURITY;
-ALTER TABLE r1_migration_27_ownership FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS r1_migration_27_service_role ON r1_migration_27_ownership;
 CREATE POLICY r1_migration_27_service_role
     ON r1_migration_27_ownership FOR ALL TO service_role
