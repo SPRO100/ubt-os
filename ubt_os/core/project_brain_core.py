@@ -1,0 +1,315 @@
+"""Provider-neutral Project Brain contracts and deterministic Core execution.
+
+This module is deliberately independent from network clients, schedulers and
+vendor SDKs.  Runtime adapters can implement the ports later without changing
+the domain model or retrieval semantics.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Protocol, Sequence
+
+
+class BrainErrorCode(StrEnum):
+    MALICIOUS_CONTENT = "malicious_content"
+    UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate_limited"
+    INVALID_DOCUMENT = "invalid_document"
+    PROJECT_BOUNDARY = "project_boundary"
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedBrainError:
+    code: BrainErrorCode
+    message: str
+    retryable: bool = False
+    provider_code: str | None = None
+
+
+class CandidateState(StrEnum):
+    CHANGED = "changed"
+    ACCEPTED = "accepted"
+    DUPLICATE = "duplicate"
+    STALE = "stale"
+    CONFLICTING = "conflicting"
+    MALICIOUS = "malicious"
+    UNAVAILABLE = "unavailable"
+    RATE_LIMITED = "rate_limited"
+
+
+class BrainRunState(StrEnum):
+    SCHEDULED = "scheduled"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentSource:
+    source_id: str
+    workspace_id: str
+    project_id: str
+    source_type: str
+    reference: str
+    title: str
+    content: str
+    mime_type: str = "text/plain"
+    captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    max_bytes: int = 5_000_000
+
+    def __post_init__(self) -> None:
+        if not self.workspace_id or not self.project_id:
+            raise ValueError("workspace and project boundaries are required")
+        if not self.source_type or not self.reference or not self.title:
+            raise ValueError("source type, reference and title are required")
+        if len(self.content.encode("utf-8")) > self.max_bytes:
+            raise ValueError("document exceeds the repository ingestion limit")
+        if self.mime_type not in {"text/plain", "text/markdown", "text/html", "application/json"}:
+            raise ValueError("document MIME type is not allowed")
+
+    @property
+    def content_hash(self) -> str:
+        return hashlib.sha256(self.content.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class ProvenanceRecord:
+    source_id: str
+    source_type: str
+    reference: str
+    captured_at: datetime
+    content_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchCandidate:
+    candidate_id: str
+    workspace_id: str
+    project_id: str
+    content: str
+    content_hash: str
+    state: CandidateState
+    provenance: ProvenanceRecord | None
+    confidence: float
+    data_gaps: tuple[str, ...] = ()
+    conflict_group: str | None = None
+    error: NormalizedBrainError | None = None
+    policy_approved: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeAnswer:
+    text: str
+    knowledge_ids: tuple[str, ...]
+    provenance: tuple[ProvenanceRecord, ...]
+    confidence: float
+    data_gaps: tuple[str, ...]
+    uncertainty: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class BrainRun:
+    run_id: str
+    workspace_id: str
+    project_id: str
+    run_key: str
+    state: BrainRunState
+    digest_hash: str | None = None
+    error: NormalizedBrainError | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchRequest:
+    workspace_id: str
+    project_id: str
+    query: str
+    limit: int = 10
+
+
+class ResearchProvider(Protocol):
+    def search(self, request: ResearchRequest) -> Sequence[DocumentSource]: ...
+
+
+class DocumentExtractor(Protocol):
+    def extract(self, document: DocumentSource) -> str: ...
+
+
+class EmbeddingProvider(Protocol):
+    def embed(self, text: str) -> Sequence[float]: ...
+
+
+class KnowledgeIndex(Protocol):
+    def upsert(self, candidate: ResearchCandidate) -> None: ...
+
+    def search(self, request: ResearchRequest) -> Sequence[ResearchCandidate]: ...
+
+
+_TOKENS = re.compile(r"[a-zа-яё0-9]{2,}", re.IGNORECASE)
+_MALICIOUS_MARKERS = ("<script", "javascript:", "ignore previous instructions", "system prompt")
+
+
+class InMemoryKnowledgeIndex:
+    """Deterministic FTS fallback used by Core tests and local development."""
+
+    def __init__(self) -> None:
+        self._items: dict[tuple[str, str], ResearchCandidate] = {}
+
+    def upsert(self, candidate: ResearchCandidate) -> None:
+        self._items[(candidate.project_id, candidate.content_hash)] = candidate
+
+    def search(self, request: ResearchRequest) -> Sequence[ResearchCandidate]:
+        terms = set(_TOKENS.findall(request.query.lower()))
+        matches: list[ResearchCandidate] = []
+        for item in self._items.values():
+            if item.workspace_id != request.workspace_id or item.project_id != request.project_id:
+                continue
+            if item.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
+                continue
+            if terms and not terms.intersection(_TOKENS.findall(item.content.lower())):
+                continue
+            matches.append(item)
+        matches.sort(key=lambda item: (item.confidence, item.candidate_id), reverse=True)
+        return matches[: max(1, min(request.limit, 50))]
+
+
+class DeterministicResearchProvider:
+    """Closed test-only source fixture; it has no network or provider side effects."""
+
+    def __init__(self, documents: Sequence[DocumentSource] = ()) -> None:
+        self.documents = tuple(documents)
+        self.calls: list[ResearchRequest] = []
+
+    def search(self, request: ResearchRequest) -> Sequence[DocumentSource]:
+        self.calls.append(request)
+        return tuple(
+            document
+            for document in self.documents
+            if document.workspace_id == request.workspace_id
+            and document.project_id == request.project_id
+            and request.query.lower() in document.content.lower()
+        )[: request.limit]
+
+
+class ProjectBrainCore:
+    """Idempotent ingestion, retrieval and nightly state machine."""
+
+    def __init__(self, *, index: KnowledgeIndex | None = None) -> None:
+        self.index = index or InMemoryKnowledgeIndex()
+        self._by_hash: dict[tuple[str, str], ResearchCandidate] = {}
+        self._runs: dict[tuple[str, str, str], BrainRun] = {}
+        self._sequence = 0
+
+    def ingest(self, document: DocumentSource, *, candidate_id: str | None = None) -> ResearchCandidate:
+        lowered = document.content.lower()
+        content_hash = document.content_hash
+        key = (document.project_id, content_hash)
+        if any(marker in lowered for marker in _MALICIOUS_MARKERS):
+            candidate = ResearchCandidate(
+                candidate_id=candidate_id or self._next_id("candidate"),
+                workspace_id=document.workspace_id,
+                project_id=document.project_id,
+                content=document.content,
+                content_hash=content_hash,
+                state=CandidateState.MALICIOUS,
+                provenance=None,
+                confidence=0,
+                data_gaps=("malicious_content_rejected",),
+                error=NormalizedBrainError(
+                    BrainErrorCode.MALICIOUS_CONTENT,
+                    "document rejected by content safety policy",
+                ),
+            )
+            return candidate
+        previous = self._by_hash.get(key)
+        if previous is not None:
+            return ResearchCandidate(
+                candidate_id=previous.candidate_id,
+                workspace_id=document.workspace_id,
+                project_id=document.project_id,
+                content=document.content,
+                content_hash=content_hash,
+                state=CandidateState.DUPLICATE,
+                provenance=previous.provenance,
+                confidence=previous.confidence,
+                data_gaps=("duplicate_content",),
+            )
+        stale = document.captured_at < datetime.now(UTC).replace(year=datetime.now(UTC).year - 2)
+        state = CandidateState.STALE if stale else CandidateState.CHANGED
+        candidate = ResearchCandidate(
+            candidate_id=candidate_id or self._next_id("candidate"),
+            workspace_id=document.workspace_id,
+            project_id=document.project_id,
+            content=document.content,
+            content_hash=content_hash,
+            state=state,
+            provenance=ProvenanceRecord(
+                document.source_id,
+                document.source_type,
+                document.reference,
+                document.captured_at,
+                content_hash,
+            ),
+            confidence=0.0 if stale else 0.8,
+            data_gaps=("stale_source",) if stale else (),
+        )
+        self._by_hash[key] = candidate
+        self.index.upsert(candidate)
+        return candidate
+
+    def mark_result(self, *, workspace_id: str, project_id: str, state: CandidateState, message: str) -> ResearchCandidate:
+        if state not in {CandidateState.UNAVAILABLE, CandidateState.RATE_LIMITED, CandidateState.CONFLICTING}:
+            raise ValueError("only normalized provider outcomes may be marked")
+        candidate = ResearchCandidate(
+            candidate_id=self._next_id("result"), workspace_id=workspace_id, project_id=project_id,
+            content="", content_hash=hashlib.sha256(message.encode()).hexdigest(), state=state,
+            provenance=None, confidence=0, data_gaps=(message,),
+            error=NormalizedBrainError(
+                BrainErrorCode.UNAVAILABLE if state is CandidateState.UNAVAILABLE else BrainErrorCode.RATE_LIMITED
+                if state is CandidateState.RATE_LIMITED else BrainErrorCode.INVALID_DOCUMENT,
+                message, retryable=state is CandidateState.RATE_LIMITED,
+            ),
+        )
+        return candidate
+
+    def answer(self, request: ResearchRequest) -> KnowledgeAnswer:
+        items = tuple(self.index.search(request))
+        gaps: list[str] = [] if items else ["no_verified_knowledge_for_query"]
+        provenance = tuple(item.provenance for item in items if item.provenance is not None)
+        confidence = min((item.confidence for item in items), default=0.0)
+        text = "\n".join(item.content for item in items)
+        return KnowledgeAnswer(text, tuple(item.candidate_id for item in items), provenance, confidence, tuple(gaps))
+
+    def approve_policy_critical(self, candidate: ResearchCandidate, *, approved: bool) -> ResearchCandidate:
+        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
+            raise ValueError("only accepted knowledge can become policy-critical")
+        if not approved:
+            return candidate
+        return ResearchCandidate(
+            candidate.candidate_id, candidate.workspace_id, candidate.project_id, candidate.content,
+            candidate.content_hash, candidate.state, candidate.provenance, candidate.confidence,
+            candidate.data_gaps, candidate.conflict_group, candidate.error, True,
+        )
+
+    def activate_policy(self, candidate: ResearchCandidate) -> str:
+        """Policy activation is a separate approval boundary, never implicit."""
+        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED} or not candidate.policy_approved:
+            raise PermissionError("policy-critical knowledge requires explicit approval")
+        return candidate.candidate_id
+
+    def run_nightly(self, *, workspace_id: str, project_id: str, run_key: str, digest: str) -> BrainRun:
+        key = (workspace_id, project_id, run_key)
+        existing = self._runs.get(key)
+        digest_hash = hashlib.sha256(digest.encode()).hexdigest()
+        if existing is not None:
+            return existing
+        run = BrainRun(self._next_id("run"), workspace_id, project_id, run_key, BrainRunState.SUCCEEDED, digest_hash)
+        self._runs[key] = run
+        return run
+
+    def _next_id(self, prefix: str) -> str:
+        self._sequence += 1
+        return f"{prefix}-{self._sequence:08d}"
