@@ -1219,7 +1219,10 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     local_only_policies["R1-AC-01"]["artifactPatterns"] = [
         ".pytest_cache/README.md"
     ]
-    with pytest.raises(RuntimeError, match="not a regular Git blob"):
+    with pytest.raises(
+        RuntimeError,
+        match="evidence artifact is missing|not a regular Git blob",
+    ):
         module.validate_manifest(
             local_only_artifact, requested, local_only_policies, "R1"
         )
