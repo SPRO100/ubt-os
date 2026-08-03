@@ -10,11 +10,23 @@ BEGIN
 END
 $role_preflight$;
 
+DO $ledger_guard$
+BEGIN
+    IF to_regclass('public.r2_migration_28_ownership') IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = '28'
+       ) THEN
+        RAISE EXCEPTION 'R2 migration 28 refused: foreign or unrecognized ownership ledger';
+    END IF;
+END
+$ledger_guard$;
+
 CREATE TABLE IF NOT EXISTS r2_migration_28_ownership (
     migration_id TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE r2_migration_28_ownership ENABLE ROW LEVEL SECURITY;
+ALTER TABLE r2_migration_28_ownership FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS r2_migration_28_service_role ON r2_migration_28_ownership;
 CREATE POLICY r2_migration_28_service_role ON r2_migration_28_ownership
     FOR ALL TO service_role USING (TRUE) WITH CHECK (TRUE);

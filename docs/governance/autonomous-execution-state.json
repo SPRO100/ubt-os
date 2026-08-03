@@ -66,7 +66,7 @@
     "specification": "pending_external",
     "architectureSecurity": "pending_external",
     "testingEvidence": "pending_external",
-    "auditedSha": "539665f5b4bee7a5b0b039ed9f574e5697d2981b"
+    "auditedSha": null
   },
   "terminalAttestation": {
     "subject": "current_pr_head",

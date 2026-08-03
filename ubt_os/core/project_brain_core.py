@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Protocol, Sequence
+from typing import ClassVar, MutableMapping, Protocol, Sequence
 
 
 class BrainErrorCode(StrEnum):
@@ -59,14 +59,16 @@ class DocumentSource:
     content: str
     mime_type: str = "text/plain"
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    max_bytes: int = 5_000_000
+    MAX_BYTES: ClassVar[int] = 5_000_000
 
     def __post_init__(self) -> None:
         if not self.workspace_id or not self.project_id:
             raise ValueError("workspace and project boundaries are required")
         if not self.source_type or not self.reference or not self.title:
             raise ValueError("source type, reference and title are required")
-        if len(self.content.encode("utf-8")) > self.max_bytes:
+        if self.captured_at.tzinfo is None or self.captured_at.utcoffset() is None:
+            raise ValueError("captured_at must be timezone-aware")
+        if len(self.content.encode("utf-8")) > self.MAX_BYTES:
             raise ValueError("document exceeds the repository ingestion limit")
         if self.mime_type not in {"text/plain", "text/markdown", "text/html", "application/json"}:
             raise ValueError("document MIME type is not allowed")
@@ -84,6 +86,10 @@ class ProvenanceRecord:
     captured_at: datetime
     content_hash: str
 
+    def __post_init__(self) -> None:
+        if not self.source_id or not self.source_type or not self.reference:
+            raise ValueError("provenance identifiers are required")
+
 
 @dataclass(frozen=True, slots=True)
 class ResearchCandidate:
@@ -98,7 +104,15 @@ class ResearchCandidate:
     data_gaps: tuple[str, ...] = ()
     conflict_group: str | None = None
     error: NormalizedBrainError | None = None
-    policy_approved: bool = False
+    def __post_init__(self) -> None:
+        if not self.candidate_id or not self.workspace_id or not self.project_id:
+            raise ValueError("candidate identifiers are required")
+        if len(self.content) > 50_000 or not 0 <= self.confidence <= 1:
+            raise ValueError("candidate content or confidence is invalid")
+        if len(self.data_gaps) > 50 or any(not gap or len(gap) > 300 for gap in self.data_gaps):
+            raise ValueError("candidate data gaps are invalid")
+        if self.error is not None and len(self.error.message) > 2_000:
+            raise ValueError("candidate error is too long")
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +134,19 @@ class BrainRun:
     state: BrainRunState
     digest_hash: str | None = None
     error: NormalizedBrainError | None = None
+    scheduled_for: datetime = field(default_factory=lambda: datetime.now(UTC))
+    time_cap_seconds: int = 3600
+    cost_cap_minor: int = 100_000_000
+    spent_minor: int = 0
+    attempt: int = 1
+
+    def __post_init__(self) -> None:
+        if not self.run_id or not self.workspace_id or not self.project_id or not self.run_key:
+            raise ValueError("run identifiers are required")
+        if not 1 <= self.time_cap_seconds <= 3600 or not 1 <= self.cost_cap_minor <= 100_000_000:
+            raise ValueError("run caps are invalid")
+        if not 0 <= self.spent_minor <= self.cost_cap_minor or self.attempt < 1:
+            raise ValueError("run budget or attempt is invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,23 +156,91 @@ class ResearchRequest:
     query: str
     limit: int = 10
 
+    def __post_init__(self) -> None:
+        if not self.workspace_id or not self.project_id or len(self.workspace_id) > 200 or len(self.project_id) > 200:
+            raise ValueError("research project boundary is invalid")
+        if not self.query.strip() or len(self.query) > 5_000:
+            raise ValueError("research query is invalid")
+        if not 1 <= self.limit <= 50:
+            raise ValueError("research limit is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentChunk:
+    document_id: str
+    chunk_index: int
+    text: str
+    content_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class FreshnessPolicy:
+    max_age_days: int
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.max_age_days <= 3650:
+            raise ValueError("freshness window is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class SupersessionLink:
+    candidate_id: str
+    supersedes_id: str
+
+    def __post_init__(self) -> None:
+        if not self.candidate_id or not self.supersedes_id or self.candidate_id == self.supersedes_id:
+            raise ValueError("supersession link is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class NichePassport:
+    project_id: str
+    niche: str
+    knowledge_gaps: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.project_id or not self.niche.strip() or len(self.niche) > 300:
+            raise ValueError("niche passport is invalid")
+
+
+def chunk_document(document: DocumentSource, *, chunk_size: int = 4_000) -> tuple[DocumentChunk, ...]:
+    if not 256 <= chunk_size <= 20_000:
+        raise ValueError("chunk size is invalid")
+    chunks = []
+    for index, start in enumerate(range(0, len(document.content), chunk_size)):
+        text = document.content[start : start + chunk_size]
+        chunks.append(DocumentChunk(document.source_id, index, text, hashlib.sha256(text.encode()).hexdigest()))
+    return tuple(chunks)
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalContext:
+    actor_id: str
+    role: str
+    project_id: str
+    reason: str
+
+    def __post_init__(self) -> None:
+        if self.role != "owner" or not self.actor_id or not self.project_id or not self.reason.strip():
+            raise PermissionError("owner approval context is required")
+
 
 class ResearchProvider(Protocol):
-    def search(self, request: ResearchRequest) -> Sequence[DocumentSource]: ...
+    def search(self, request: ResearchRequest) -> Sequence[DocumentSource] | NormalizedBrainError: ...
 
 
 class DocumentExtractor(Protocol):
-    def extract(self, document: DocumentSource) -> str: ...
+    def extract(self, document: DocumentSource) -> str | NormalizedBrainError: ...
 
 
 class EmbeddingProvider(Protocol):
-    def embed(self, text: str) -> Sequence[float]: ...
+    def embed(self, text: str) -> Sequence[float] | NormalizedBrainError: ...
 
 
 class KnowledgeIndex(Protocol):
-    def upsert(self, candidate: ResearchCandidate) -> None: ...
+    def upsert(self, candidate: ResearchCandidate) -> None | NormalizedBrainError: ...
 
-    def search(self, request: ResearchRequest) -> Sequence[ResearchCandidate]: ...
+    def search(self, request: ResearchRequest) -> Sequence[ResearchCandidate] | NormalizedBrainError: ...
 
 
 _TOKENS = re.compile(r"[a-zа-яё0-9]{2,}", re.IGNORECASE)
@@ -156,10 +251,10 @@ class InMemoryKnowledgeIndex:
     """Deterministic FTS fallback used by Core tests and local development."""
 
     def __init__(self) -> None:
-        self._items: dict[tuple[str, str], ResearchCandidate] = {}
+        self._items: dict[tuple[str, str, str], ResearchCandidate] = {}
 
     def upsert(self, candidate: ResearchCandidate) -> None:
-        self._items[(candidate.project_id, candidate.content_hash)] = candidate
+        self._items[(candidate.workspace_id, candidate.project_id, candidate.content_hash)] = candidate
 
     def search(self, request: ResearchRequest) -> Sequence[ResearchCandidate]:
         terms = set(_TOKENS.findall(request.query.lower()))
@@ -197,16 +292,22 @@ class DeterministicResearchProvider:
 class ProjectBrainCore:
     """Idempotent ingestion, retrieval and nightly state machine."""
 
-    def __init__(self, *, index: KnowledgeIndex | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        index: KnowledgeIndex | None = None,
+        run_ledger: MutableMapping[tuple[str, str, str], BrainRun] | None = None,
+    ) -> None:
         self.index = index or InMemoryKnowledgeIndex()
-        self._by_hash: dict[tuple[str, str], ResearchCandidate] = {}
-        self._runs: dict[tuple[str, str, str], BrainRun] = {}
+        self._by_hash: dict[tuple[str, str, str], ResearchCandidate] = {}
+        self._runs = run_ledger if run_ledger is not None else {}
+        self._policy_approvals: set[str] = set()
         self._sequence = 0
 
     def ingest(self, document: DocumentSource, *, candidate_id: str | None = None) -> ResearchCandidate:
         lowered = document.content.lower()
         content_hash = document.content_hash
-        key = (document.project_id, content_hash)
+        key = (document.workspace_id, document.project_id, content_hash)
         if any(marker in lowered for marker in _MALICIOUS_MARKERS):
             candidate = ResearchCandidate(
                 candidate_id=candidate_id or self._next_id("candidate"),
@@ -276,37 +377,79 @@ class ProjectBrainCore:
         return candidate
 
     def answer(self, request: ResearchRequest) -> KnowledgeAnswer:
-        items = tuple(self.index.search(request))
+        raw_items = self.index.search(request)
+        if isinstance(raw_items, NormalizedBrainError):
+            return KnowledgeAnswer("", (), (), 0.0, (raw_items.code.value,))
+        items = tuple(
+            item for item in raw_items
+            if item.workspace_id == request.workspace_id and item.project_id == request.project_id
+        )
         gaps: list[str] = [] if items else ["no_verified_knowledge_for_query"]
         provenance = tuple(item.provenance for item in items if item.provenance is not None)
         confidence = min((item.confidence for item in items), default=0.0)
         text = "\n".join(item.content for item in items)
         return KnowledgeAnswer(text, tuple(item.candidate_id for item in items), provenance, confidence, tuple(gaps))
 
-    def approve_policy_critical(self, candidate: ResearchCandidate, *, approved: bool) -> ResearchCandidate:
+    def approve_policy_critical(
+        self,
+        candidate: ResearchCandidate,
+        *,
+        approved: bool,
+        context: ApprovalContext,
+    ) -> ResearchCandidate:
+        if context.project_id != candidate.project_id:
+            raise PermissionError("approval crosses project boundary")
         if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
             raise ValueError("only accepted knowledge can become policy-critical")
         if not approved:
             return candidate
+        self._policy_approvals.add(candidate.candidate_id)
         return ResearchCandidate(
             candidate.candidate_id, candidate.workspace_id, candidate.project_id, candidate.content,
             candidate.content_hash, candidate.state, candidate.provenance, candidate.confidence,
-            candidate.data_gaps, candidate.conflict_group, candidate.error, True,
+            candidate.data_gaps, candidate.conflict_group, candidate.error,
         )
 
     def activate_policy(self, candidate: ResearchCandidate) -> str:
         """Policy activation is a separate approval boundary, never implicit."""
-        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED} or not candidate.policy_approved:
+        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
+            raise PermissionError("policy-critical knowledge requires explicit approval")
+        if candidate.candidate_id not in self._policy_approvals:
             raise PermissionError("policy-critical knowledge requires explicit approval")
         return candidate.candidate_id
 
-    def run_nightly(self, *, workspace_id: str, project_id: str, run_key: str, digest: str) -> BrainRun:
+    def run_nightly(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        run_key: str,
+        digest: str,
+        scheduled_for: datetime | None = None,
+        time_cap_seconds: int = 3600,
+        cost_cap_minor: int = 100_000_000,
+        spent_minor: int = 0,
+        attempt: int = 1,
+    ) -> BrainRun:
         key = (workspace_id, project_id, run_key)
         existing = self._runs.get(key)
         digest_hash = hashlib.sha256(digest.encode()).hexdigest()
         if existing is not None:
             return existing
-        run = BrainRun(self._next_id("run"), workspace_id, project_id, run_key, BrainRunState.SUCCEEDED, digest_hash)
+        scheduled = scheduled_for or datetime.now(UTC)
+        if scheduled.tzinfo is None or scheduled.utcoffset() is None:
+            raise ValueError("scheduled_for must be timezone-aware")
+        if not 1 <= time_cap_seconds <= 3600 or not 1 <= cost_cap_minor <= 100_000_000:
+            raise ValueError("nightly caps are invalid")
+        state = BrainRunState.FAILED if spent_minor > cost_cap_minor else BrainRunState.SUCCEEDED
+        error = (
+            NormalizedBrainError(BrainErrorCode.UNAVAILABLE, "nightly cost cap exceeded")
+            if state is BrainRunState.FAILED else None
+        )
+        run = BrainRun(
+            self._next_id("run"), workspace_id, project_id, run_key, state, digest_hash, error,
+            scheduled, time_cap_seconds, cost_cap_minor, spent_minor, attempt,
+        )
         self._runs[key] = run
         return run
 
