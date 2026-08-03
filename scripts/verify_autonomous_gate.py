@@ -67,6 +67,23 @@ def _require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def _require_exact_string_list(
+    value: Any,
+    expected: set[str],
+    label: str,
+) -> None:
+    _require(type(value) is list, f"{label} must be a JSON array")
+    _require(
+        all(type(item) is str and bool(item) for item in value),
+        f"{label} must contain only non-empty strings",
+    )
+    _require(
+        len(value) == len(expected) and len(set(value)) == len(value),
+        f"{label} contains duplicates or has wrong cardinality",
+    )
+    _require(set(value) == expected, f"{label} differs from protocol")
+
+
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -369,9 +386,10 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
         "platform-control repository differs from trust domain",
     )
     branch_protection = state.get("branchProtection") or {}
-    _require(
-        set(branch_protection.get("branches", [])) == PROTECTED_BRANCHES,
-        "branch-protection scope is incomplete",
+    _require_exact_string_list(
+        branch_protection.get("branches"),
+        PROTECTED_BRANCHES,
+        "branch-protection branches",
     )
     if mode == "server_enforced":
         _require(
@@ -641,9 +659,10 @@ def validate_repository_evidence(
     terminal = state["terminalAttestation"]
     _require(terminal.get("subject") == "current_pr_head", "invalid attestation subject")
     _require(terminal.get("status") == "pending_external", "invalid attestation state")
-    _require(
-        set(terminal.get("requiredContexts", [])) == REQUIRED_AUDITS,
-        "attestation contexts differ from protocol",
+    _require_exact_string_list(
+        terminal.get("requiredContexts"),
+        REQUIRED_AUDITS,
+        "attestation contexts",
     )
 
     milestone = state.get("currentMilestone")
@@ -701,7 +720,10 @@ def validate(args: argparse.Namespace) -> None:
     validate_ancestry(state, requested)
     validate_platform_control_binding(state, requested)
 
-    statuses = _gh_json(f"repos/{args.repo}/commits/{requested}/status")["statuses"]
+    statuses = _gh_json(
+        f"repos/{args.repo}/commits/{requested}/statuses?per_page=100"
+    )
+    _require(type(statuses) is list, "commit statuses response is not a JSON array")
     mode = validate_platform_control_state(state)
     validate_audit_statuses(
         statuses,

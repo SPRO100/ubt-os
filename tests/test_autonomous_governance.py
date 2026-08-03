@@ -783,6 +783,17 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     lying_procedural_state["branchProtection"]["verified"] = True
     with pytest.raises(RuntimeError, match="must not claim"):
         module.validate_platform_control_state(lying_procedural_state)
+    object_branches = json.loads(json.dumps(procedural_state))
+    object_branches["branchProtection"]["branches"] = {
+        "main": False,
+        "codex/repository-first-core": False,
+    }
+    with pytest.raises(RuntimeError, match="must be a JSON array"):
+        module.validate_platform_control_state(object_branches)
+    duplicate_branches = json.loads(json.dumps(procedural_state))
+    duplicate_branches["branchProtection"]["branches"].append("main")
+    with pytest.raises(RuntimeError, match="duplicates or has wrong cardinality"):
+        module.validate_platform_control_state(duplicate_branches)
     unsafe_procedural_state = json.loads(json.dumps(procedural_state))
     unsafe_procedural_state["repositoryPlatformControl"]["mainMergeAuthorized"] = True
     with pytest.raises(RuntimeError, match="over-authorizes main merge"):
@@ -871,6 +882,18 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
     )
     module.validate_milestone_identity(current_state)
+    object_contexts = json.loads(json.dumps(current_state))
+    object_contexts["terminalAttestation"]["requiredContexts"] = {
+        context: False for context in module.REQUIRED_AUDITS
+    }
+    with pytest.raises(RuntimeError, match="must be a JSON array"):
+        module.validate_repository_evidence(ROOT, object_contexts)
+    duplicate_contexts = json.loads(json.dumps(current_state))
+    duplicate_contexts["terminalAttestation"]["requiredContexts"].append(
+        next(iter(module.REQUIRED_AUDITS))
+    )
+    with pytest.raises(RuntimeError, match="duplicates or has wrong cardinality"):
+        module.validate_repository_evidence(ROOT, duplicate_contexts)
     replayed_r01 = json.loads(json.dumps(current_state))
     replayed_r01["branch"] = "codex/r01-masquerading-as-r00"
     replayed_r01["pullRequest"]["number"] = 999
@@ -1054,3 +1077,76 @@ def test_all_trusted_json_rejects_non_finite_constants(
     spec.loader.exec_module(module)
     with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
         module._strict_json_loads(raw, label)
+
+
+def test_validate_fetches_creator_bearing_commit_status_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_status_endpoint", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    requested = "a" * 40
+    endpoints: list[str] = []
+
+    def fake_gh_json(endpoint: str):
+        endpoints.append(endpoint)
+        if endpoint.endswith(f"commits/{requested}/statuses?per_page=100"):
+            return []
+        if endpoint.endswith("pulls/63"):
+            return {}
+        if "/git/ref/heads/" in endpoint:
+            return {}
+        raise AssertionError(f"unexpected endpoint: {endpoint}")
+
+    monkeypatch.setattr(module, "_gh_json", fake_gh_json)
+
+    def fake_run(*args: str) -> str:
+        if args[:3] == ("git", "cat-file", "-t"):
+            return "commit"
+        if args == ("git", "status", "--porcelain"):
+            return ""
+        if args == ("git", "remote", "get-url", "origin"):
+            return "https://github.com/SPRO100/ubt-os.git"
+        return requested
+
+    monkeypatch.setattr(module, "_run", fake_run)
+    monkeypatch.setattr(module, "validate_repository_binding", lambda *args: None)
+    monkeypatch.setattr(module, "validate_repository_evidence", lambda *args: None)
+    monkeypatch.setattr(module, "validate_identity", lambda *args: None)
+    monkeypatch.setattr(module, "validate_base_binding", lambda *args: None)
+    monkeypatch.setattr(module, "validate_ancestry", lambda *args: None)
+    monkeypatch.setattr(module, "validate_platform_control_binding", lambda *args: None)
+    monkeypatch.setattr(module, "validate_platform_control_state", lambda *args: "procedural_fail_closed")
+    monkeypatch.setattr(
+        module,
+        "validate_audit_statuses",
+        lambda statuses, *args, **kwargs: (_ for _ in ()).throw(
+            RuntimeError("status endpoint reached")
+        ),
+    )
+
+    state = {
+        "branch": "codex/r00-spec-traceability",
+        "pullRequest": {"base": "codex/repository-first-core"},
+        "terminalAttestation": {},
+        "baseSha": "b" * 40,
+        "productionReadiness": "NO-GO",
+    }
+    monkeypatch.setattr(
+        module,
+        "_strict_json_loads",
+        lambda raw, label: state,
+    )
+
+    args = type("Args", (), {"repo": "SPRO100/ubt-os", "pr": 63, "sha": "HEAD"})()
+    with pytest.raises(RuntimeError, match="status endpoint reached"):
+        module.validate(args)
+
+    assert (
+        f"repos/SPRO100/ubt-os/commits/{requested}/statuses?per_page=100"
+        in endpoints
+    )
+    assert not any(endpoint.endswith(f"commits/{requested}/status") for endpoint in endpoints)
