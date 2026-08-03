@@ -1396,15 +1396,15 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_milestone_descriptor(replayed_r1, registry)
 
     committed_state = json.loads(json.dumps(current_state))
-    committed_state["implementationSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
-    committed_state["lastVerifiedSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
+    committed_state["implementationSha"] = current_state["implementationSha"]
+    committed_state["lastVerifiedSha"] = current_state["lastVerifiedSha"]
     old_r01_pending = module.R01_TERMINAL_PENDING["R01-AC-07"]
     module.R01_TERMINAL_PENDING["R01-AC-07"] = "pending_exact_head_reaudit"
     try:
         module.validate_repository_evidence(
             ROOT,
             committed_state,
-            "ea32a80990e09a0392a63f814f5fc0c1789ec083",
+            current_state["implementationSha"],
         )
     finally:
         module.R01_TERMINAL_PENDING["R01-AC-07"] = old_r01_pending
