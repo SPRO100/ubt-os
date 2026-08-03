@@ -57,7 +57,7 @@ R01_AUTHORIZATION_SOURCE = (
 )
 R01_AUTHORIZED_MODE = "procedural_fail_closed"
 R01_TERMINAL_PENDING = {
-    "R01-AC-07": "pending_exact_head_reaudit",
+    "R01-AC-07": "pending_external_exact_head_attestation",
     "R01-AC-08": "pending_external_exact_head_attestation",
     "R01-AC-10": "pending_external_exact_head_attestation",
 }

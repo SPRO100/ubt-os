@@ -68,8 +68,8 @@
       "id": "R01-AC-07",
       "required_level": "E1",
       "status": "blocked",
-      "disposition": "pending_exact_head_reaudit",
-      "evidence_type": "automated",
+      "disposition": "pending_external_exact_head_attestation",
+      "evidence_type": "external",
       "artifact": "https://github.com/SPRO100/ubt-os/pull/63",
       "notes": "Three independent audit classes must publish fresh exact-head attestations on PR #63; local audit reports are historical records, not terminal evidence."
     },

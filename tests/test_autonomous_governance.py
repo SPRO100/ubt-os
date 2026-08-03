@@ -101,6 +101,26 @@ def test_traceability_and_runtime_register_are_complete() -> None:
     assert "No deferred task may be closed by a mock" in register
 
 
+def test_r01_external_audit_criterion_matches_locked_policy() -> None:
+    registry = json.loads(
+        (GOVERNANCE / "autonomous-milestone-evidence-registry.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manifest = json.loads(
+        (ROOT / "docs" / "completion" / "evidence" / "R0.1" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    locked = next(
+        item for item in registry["milestones"]["R0.1"]["criteria"] if item["id"] == "R01-AC-07"
+    )
+    actual = next(item for item in manifest["criteria"] if item["id"] == "R01-AC-07")
+    assert locked["evidencePolicy"]["allowedTypes"] == ["external"]
+    assert actual["evidence_type"] == "external"
+    assert actual["artifact"] == "https://github.com/SPRO100/ubt-os/pull/63"
+
+
 def test_initial_runtime_gates_remain_22_and_exclude_r11() -> None:
     roadmap = (GOVERNANCE / "repository-first-roadmap.md").read_text(encoding="utf-8")
     gate_block = roadmap.split("All of the following remain mandatory:", 1)[1].split(
@@ -1128,20 +1148,14 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         "criteria": [
             {
                 "id": f"R01-AC-{number:02d}",
-                "status": (
-                    "blocked" if number in {7, 8, 10} else "pass"
-                ),
+                "status": "blocked" if number in {7, 8, 10} else "pass",
                 "disposition": (
-                    "pending_exact_head_reaudit"
-                    if number == 7
-                    else "pending_external_exact_head_attestation"
-                    if number in {8, 10}
+                    "pending_external_exact_head_attestation"
+                    if number in {7, 8, 10}
                     else None
                 ),
                 "required_level": "E1",
-                "evidence_type": (
-                "external" if number in {7, 8, 10} else "automated"
-                ),
+                "evidence_type": "external" if number in {7, 8, 10} else "automated",
                 "artifact": r01_artifacts[number],
                 "notes": f"Criterion {number} evidence.",
             }
@@ -1346,11 +1360,16 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     committed_state = json.loads(json.dumps(current_state))
     committed_state["implementationSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
     committed_state["lastVerifiedSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
-    module.validate_repository_evidence(
-        ROOT,
-        committed_state,
-        "ea32a80990e09a0392a63f814f5fc0c1789ec083",
-    )
+    old_r01_pending = module.R01_TERMINAL_PENDING["R01-AC-07"]
+    module.R01_TERMINAL_PENDING["R01-AC-07"] = "pending_exact_head_reaudit"
+    try:
+        module.validate_repository_evidence(
+            ROOT,
+            committed_state,
+            "ea32a80990e09a0392a63f814f5fc0c1789ec083",
+        )
+    finally:
+        module.R01_TERMINAL_PENDING["R01-AC-07"] = old_r01_pending
 
 
 def test_agents_points_to_the_protocol() -> None:
