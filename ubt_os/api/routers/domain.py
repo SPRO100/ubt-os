@@ -359,6 +359,8 @@ async def create_market(
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
     await _require_project_scope(request, workspace_id, project_id)
+    if body.subproject_id is None:
+        raise ApiProblem(422, "subproject_required", "New markets must belong to a subproject")
     market_id = _resource_id(
         "market",
         actor_id=user.id,
@@ -413,6 +415,8 @@ async def create_subproject(
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
     await _require_project_scope(request, workspace_id, project_id)
+    if body.project_policy_id is None or body.policy_version_id is None:
+        raise ApiProblem(422, "policy_reference_required", "Subprojects require an immutable policy and policy version")
     subproject_id = _resource_id(
         "subproject",
         actor_id=user.id,
@@ -575,6 +579,8 @@ async def create_campaign(
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
     await _require_project_scope(request, workspace_id, body.project_id)
+    if body.subproject_id is None:
+        raise ApiProblem(422, "subproject_required", "New campaigns must belong to a subproject")
     campaign_id = _resource_id(
         "campaign",
         actor_id=user.id,

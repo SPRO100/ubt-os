@@ -249,6 +249,9 @@ class MarketCreateRequest(DomainModel):
         ),
     )
     local_policy: dict[str, Any] = Field(default_factory=dict)
+    # Legacy rows may remain unassigned; new API writes must provide a
+    # canonical subproject_id (the route enforces this boundary).
+    subproject_id: UUID | None = None
 
     @field_validator("geo_country_codes", "languages")
     @classmethod
@@ -323,6 +326,7 @@ class OfferCreateRequest(DomainModel):
 
 class CampaignCreateRequest(DomainModel):
     project_id: UUID
+    subproject_id: UUID | None = None
     market_id: UUID | None = None
     source_id: UUID | None = None
     offer_id: UUID | None = None
@@ -404,6 +408,7 @@ class DomainMutationResponse(DomainModel):
     resource_type: Literal[
         "workspace",
         "project",
+        "subproject",
         "market",
         "source",
         "offer",

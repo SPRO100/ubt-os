@@ -27,8 +27,12 @@ END
 $guard$;
 
 DROP TRIGGER IF EXISTS campaigns_source_scope_trigger ON campaigns;
+DROP TRIGGER IF EXISTS offers_source_scope_trigger ON offers;
+DROP TRIGGER IF EXISTS subprojects_policy_scope ON subprojects;
 DROP TRIGGER IF EXISTS subprojects_policy_immutable ON subprojects;
 DROP FUNCTION IF EXISTS validate_campaign_source_scope();
+DROP FUNCTION IF EXISTS validate_offer_source_scope();
+DROP FUNCTION IF EXISTS validate_subproject_policy_scope();
 DROP FUNCTION IF EXISTS prevent_subproject_policy_mutation();
 DROP FUNCTION IF EXISTS propose_action_c1_with_scale(
     UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB,
@@ -38,6 +42,12 @@ ALTER TABLE campaigns
     DROP CONSTRAINT IF EXISTS campaigns_subproject_scope_fk,
     DROP CONSTRAINT IF EXISTS campaigns_market_project_scope_fk,
     DROP CONSTRAINT IF EXISTS campaigns_offer_project_scope_fk;
+REVOKE ALL ON FUNCTION propose_action_c1_with_scale(
+    UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB,
+    BIGINT, SMALLINT, TEXT, INTEGER, JSONB, TEXT, UUID, TEXT
+) FROM service_role;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE subprojects FROM service_role;
+DROP FUNCTION IF EXISTS list_thread_actions_c1(UUID, UUID, INTEGER);
 ALTER TABLE offers DROP CONSTRAINT IF EXISTS offers_subproject_scope_fk;
 ALTER TABLE markets DROP CONSTRAINT IF EXISTS markets_subproject_scope_fk;
 ALTER TABLE campaigns DROP COLUMN IF EXISTS subproject_id;

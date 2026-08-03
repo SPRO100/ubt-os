@@ -38,3 +38,10 @@ def test_r1_migration_makes_subproject_mapping_explicit() -> None:
     router = (ROOT / "ubt_os" / "api" / "routers" / "domain.py").read_text(encoding="utf-8")
     assert "/workspaces/{workspace_id}/projects/{project_id}/subprojects" in router
     assert "require_project_scope" in router
+
+
+def test_mutation_response_and_new_children_require_subproject_contract() -> None:
+    contracts = (ROOT / "ubt_os" / "api" / "domain_contracts.py").read_text(encoding="utf-8")
+    router = (ROOT / "ubt_os" / "api" / "routers" / "domain.py").read_text(encoding="utf-8")
+    assert '"subproject"' in contracts
+    assert '"subproject_required"' in router

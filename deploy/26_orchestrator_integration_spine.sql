@@ -336,7 +336,11 @@ DECLARE
     decision_reason TEXT;
     threshold BIGINT;
     budget_limit BIGINT;
+    budget_scale SMALLINT := 0;
     budget_currency TEXT;
+    estimated_cost_scale SMALLINT := COALESCE(
+        NULLIF(p_evidence->>'estimated_cost_scale', '')::SMALLINT, 0
+    );
 BEGIN
     PERFORM assert_workspace_write_access_v2(p_workspace_id, p_auth_user_id);
     IF jsonb_typeof(p_payload) <> 'object'
@@ -392,6 +396,10 @@ BEGIN
         )::BIGINT;
         budget_currency :=
             selected_version.content->'budget_envelope'->>'currency';
+        budget_scale := COALESCE(
+            NULLIF(selected_version.content->'budget_envelope'->>'scale', '')::SMALLINT,
+            0
+        );
         IF selected_version.content->'prohibited_actions' ? p_action_type THEN
             decision_status := 'blocked';
             decision_reason := 'action_is_prohibited';
@@ -401,7 +409,10 @@ BEGIN
             decision_status := 'needs_approval';
             decision_reason := 'mixed_currency_requires_exchange_rate';
         ELSIF budget_limit IS NOT NULL
-              AND p_estimated_cost_minor > budget_limit THEN
+              AND p_estimated_cost_minor::NUMERIC
+                    * power(10::NUMERIC, budget_scale)
+                    > budget_limit::NUMERIC
+                    * power(10::NUMERIC, estimated_cost_scale) THEN
             decision_status := 'blocked';
             decision_reason := 'budget_exceeded';
         ELSIF autonomy = 'L0_ADVISORY' THEN
@@ -453,6 +464,7 @@ BEGIN
             'policy_version', selected_version.version,
             'autonomy_level', autonomy,
             'estimated_cost_minor', p_estimated_cost_minor,
+            'estimated_cost_scale', estimated_cost_scale,
             'currency', p_currency,
             'budget_currency', budget_currency,
             'risk_score', p_risk_score

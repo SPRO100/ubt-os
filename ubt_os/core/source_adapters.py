@@ -105,6 +105,10 @@ class SourceAdapterRegistry:
         self._adapters: dict[str, SourceAdapter] = {}
 
     def register(self, adapter: SourceAdapter) -> None:
+        if not self.test_only:
+            raise RuntimeError(
+                "production source adapter registry is closed; use an approved adapter configuration"
+            )
         key = adapter.metadata.adapter_key.strip().lower()
         if not key or key in self._adapters:
             raise ValueError("Source adapter key is invalid or duplicated")
@@ -145,6 +149,9 @@ def map_source_kind(source_type: str) -> SourceKind:
         "owned_business": SourceKind.OWN_BUSINESS,
         "marketplace": SourceKind.MARKETPLACE,
         "content_rewards": SourceKind.CONTENT_REWARDS,
+        "social_monetization": SourceKind.SOCIAL_MONETIZATION,
+        "manual": SourceKind.MANUAL,
+        "custom": SourceKind.CUSTOM,
     }.get(source_type.strip().lower(), SourceKind.CUSTOM)
 
 

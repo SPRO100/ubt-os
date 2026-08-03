@@ -46,7 +46,12 @@ class CalculationInput:
     revenue: Money | None = None
     cost: Money | None = None
     attribution_complete: bool = True
-    occurred_at: str | None = "2026-01-01T00:00:00Z"
+    occurred_at: str | None = None
+    sale: bool = False
+    click: bool = False
+    impressions: int | None = None
+    direct_lead: bool = False
+    custom_config: dict[str, object] | None = None
     correction_of: str | None = None
     reversal_of: str | None = None
     share_bps: int | None = None
@@ -114,6 +119,17 @@ class MonetizationRegistry:
             return CalculationResult(CalculationStatus.REVERSAL, reason="reversal_of_previous_event", source_event_id=event.reversal_of)
         if not event.attribution_complete or not source_event_id or not event.occurred_at:
             return self._partial("attribution_incomplete", source_event_id)
+        required = set(spec.attribution_requirements)
+        evidence = {
+            "sale": event.sale,
+            "click": event.click,
+            "impressions": event.impressions is not None,
+            "direct_lead": event.direct_lead,
+            "custom_config": event.custom_config is not None,
+        }
+        missing = sorted(item for item in required if item in evidence and not evidence[item])
+        if missing:
+            return self._partial(f"attribution_evidence_missing:{missing[0]}", source_event_id)
         if event.quantity <= 0:
             return self._partial("quantity_missing", source_event_id)
         if event.revenue and event.cost and event.revenue.currency != event.cost.currency:
@@ -133,8 +149,9 @@ class MonetizationRegistry:
         if revenue is None and event.unit_amount is not None:
             multiplier = event.quantity
             if spec.calculation_kind == "cpm":
-                multiplier = event.quantity // 1000
-                if event.quantity < 1000:
+                impressions = event.impressions if event.impressions is not None else event.quantity
+                multiplier = impressions // 1000
+                if impressions < 1000:
                     return self._partial("impressions_below_cpm_unit", source_event_id)
             revenue = Money(amount=event.unit_amount.amount * multiplier, scale=event.unit_amount.scale, currency=event.unit_amount.currency)
         if spec.calculation_kind == "revenue_share":

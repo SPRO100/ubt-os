@@ -20,6 +20,13 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "propose_action_c1_with_scale" in forward
     assert "project_policy_id" in forward and "policy_version_id" in forward
     assert "subprojects_policy_immutable" in forward
+    assert "VALIDATE CONSTRAINT campaigns_market_project_scope_fk" in forward
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE subprojects TO service_role" in forward
+    assert "GRANT EXECUTE ON FUNCTION propose_action_c1_with_scale" in forward
+    assert "estimated_cost_scale" in forward
+    assert "power(10::NUMERIC, estimated_cost_scale)" in (
+        ROOT / "deploy" / "26_orchestrator_integration_spine.sql"
+    ).read_text(encoding="utf-8")
     assert "R1 migration 27 owned column" in forward and "ownership marker is absent" in rollback
     assert "subprojects contain data" in rollback
 

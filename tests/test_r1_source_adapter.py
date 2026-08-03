@@ -37,6 +37,15 @@ class FakeSourceAdapter:
     def health(self):
         return SourceHealth.HEALTHY
 
+    def map_record(self, payload):
+        return self.normalize_event(payload)
+
+    def map_offer(self, payload):
+        return {"external_id": payload["external_id"]}
+
+    def map_campaign(self, payload):
+        return {"external_id": payload["external_id"]}
+
 
 def _metadata() -> SourceAdapterMetadata:
     return SourceAdapterMetadata(
@@ -76,6 +85,8 @@ def test_source_registry_is_closed_and_fake_isolated() -> None:
         registry.register(adapter)
     with pytest.raises(LookupError):
         SourceAdapterRegistry().resolve("real-provider")
+    with pytest.raises(RuntimeError):
+        SourceAdapterRegistry().register(adapter)
 
 
 def test_records_preserve_mapping_currency_corrections_and_source_kind() -> None:
