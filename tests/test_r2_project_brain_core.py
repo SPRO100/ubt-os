@@ -126,7 +126,7 @@ def test_policy_approval_is_workspace_bound_and_restart_safe() -> None:
     duplicate = restarted.ingest(document("workspace approval"))
     assert duplicate.policy_approved is True
     assert restarted.activate_policy(duplicate) == approved.candidate_id
-    with pytest.raises(ValueError):
+    with pytest.raises(PermissionError):
         core.approve_policy_critical(
             item,
             approved=True,
@@ -177,7 +177,7 @@ def test_approval_rejects_stale_or_forged_candidate_after_conflict() -> None:
         first.candidate_id, first.workspace_id, first.project_id, first.content,
         first.content_hash, CandidateState.CHANGED, first.provenance, first.confidence,
     )
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         core.approve_policy_critical(
             forged, approved=True,
             context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner"),
