@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `46a2db574618cb11def85b3c2bcb5b3650477838`;
+- implementation SHA: `9a375fff9d5e06db5c9a488cdcb38d2e99f27f3b`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
@@ -13,7 +13,9 @@
 ## Scope delivered
 
 - canonical v3 Market-as-Subproject contract with first-class subprojects,
-  composite project/workspace FKs, source-scope trigger and RLS;
+  composite project/workspace FKs, project-bound policy checks, source-scope
+  triggers and RLS; legacy market/campaign writes remain compatible while
+  explicit subproject fields are available for new hierarchy-aware callers;
 - one shared extensible `CurrencyCode` accepting `USDT`, `USD`, `RUB`;
 - immutable `Money(amount, scale, currency)` and confirmed exchange snapshot
   contract with honest mixed-currency comparison;
@@ -22,8 +24,9 @@
 - provider-neutral Artifact, provenance, moderation, audit, capability,
   normalized error, Source Adapter and closed registry ports with deterministic
   S2S/Webhook/API/Scheduled/CSV/Manual fallback;
-- additive migration 27 with explicit budget/action scales, immutable
-  subproject policy refs and ownership-guarded rollback;
+- additive migration 27 with explicit budget/action scales, scale-aware policy
+  budget evaluation, action-list scale projection, service-role grants,
+  immutable project-bound subproject policy refs and guarded rollback;
 - repository contract tests for all eight locked R1 criteria.
 
 ## Evidence and boundaries
@@ -42,7 +45,11 @@ OWNER`, mandatory and unpassed; E3/E4 remain pending.
 - targeted pytest is pending the repository CI Python runtime because this
   local Python 3.15 beta environment cannot install the required Pydantic
   wheel; no local test result is overstated;
-- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30845402494) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30845409243).
+- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30847632587) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30847637268).
+
+Migration 27 checks are repository contract/static evidence; execution against
+an owner-approved PostgreSQL 16 staging database remains deferred and is not
+claimed as E2.
 
 ## Rollback
 

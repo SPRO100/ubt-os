@@ -1,8 +1,8 @@
 {
   "phase": "R1",
-  "commit_sha": "46a2db574618cb11def85b3c2bcb5b3650477838",
+  "commit_sha": "9a375fff9d5e06db5c9a488cdcb38d2e99f27f3b",
   "environment": "repository-test",
-  "generated_at_utc": "2026-08-03T19:16:00Z",
+  "generated_at_utc": "2026-08-03T19:54:48Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -11,14 +11,14 @@
     "runtime_evidence_claimed": false
   },
   "criteria": [
-    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "First-class subproject API, project-scope authorization, composite PostgreSQL FKs, source-scope trigger and RLS contracts are covered."},
+    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "First-class subproject API, project-scope authorization, composite PostgreSQL FKs, project-bound policy trigger, source-scope triggers and RLS contracts are covered; legacy nullable child rows remain explicit compatibility."},
     {"id": "R1-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "USDT, USD and RUB plus extensible CurrencyCode and explicit Money amount/scale are covered."},
     {"id": "R1-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "Mixed currencies exclude cost from score without a confirmed snapshot and formatting stays explicit."},
-    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use distinct versioned calculation and attribution semantics with calculated, unknown, partial, correction, reversal and mixed-currency states."},
+    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use distinct versioned calculation and model-specific attribution evidence with calculated, unknown, partial, correction, reversal and mixed-currency states."},
     {"id": "R1-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_provider_ports.py", "notes": "Provider-neutral Artifact, provenance, moderation, audit, typed capability ports and closed production/test registries are tested without vendor SDKs."},
-    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, API/webhook/S2S/scheduled/CSV/manual capabilities, metadata, normalization mapping, health and correction/reversal fields are tested."},
+    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, API/webhook/S2S/scheduled/CSV/manual capabilities, complete mapping methods, metadata, normalization mapping, health and correction/reversal fields are tested."},
     {"id": "R1-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_tenant_boundaries.py", "notes": "Workspace/project policy boundaries are tenant-ready without user provisioning, billing or subscription behavior."},
-    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale/subproject migration, policy-reference immutability, ownership-guarded rollback and existing currency migration guard are checked."}
+    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale/subproject migration, scale-aware policy evaluation, service grants, policy-reference immutability, ownership-guarded rollback and existing currency migration guard are checked statically; PostgreSQL 16 execution remains deferred."}
   ],
   "blocked_items": [],
   "owner_accepted": false
