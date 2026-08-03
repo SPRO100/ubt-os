@@ -6,7 +6,7 @@
   "branch": "codex/r02-project-brain-core",
   "baseSha": "d55550d808a5e3981809da09fe7b88b70ca2de63",
   "implementationSha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
-  "lastVerifiedSha": "539665f5b4bee7a5b0b039ed9f574e5697d2981b",
+  "lastVerifiedSha": "ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47",
   "integrationSha": null,
   "pullRequest": {
     "number": 67,
@@ -58,8 +58,8 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30858134096",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30858137982",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30860147095",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30860150869",
     "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
   },
   "independentAuditStatus": {

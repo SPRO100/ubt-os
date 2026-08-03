@@ -76,3 +76,9 @@ history. Machine-readable current state is in
 - Corrected the R2 execution state's integration baseline to locked SHA `d55550d808a5e3981809da09fe7b88b70ca2de63`.
 - Exact push/PR CI for the resulting repository state passed: runs `30858134096` and `30858137982`.
 - R2 remains repository-only; independent exact-head attestations and the autonomous merge gate are still required.
+
+### ARL-0067 — R2 hardening and evidence rebinding (2026-08-04)
+
+- Hardened approval, index-error, normalization, supersession/conflict/metrics and nightly retry/schedule contracts; guarded migration 28 rollback with object ownership markers.
+- Exact push/PR CI passed on `ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47`: runs `30860147095` and `30860150869`.
+- PostgreSQL 16 repository integration passed; E2/E3/E4 and production remain unclaimed.
