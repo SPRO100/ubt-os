@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
+  "commit_sha": "b483c8a6bcab348a6011f75fd538213dda0bfb0a",
   "environment": "test",
-  "generated_at_utc": "2026-08-03T12:01:00Z",
+  "generated_at_utc": "2026-08-03T13:20:09Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-14.md",
-      "notes": "Iteration 14 exposed generic blocked-criterion acceptance and insufficient Actions run identity binding; criterion-scoped and exact-CI remediations are committed and all three exact-head audits must repeat."
+      "artifact": "independent-audit-iteration-15.md",
+      "notes": "Iteration 15 exposed manifest blocker/evidence metadata bypasses, mutable trust anchors and incomplete GitHub pagination/identity binding; fail-closed remediations are committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",

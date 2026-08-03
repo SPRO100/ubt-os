@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T12:01:00Z",
+  "updatedAtUtc": "2026-08-03T13:20:09Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
-  "lastVerifiedSha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
+  "implementationSha": "b483c8a6bcab348a6011f75fd538213dda0bfb0a",
+  "lastVerifiedSha": "b483c8a6bcab348a6011f75fd538213dda0bfb0a",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 17,
+  "iteration": 18,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,11 +55,11 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "pass: 503 passed, 15 environment-dependent skipped; 27 governance tests passed; ruff and mypy passed; Dashboard 42 passed, lint, build and BFF bundle passed",
+    "remediationLocal": "pass: 504 passed, 15 environment-dependent skipped; 28 governance tests passed; ruff, mypy, security gate, Bandit and dependency audit passed; Dashboard 42 passed, audit, lint, build and BFF bundle passed",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
-    "currentHeadPushCi": "pending on manifest-and-CI-identity-remediation evidence head",
-    "currentHeadPullRequestCi": "pending on manifest-and-CI-identity-remediation evidence head"
+    "currentHeadPushCi": "pending on iteration-15 trust-remediation evidence head",
+    "currentHeadPullRequestCi": "pending on iteration-15 trust-remediation evidence head"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
