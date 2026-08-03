@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -282,6 +283,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
+    real_run = module._run
 
     complete = {"test", "security", "dashboard"}
     module.validate_ci_matrix({"push": complete, "pull_request": complete})
@@ -412,6 +414,22 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         wrong_base, jobs, requested, **ci_identity
     ) == {"push": complete}
 
+    boolean_job_run = json.loads(json.dumps(actions_runs[0]))
+    boolean_job_run["id"] = 1
+    boolean_job = json.loads(json.dumps(jobs[(101, 1)]))
+    for job in boolean_job:
+        job["run_id"] = True
+        job["html_url"] = job["html_url"].replace(
+            "/runs/101/", "/runs/1/"
+        )
+    with pytest.raises(RuntimeError, match="Actions job identity is invalid"):
+        module.ci_matrix_from_actions_payload(
+            [boolean_job_run],
+            {(1, 1): boolean_job},
+            requested,
+            **{**ci_identity, "trusted_run_ids": {1}},
+        )
+
     untrusted_app = {**ci_identity, "trusted_run_ids": {101}}
     assert module.ci_matrix_from_actions_payload(
         actions_runs, jobs, requested, **untrusted_app
@@ -495,22 +513,30 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             },
             "summary": f"Independent {context} audit passed.",
         }
+        body = (
+            "<!-- UBT-OS-AUDIT-ATTESTATION\n"
+            f"{json.dumps(envelope)}\n-->\n"
+            "## Independent audit report\n\nEvidence reviewed independently."
+        )
         audit_comments[comment_id] = {
             "html_url": target,
             "user": {"login": publisher},
-            "body": (
-                "<!-- UBT-OS-AUDIT-ATTESTATION\n"
-                f"{json.dumps(envelope)}\n-->\n"
-                "## Independent audit report\n\nEvidence reviewed independently."
-            ),
+            "created_at": "2026-08-03T12:00:00Z",
+            "updated_at": "2026-08-03T12:00:00Z",
+            "body": body,
         }
         return {
             "id": index,
+            "sha": requested,
             "url": f"https://api.github.com/repos/SPRO100/ubt-os/statuses/{requested}",
             "context": context,
             "state": "success",
             "target_url": target,
             "creator": {"login": publisher},
+            "description": (
+                "ubt-os-audit-sha256:"
+                + hashlib.sha256(body.encode("utf-8")).hexdigest()
+            ),
         }
 
     def terminal_attestation(publisher_map: dict[str, str]) -> dict:
@@ -538,6 +564,18 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         base_sha=base_sha,
         require_distinct_publishers=True,
     )
+    wrong_status_sha = json.loads(json.dumps(passing_audits))
+    wrong_status_sha[0]["sha"] = "b" * 40
+    with pytest.raises(RuntimeError, match="commit status identity"):
+        module.validate_audit_statuses(
+            wrong_status_sha,
+            terminal_attestation(publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=True,
+        )
     with pytest.raises(RuntimeError, match="independent audits are incomplete"):
         module.validate_audit_statuses(
             passing_audits[:-1],
@@ -682,9 +720,45 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         procedural_audits[0]["target_url"].rsplit("issuecomment-", 1)[1]
     )
     valid_first_comment = json.loads(json.dumps(audit_comments[first_comment_id]))
+    first_status = procedural_audits[0]
+
+    def sync_first_status_digest() -> None:
+        first_status["description"] = (
+            "ubt-os-audit-sha256:"
+            + hashlib.sha256(
+                audit_comments[first_comment_id]["body"].encode("utf-8")
+            ).hexdigest()
+        )
+
+    edited_comment = json.loads(json.dumps(valid_first_comment))
+    audit_comments[first_comment_id]["updated_at"] = "2026-08-03T12:00:01Z"
+    with pytest.raises(RuntimeError, match="comment was edited"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    audit_comments[first_comment_id] = edited_comment
+    first_status["description"] = "ubt-os-audit-sha256:" + "0" * 64
+    with pytest.raises(RuntimeError, match="digest does not match"):
+        module.validate_audit_statuses(
+            procedural_audits,
+            terminal_attestation(procedural_publishers),
+            repo="SPRO100/ubt-os",
+            pr_number=63,
+            requested=requested,
+            base_sha=base_sha,
+            require_distinct_publishers=False,
+        )
+    sync_first_status_digest()
     audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
         "body"
     ].replace("subagent-auditor-session-1", "bad")
+    sync_first_status_digest()
     with pytest.raises(RuntimeError, match="session ID"):
         module.validate_audit_statuses(
             procedural_audits,
@@ -721,6 +795,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         audit_comments[first_comment_id]["body"] = audit_comments[
             first_comment_id
         ]["body"].replace(original, contradictory)
+        sync_first_status_digest()
         with pytest.raises(RuntimeError, match="invalid or contradictory JSON"):
             module.validate_audit_statuses(
                 procedural_audits,
@@ -735,6 +810,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
         "body"
     ].replace(requested, "b" * 40)
+    sync_first_status_digest()
     with pytest.raises(RuntimeError, match="audited SHA mismatch"):
         module.validate_audit_statuses(
             procedural_audits,
@@ -749,6 +825,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     audit_comments[first_comment_id]["body"] = audit_comments[first_comment_id][
         "body"
     ].replace('"critical": 0', '"critical": false')
+    sync_first_status_digest()
     with pytest.raises(RuntimeError, match="unresolved critical"):
         module.validate_audit_statuses(
             procedural_audits,
@@ -975,6 +1052,29 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             trusted_context_apps,
         )
 
+    monkeypatch.setattr(module, "_run", real_run)
+    registry = json.loads(
+        (
+            GOVERNANCE / "autonomous-milestone-evidence-registry.json"
+        ).read_text(encoding="utf-8")
+    )
+    r01_policies = {
+        criterion["id"]: criterion["evidencePolicy"]
+        for criterion in registry["milestones"]["R0.1"]["criteria"]
+    }
+    expected_criteria = set(r01_policies)
+    r01_artifacts = {
+        1: "../../../governance/spec-baseline-readme.md",
+        2: "../../../governance/spec-traceability-matrix.md",
+        3: "../../../governance/repository-first-roadmap.md",
+        4: "../../../governance/deferred-infrastructure-register.md",
+        5: "../../../governance/R0.1-roadmap-amendment.md",
+        6: "inventory-verification.md",
+        7: "independent-audit-iteration-15.md",
+        8: "https://github.com/SPRO100/ubt-os/pull/63",
+        9: "../../../governance/R0.1-autonomous-platform-control-amendment.md",
+        10: "https://github.com/SPRO100/ubt-os/pull/63",
+    }
     manifest = {
         "commit_sha": requested,
         "owner_accepted": False,
@@ -1000,77 +1100,94 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                 "evidence_type": (
                     "external" if number in {8, 10} else "automated"
                 ),
-                "artifact": (
-                    "https://github.com/SPRO100/ubt-os/pull/63"
-                    if number in {8, 10}
-                    else "independent-audit-iteration-14.md"
-                    if number == 7
-                    else "../../../governance/spec-baseline-readme.md"
-                ),
+                "artifact": r01_artifacts[number],
                 "notes": f"Criterion {number} evidence.",
             }
             for number in range(1, 11)
         ],
         "blocked_items": list(module.R01_ALLOWED_BLOCKED_ITEMS),
     }
-    expected_criteria = {f"R01-AC-{number:02d}" for number in range(1, 11)}
     manifest["phase"] = "R0.1"
-    module.validate_manifest(manifest, requested, expected_criteria, "R0.1")
+    module.validate_manifest(manifest, requested, r01_policies, "R0.1")
     all_blocked_manifest = json.loads(json.dumps(manifest))
     for criterion in all_blocked_manifest["criteria"]:
         criterion["status"] = "blocked"
         criterion["disposition"] = "pending_external_exact_head_attestation"
     with pytest.raises(RuntimeError, match="R01-AC-01: unresolved"):
         module.validate_manifest(
-            all_blocked_manifest, requested, expected_criteria, "R0.1"
+            all_blocked_manifest, requested, r01_policies, "R0.1"
         )
     arbitrary_blocker = json.loads(json.dumps(manifest))
     arbitrary_blocker["blocked_items"].append("Unresolved security blocker.")
     with pytest.raises(RuntimeError, match="blockers differ"):
         module.validate_manifest(
-            arbitrary_blocker, requested, expected_criteria, "R0.1"
+            arbitrary_blocker, requested, r01_policies, "R0.1"
         )
     missing_metadata = json.loads(json.dumps(manifest))
     missing_metadata["criteria"][0]["required_level"] = "E2"
     with pytest.raises(RuntimeError, match="required evidence level mismatch"):
         module.validate_manifest(
-            missing_metadata, requested, expected_criteria, "R0.1"
+            missing_metadata, requested, r01_policies, "R0.1"
         )
     missing_artifact = json.loads(json.dumps(manifest))
     missing_artifact["criteria"][0]["artifact"] = "missing/evidence.txt"
     with pytest.raises(RuntimeError, match="evidence artifact is missing"):
         module.validate_manifest(
-            missing_artifact, requested, expected_criteria, "R0.1"
+            missing_artifact, requested, r01_policies, "R0.1"
         )
     failed_manifest = json.loads(json.dumps(manifest))
     failed_manifest["criteria"][0]["status"] = "fail"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(failed_manifest, requested, expected_criteria, "R0.1")
+        module.validate_manifest(failed_manifest, requested, r01_policies, "R0.1")
     empty_manifest = {**manifest, "criteria": []}
     with pytest.raises(RuntimeError, match="criteria are missing"):
-        module.validate_manifest(empty_manifest, requested, expected_criteria, "R0.1")
+        module.validate_manifest(empty_manifest, requested, r01_policies, "R0.1")
     duplicated_manifest = json.loads(json.dumps(manifest))
     duplicated_manifest["criteria"].append(duplicated_manifest["criteria"][0])
     with pytest.raises(RuntimeError, match="criterion IDs are duplicated"):
         module.validate_manifest(
-            duplicated_manifest, requested, expected_criteria, "R0.1"
+            duplicated_manifest, requested, r01_policies, "R0.1"
         )
     unknown_manifest = json.loads(json.dumps(manifest))
     unknown_manifest["criteria"][0]["status"] = "unknown"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(unknown_manifest, requested, expected_criteria, "R0.1")
+        module.validate_manifest(unknown_manifest, requested, r01_policies, "R0.1")
     missing_manifest = json.loads(json.dumps(manifest))
     missing_manifest["criteria"].pop()
     with pytest.raises(RuntimeError, match="criterion set is incomplete"):
-        module.validate_manifest(missing_manifest, requested, expected_criteria, "R0.1")
+        module.validate_manifest(missing_manifest, requested, r01_policies, "R0.1")
     wrong_phase_manifest = json.loads(json.dumps(manifest))
     wrong_phase_manifest["phase"] = "R1"
     with pytest.raises(RuntimeError, match="manifest phase mismatch"):
         module.validate_manifest(
-            wrong_phase_manifest, requested, expected_criteria, "R0.1"
+            wrong_phase_manifest, requested, r01_policies, "R0.1"
         )
 
-    r1_criteria = {f"R1-AC-{number:02d}" for number in range(1, 9)}
+    r1_artifacts = {
+        f"R1-AC-{number:02d}": f"../../../../tests/{name}"
+        for number, name in enumerate(
+            [
+                "test_white_pilot_rollout.py",
+                "test_white_pilot_migration.py",
+                "test_white_pilot_api.py",
+                "test_webhook_rollout.py",
+                "test_webhook_replay.py",
+                "test_webhook_auth.py",
+                "test_warmup_manager.py",
+                "test_video_uniqualizer.py",
+            ],
+            start=1,
+        )
+    }
+    r1_policies = {
+        criterion_id: {
+            "allowedTypes": ["automated"],
+            "artifactPatterns": [
+                r1_artifacts[criterion_id].removeprefix("../../../../")
+            ],
+        }
+        for criterion_id in r1_artifacts
+    }
     r1_manifest = json.loads(json.dumps(manifest))
     r1_manifest["phase"] = "R1"
     r1_manifest["blocked_items"] = []
@@ -1080,30 +1197,52 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "required_level": "E1",
             "status": "pass",
             "evidence_type": "automated",
-            "artifact": "../../../governance/spec-baseline-readme.md",
+            "artifact": r1_artifacts[criterion_id],
             "notes": "Repository criterion passed.",
         }
-        for criterion_id in sorted(r1_criteria)
+        for criterion_id in sorted(r1_policies)
     ]
-    module.validate_manifest(r1_manifest, requested, r1_criteria, "R1")
+    module.validate_manifest(r1_manifest, requested, r1_policies, "R1")
+    generic_artifact = json.loads(json.dumps(r1_manifest))
+    generic_artifact["criteria"][0]["artifact"] = (
+        "../../../governance/spec-baseline-readme.md"
+    )
+    with pytest.raises(RuntimeError, match="locked criterion policy"):
+        module.validate_manifest(
+            generic_artifact, requested, r1_policies, "R1"
+        )
+    local_only_artifact = json.loads(json.dumps(r1_manifest))
+    local_only_artifact["criteria"][0]["artifact"] = (
+        "../../../../.pytest_cache/README.md"
+    )
+    local_only_policies = json.loads(json.dumps(r1_policies))
+    local_only_policies["R1-AC-01"]["artifactPatterns"] = [
+        ".pytest_cache/README.md"
+    ]
+    with pytest.raises(RuntimeError, match="not a regular Git blob"):
+        module.validate_manifest(
+            local_only_artifact, requested, local_only_policies, "R1"
+        )
+    git_directory_artifact = json.loads(json.dumps(r1_manifest))
+    git_directory_artifact["criteria"][0]["artifact"] = "../../../../.git"
+    git_directory_policies = json.loads(json.dumps(r1_policies))
+    git_directory_policies["R1-AC-01"]["artifactPatterns"] = [".git"]
+    with pytest.raises(RuntimeError, match="not a regular Git blob"):
+        module.validate_manifest(
+            git_directory_artifact, requested, git_directory_policies, "R1"
+        )
     blocked_r1 = json.loads(json.dumps(r1_manifest))
     blocked_r1["criteria"][0]["status"] = "blocked"
     blocked_r1["criteria"][0]["disposition"] = (
         "pending_external_exact_head_attestation"
     )
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
-        module.validate_manifest(blocked_r1, requested, r1_criteria, "R1")
+        module.validate_manifest(blocked_r1, requested, r1_policies, "R1")
     blocked_r1["criteria"][0]["status"] = "pass"
     blocked_r1["criteria"][0].pop("disposition")
     blocked_r1["blocked_items"] = ["Unresolved migration blocker."]
     with pytest.raises(RuntimeError, match="contains unresolved blockers"):
-        module.validate_manifest(blocked_r1, requested, r1_criteria, "R1")
-
-    registry = json.loads(
-        (
-            GOVERNANCE / "autonomous-milestone-evidence-registry.json"
-        ).read_text(encoding="utf-8")
-    )
+        module.validate_manifest(blocked_r1, requested, r1_policies, "R1")
     current_state = json.loads(
         (GOVERNANCE / "autonomous-execution-state.json").read_text(encoding="utf-8")
     )
@@ -1131,7 +1270,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     )
     assert report_path == "docs/completion/R0.1-completion-report.md"
     assert manifest_path == "docs/completion/evidence/R0.1/manifest.json"
-    assert locked_ids == expected_criteria
+    assert set(locked_ids) == expected_criteria
 
     r1_entry_ids = [
         item["id"] for item in registry["milestones"]["R1"]["criteria"]
@@ -1251,6 +1390,56 @@ def test_ci_fetches_history_required_by_authorization_ancestry() -> None:
     test_job = workflow.split("  test:", 1)[1].split("  security:", 1)[0]
     assert "uses: actions/checkout@v4" in test_job
     assert "fetch-depth: 0" in test_job
+    assert "Validate exact integration diff whitespace" in test_job
+    assert 'git diff --check "${integration_base}"..HEAD' in test_job
+    attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert (
+        "UBT-OS-Codex-Spec-v3.0-2026-07-25.md "
+        "whitespace=-trailing-space,-blank-at-eof"
+    ) in attributes
+    base = "4807f3ef304fdf9d66534fa9d55426042465eef6"
+    result = subprocess.run(
+        ["git", "diff", "--check", f"{base}..HEAD"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_future_gate_and_ci_are_bound_to_integration_blobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_trusted_blobs", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    state = {
+        "currentMilestone": "R1",
+        "baseSha": "b" * 40,
+    }
+    requested = "c" * 40
+
+    monkeypatch.setattr(module, "_run", lambda *args: "trusted-blob")
+    module.validate_trusted_control_blobs(state, requested)
+
+    def changed_blob(*args: str) -> str:
+        revision = args[2]
+        if revision == f"{requested}:{module.EXPECTED_CI_PATH}":
+            return "feature-blob"
+        return "trusted-blob"
+
+    monkeypatch.setattr(module, "_run", changed_blob)
+    with pytest.raises(RuntimeError, match="changed trusted control blob"):
+        module.validate_trusted_control_blobs(state, requested)
+
+    protocol = (
+        GOVERNANCE / "autonomous-ralph-loop-protocol.md"
+    ).read_text(encoding="utf-8")
+    assert "git show <baseSha>:scripts/verify_autonomous_gate.py" in protocol
+    assert "feature-tree copy is prohibited" in protocol
 
 
 @pytest.mark.parametrize(
@@ -1351,6 +1540,26 @@ def test_github_pagination_is_exhaustive_and_fail_closed(
     with pytest.raises(RuntimeError, match="truncated or ambiguous"):
         module._gh_paginated_object_items("objects", "items", "objects")
 
+    def repeated_pages(endpoint: str):
+        if "objects" in endpoint:
+            return {"total_count": 200, "items": page_one}
+        return page_one
+
+    monkeypatch.setattr(module, "_gh_json", repeated_pages)
+    with pytest.raises(RuntimeError, match="repeated or duplicated"):
+        module._gh_paginated_object_items("objects", "items", "objects")
+    with pytest.raises(RuntimeError, match="repeated or duplicated"):
+        module._gh_paginated_array("arrays", "arrays")
+
+    duplicated_page = [{"id": 1}, {"id": 1}]
+    monkeypatch.setattr(
+        module,
+        "_gh_json",
+        lambda endpoint: duplicated_page,
+    )
+    with pytest.raises(RuntimeError, match="repeated or duplicated"):
+        module._gh_paginated_array("arrays", "arrays")
+
 
 def test_validate_fetches_creator_bearing_commit_status_endpoint(
     monkeypatch: pytest.MonkeyPatch,
@@ -1389,6 +1598,7 @@ def test_validate_fetches_creator_bearing_commit_status_endpoint(
 
     monkeypatch.setattr(module, "_run", fake_run)
     monkeypatch.setattr(module, "validate_repository_binding", lambda *args: None)
+    monkeypatch.setattr(module, "validate_trusted_control_blobs", lambda *args: None)
     monkeypatch.setattr(module, "validate_repository_evidence", lambda *args: None)
     monkeypatch.setattr(module, "validate_identity", lambda *args: None)
     monkeypatch.setattr(module, "validate_base_binding", lambda *args: None)

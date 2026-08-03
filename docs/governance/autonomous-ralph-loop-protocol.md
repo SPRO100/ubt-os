@@ -200,7 +200,10 @@ Then:
 5. obtain the three exact-head audit attestations described in
    section 8 without changing the audited Git tree;
 6. move the Draft PR to ready-for-review only after all gates pass;
-7. run `scripts/verify_autonomous_gate.py` against the exact PR head;
+7. run the trusted gate against the exact PR head: R0.1 uses its independently
+   audited bootstrap copy; R1-R9 must extract and execute
+   `scripts/verify_autonomous_gate.py` from the exact integration `baseSha`,
+   never from the mutable feature tree;
 8. merge only into `codex/repository-first-core`;
 9. record merge SHA and new integration HEAD in the next milestone's initial
    state/log entry;
@@ -272,6 +275,12 @@ mismatch, a missing/duplicate/truncated criterion set, an unregistered
 milestone or reuse of R0.1 evidence for a later milestone. A milestone branch
 cannot make its own smaller set authoritative.
 
+Every locked criterion also defines allowed evidence types and criterion-bound
+artifact patterns in the integration-baseline registry. Repository evidence
+must be a regular tracked Git blob present at the exact audited SHA. Ignored,
+untracked, local-only, `.git` or generic unrelated files cannot satisfy a
+criterion. Documentation remains ineligible as Runtime evidence.
+
 The state committed into the evidence tree ends at
 `awaiting_external_attestations`. The authoritative terminal result is the
 combination of:
@@ -303,6 +312,10 @@ milestone merge it must prove all of the following against GitHub:
 - required CI contexts are successful on the exact head;
 - separate push and pull-request CI suites are successful on the exact head
   and originate from the allowlisted GitHub Actions app;
+- the exact base-to-head `git diff --check` passes under the narrow canonical
+  v3 whitespace attribute; canonical hashes still prohibit any byte change;
+- after R0.1, the validator and `.github/workflows/ci.yml` Git blobs are
+  byte-identical to the trusted integration `baseSha` versions;
 - the latest value of all three independent audit contexts is successful on
   the exact head, has a unique durable HTTPS evidence target and comes from
   the allowlisted transport publisher for that audit class;
@@ -310,6 +323,8 @@ milestone merge it must prove all of the following against GitHub:
   alias, can be dereferenced through the GitHub API and contains exactly one
   envelope binding audit class, unique auditor-session ID, exact head/base
   SHAs, PASS verdict and zero unresolved critical/high/specification findings;
+  the comment must be unedited and its complete UTF-8 body SHA-256 must equal
+  the digest in the corresponding commit-status description;
 - the selected repository platform-control mode is explicitly
   owner-authorized and truthfully represented;
 - in `server_enforced` mode, `main` and `codex/repository-first-core` have
@@ -338,6 +353,14 @@ milestone merge it must prove all of the following against GitHub:
 
 Missing, stale, ambiguous, unreachable or mismatched data fails the command.
 Documentation, a local state edit or a prior-SHA status cannot override it.
+
+For R1-R9 the operator first resolves the exact GitHub PR base SHA, confirms it
+equals the state/fork point, extracts the gate with
+`git show <baseSha>:scripts/verify_autonomous_gate.py` into a temporary file,
+and executes that extracted trusted copy from the repository root. Executing a
+feature-tree copy is prohibited. R0.1 is the one-time bootstrap exception and
+requires three independent exact-head audits of the gate and workflow before
+integration.
 
 ## 7. Error and stop behavior
 
@@ -384,7 +407,10 @@ JSON envelope containing the audit class, unique auditor-session ID, exact
 audited and base SHAs, PASS verdict, zero unresolved
 critical/high/specification findings and a non-empty summary. Query aliases,
 arbitrary fragments, duplicate IDs, unreachable comments, publisher mismatch
-or malformed/contradictory envelopes fail closed. The three audit reports must
+or malformed/contradictory envelopes fail closed. The comment must have equal
+creation/update timestamps, and the status description must be
+`ubt-os-audit-sha256:<lowercase SHA-256 of the complete UTF-8 comment body>`.
+The three audit reports must
 identify three separate auditor sessions and independently state the exact
 audited SHA.
 The repository operator may publish all three reports and statuses: transport

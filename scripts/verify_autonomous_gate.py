@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
+import hashlib
 import json
 import math
 import re
@@ -29,6 +31,10 @@ PLATFORM_MODES = {"server_enforced", "procedural_fail_closed"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
+TRUSTED_CONTROL_PATHS = {
+    "scripts/verify_autonomous_gate.py",
+    EXPECTED_CI_PATH,
+}
 GITHUB_ACTIONS_APP_ID = 15368
 GITHUB_ACTIONS_APP_SLUG = "github-actions"
 GITHUB_PAGE_SIZE = 100
@@ -89,6 +95,7 @@ def _paged_endpoint(endpoint: str, page: int) -> str:
 
 def _gh_paginated_array(endpoint: str, label: str) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
     for page in range(1, GITHUB_MAX_PAGES + 1):
         payload = _gh_json(_paged_endpoint(endpoint, page))
         _require(type(payload) is list, f"{label}: page is not a JSON array")
@@ -100,6 +107,17 @@ def _gh_paginated_array(endpoint: str, label: str) -> list[dict[str, Any]]:
             all(isinstance(item, dict) for item in payload),
             f"{label}: page contains a non-object item",
         )
+        page_ids = [item.get("id") for item in payload]
+        _require(
+            all(type(item_id) is int and item_id > 0 for item_id in page_ids),
+            f"{label}: page item ID is missing or invalid",
+        )
+        _require(
+            len(set(page_ids)) == len(page_ids)
+            and not (set(page_ids) & seen_ids),
+            f"{label}: pagination repeated or duplicated an item",
+        )
+        seen_ids.update(page_ids)
         result.extend(payload)
         if len(payload) < GITHUB_PAGE_SIZE:
             return result
@@ -112,6 +130,7 @@ def _gh_paginated_object_items(
     label: str,
 ) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
     expected_total: int | None = None
     for page in range(1, GITHUB_MAX_PAGES + 1):
         payload = _gh_json(_paged_endpoint(endpoint, page))
@@ -134,6 +153,17 @@ def _gh_paginated_object_items(
             all(isinstance(item, dict) for item in items),
             f"{label}: page contains a non-object item",
         )
+        page_ids = [item.get("id") for item in items]
+        _require(
+            all(type(item_id) is int and item_id > 0 for item_id in page_ids),
+            f"{label}: page item ID is missing or invalid",
+        )
+        _require(
+            len(set(page_ids)) == len(page_ids)
+            and not (set(page_ids) & seen_ids),
+            f"{label}: pagination repeated or duplicated an item",
+        )
+        seen_ids.update(page_ids)
         result.extend(items)
         if len(items) < GITHUB_PAGE_SIZE:
             _require(
@@ -419,6 +449,7 @@ def validate_audit_statuses(
         _require(
             type(status_id) is int
             and status_id > 0
+            and item.get("sha") == requested
             and item.get("url")
             == f"https://api.github.com/repos/{repo}/statuses/{requested}",
             f"{context}: commit status identity is invalid",
@@ -451,6 +482,21 @@ def validate_audit_statuses(
             f"{context}: report transport publisher mismatch",
         )
         body = comment.get("body") or ""
+        created_at = comment.get("created_at")
+        _require(
+            isinstance(created_at, str)
+            and bool(created_at)
+            and comment.get("updated_at") == created_at,
+            f"{context}: audit report comment was edited",
+        )
+        expected_description = (
+            "ubt-os-audit-sha256:"
+            + hashlib.sha256(body.encode("utf-8")).hexdigest()
+        )
+        _require(
+            item.get("description") == expected_description,
+            f"{context}: audit report digest does not match status",
+        )
         envelopes = list(AUDIT_ENVELOPE_RE.finditer(body))
         _require(len(envelopes) == 1, f"{context}: audit report envelope missing or ambiguous")
         envelope = _strict_json_loads(
@@ -603,6 +649,21 @@ def validate_platform_control_binding(state: dict[str, Any], requested: str) -> 
         )
 
 
+def validate_trusted_control_blobs(state: dict[str, Any], requested: str) -> None:
+    """Keep future milestone branches from replacing their own gate or CI."""
+    if state["currentMilestone"] == "R0.1":
+        validate_milestone_identity(state)
+        return
+    base_sha = state["baseSha"]
+    for path in sorted(TRUSTED_CONTROL_PATHS):
+        baseline_blob = _run("git", "rev-parse", f"{base_sha}:{path}")
+        requested_blob = _run("git", "rev-parse", f"{requested}:{path}")
+        _require(
+            baseline_blob == requested_blob,
+            f"feature branch changed trusted control blob: {path}",
+        )
+
+
 def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
     for event in ("push", "pull_request"):
         _require(event in matrix, f"{event} CI suite is missing")
@@ -727,7 +788,8 @@ def ci_matrix_from_actions_payload(
             _require(
                 type(job_id) is int
                 and job_id > 0
-                and job.get("run_id") == run["id"]
+                and type(job.get("run_id")) is int
+                and job["run_id"] == run["id"]
                 and job.get("head_sha") == requested
                 and job.get("workflow_name") == EXPECTED_CI_NAME,
                 f"{event}: Actions job identity is invalid",
@@ -782,7 +844,8 @@ def exact_head_ci_matrix(
         app = suite.get("app") or {}
         pull_requests = suite.get("pull_requests")
         if (
-            suite.get("id") == suite_id
+            type(suite.get("id")) is int
+            and suite["id"] == suite_id
             and suite.get("head_sha") == requested
             and suite.get("head_branch") == branch
             and (suite.get("head_commit") or {}).get("id") == requested
@@ -802,7 +865,7 @@ def exact_head_ci_matrix(
             and app.get("slug") == GITHUB_ACTIONS_APP_SLUG
             and (app.get("owner") or {}).get("login") == "github"
         ):
-            trusted_run_ids.add(int(run["id"]))
+            trusted_run_ids.add(run["id"])
     relevant_attempts = {
         (run["id"], run.get("run_attempt", 1))
         for run in runs
@@ -836,11 +899,14 @@ def exact_head_ci_matrix(
 def validate_manifest(
     manifest: dict[str, Any],
     implementation_sha: str,
-    expected_criteria: set[str],
+    criterion_policies: dict[str, dict[str, Any]],
     milestone: str,
     root: Path | None = None,
+    evidence_sha: str | None = None,
 ) -> None:
     root = root or Path(__file__).resolve().parents[1]
+    evidence_sha = evidence_sha or _run("git", "rev-parse", "HEAD")
+    expected_criteria = set(criterion_policies)
     _require(manifest.get("phase") == milestone, "manifest phase mismatch")
     _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
     _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
@@ -883,11 +949,17 @@ def validate_manifest(
             )
         evidence_type = criterion["evidence_type"]
         artifact = criterion["artifact"]
+        policy = criterion_policies[criterion_id]
+        allowed_types = policy.get("allowedTypes")
+        _require(
+            type(allowed_types) is list
+            and evidence_type in allowed_types,
+            f"{criterion_id}: evidence type violates locked criterion policy",
+        )
         if evidence_type == "external":
+            exact_targets = policy.get("exactExternalTargets")
             _require(
-                milestone == "R0.1"
-                and criterion_id in {"R01-AC-08", "R01-AC-10"}
-                and artifact == "https://github.com/SPRO100/ubt-os/pull/63",
+                type(exact_targets) is list and artifact in exact_targets,
                 f"{criterion_id}: external evidence target is not authorized",
             )
         else:
@@ -901,6 +973,32 @@ def validate_manifest(
             _require(
                 artifact_path.is_relative_to(root_path) and artifact_path.is_file(),
                 f"{criterion_id}: repository evidence artifact is missing",
+            )
+            repository_path = artifact_path.relative_to(root_path).as_posix()
+            patterns = policy.get("artifactPatterns")
+            _require(
+                type(patterns) is list
+                and any(
+                    fnmatch.fnmatchcase(repository_path, pattern)
+                    for pattern in patterns
+                ),
+                f"{criterion_id}: artifact violates locked criterion policy",
+            )
+            tree_entry = _run(
+                "git",
+                "ls-tree",
+                evidence_sha,
+                "--",
+                repository_path,
+            )
+            _require(
+                bool(
+                    re.fullmatch(
+                        rf"100(?:644|755) blob [0-9a-f]{{40}}\t{re.escape(repository_path)}",
+                        tree_entry,
+                    )
+                ),
+                f"{criterion_id}: evidence artifact is not a regular Git blob at audited SHA",
             )
     blocked_items = manifest.get("blocked_items")
     if milestone == "R0.1":
@@ -933,7 +1031,7 @@ def load_milestone_registry(root: Path, state: dict[str, Any]) -> dict[str, Any]
 def validate_milestone_descriptor(
     state: dict[str, Any],
     registry: dict[str, Any],
-) -> tuple[str, str, set[str]]:
+) -> tuple[str, str, dict[str, dict[str, Any]]]:
     milestone = state["currentMilestone"]
     descriptor = state.get("milestoneEvidence") or {}
     _require(
@@ -977,7 +1075,37 @@ def validate_milestone_descriptor(
         descriptor.get("manifest") == expected_manifest,
         "manifest path is not milestone-bound",
     )
-    return expected_report, expected_manifest, set(registry_ids)
+    criterion_policies: dict[str, dict[str, Any]] = {}
+    for criterion in criteria:
+        criterion_id = criterion["id"]
+        policy = criterion.get("evidencePolicy")
+        _require(isinstance(policy, dict), f"{criterion_id}: evidence policy is missing")
+        allowed_types = policy.get("allowedTypes")
+        _require(
+            type(allowed_types) is list
+            and len(allowed_types) == len(set(allowed_types))
+            and set(allowed_types) <= {"automated", "external"}
+            and bool(allowed_types),
+            f"{criterion_id}: evidence type policy is invalid",
+        )
+        if "automated" in allowed_types:
+            patterns = policy.get("artifactPatterns")
+            _require(
+                type(patterns) is list
+                and bool(patterns)
+                and all(type(pattern) is str and bool(pattern) for pattern in patterns),
+                f"{criterion_id}: artifact policy is invalid",
+            )
+        if "external" in allowed_types:
+            targets = policy.get("exactExternalTargets")
+            _require(
+                type(targets) is list
+                and bool(targets)
+                and all(type(target) is str and bool(target) for target in targets),
+                f"{criterion_id}: external target policy is invalid",
+            )
+        criterion_policies[criterion_id] = policy
+    return expected_report, expected_manifest, criterion_policies
 
 
 def validate_repository_evidence(
@@ -1013,7 +1141,7 @@ def validate_repository_evidence(
     milestone = state.get("currentMilestone")
     _require(bool(MILESTONE_RE.fullmatch(milestone or "")), "invalid current milestone")
     registry = load_milestone_registry(root, state)
-    expected_report, expected_manifest, criterion_ids = validate_milestone_descriptor(
+    expected_report, expected_manifest, criterion_policies = validate_milestone_descriptor(
         state, registry
     )
     report_path = root / expected_report
@@ -1030,9 +1158,10 @@ def validate_repository_evidence(
     validate_manifest(
         manifest,
         state["implementationSha"],
-        criterion_ids,
+        criterion_policies,
         milestone,
         root,
+        _run("git", "rev-parse", "HEAD"),
     )
 
 
@@ -1054,6 +1183,7 @@ def validate(args: argparse.Namespace) -> None:
         _run("git", "remote", "get-url", "origin"),
         state,
     )
+    validate_trusted_control_blobs(state, requested)
     validate_repository_evidence(root, state)
 
     pr = _gh_json(f"repos/{args.repo}/pulls/{args.pr}")
