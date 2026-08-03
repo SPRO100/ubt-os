@@ -4,7 +4,7 @@
   "currentMilestone": "R2",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r02-project-brain-core",
-  "baseSha": "23d20482c7d7ed569d1370253dfa254e268572ad",
+  "baseSha": "d55550d808a5e3981809da09fe7b88b70ca2de63",
   "implementationSha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
   "lastVerifiedSha": "539665f5b4bee7a5b0b039ed9f574e5697d2981b",
   "integrationSha": null,
