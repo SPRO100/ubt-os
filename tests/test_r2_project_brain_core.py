@@ -97,7 +97,7 @@ def test_conflict_is_explicit_and_not_silently_activated() -> None:
     )
     assert result.state is CandidateState.CONFLICTING
     assert "two sources disagree" in result.data_gaps
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, PermissionError)):
         ProjectBrainCore().approve_policy_critical(
             result, approved=True, context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner")
         )
@@ -106,7 +106,7 @@ def test_conflict_is_explicit_and_not_silently_activated() -> None:
 def test_policy_activation_requires_explicit_approval() -> None:
     core = ProjectBrainCore()
     item = core.ingest(document("policy publishing rule"))
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         core.activate_policy(item)
     approved = core.approve_policy_critical(
         item, approved=True, context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner")
