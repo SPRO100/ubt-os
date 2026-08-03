@@ -126,6 +126,7 @@ class RiskClass(StrEnum):
 
 class BudgetEnvelope(DomainModel):
     limit_minor: int = Field(ge=0)
+    scale: int = Field(default=0, ge=0, le=18)
     currency: CurrencyCode
     period: Literal["daily", "weekly", "monthly", "campaign"]
 
@@ -231,6 +232,7 @@ class ProjectCreateRequest(DomainModel):
 
 
 class MarketCreateRequest(DomainModel):
+    """Canonical v3 subproject: one project-local GEO/language market."""
     name: ShortName
     geo_country_codes: list[
         Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
@@ -247,6 +249,9 @@ class MarketCreateRequest(DomainModel):
         ),
     )
     local_policy: dict[str, Any] = Field(default_factory=dict)
+    # Optional for legacy-compatible callers; hierarchy-aware callers provide
+    # the canonical subproject_id and PostgreSQL composite scope checks it.
+    subproject_id: UUID | None = None
 
     @field_validator("geo_country_codes", "languages")
     @classmethod
@@ -259,6 +264,14 @@ class MarketCreateRequest(DomainModel):
     @classmethod
     def validate_local_policy(cls, value: dict[str, Any]) -> dict[str, Any]:
         return _validate_public_json(value)
+
+
+class SubprojectCreateRequest(MarketCreateRequest):
+    """Explicit R1 name for the canonical v3 Market subproject entity."""
+
+    slug: Slug
+    project_policy_id: UUID
+    policy_version_id: UUID
 
 
 class SourceType(StrEnum):
@@ -313,6 +326,7 @@ class OfferCreateRequest(DomainModel):
 
 class CampaignCreateRequest(DomainModel):
     project_id: UUID
+    subproject_id: UUID | None = None
     market_id: UUID | None = None
     source_id: UUID | None = None
     offer_id: UUID | None = None
@@ -328,17 +342,13 @@ class CampaignCreateRequest(DomainModel):
         "MARGIN",
         "SUBSCRIPTION",
         "CUSTOM",
-        "HYBRID",
-        "USAGE_BASED",
-        "LICENSE",
-        "RENTAL",
-        "DONATION",
     ]
     name: DisplayName
     objective: str = Field(min_length=1, max_length=1000)
     primary_conversion_key: EventKey
     conversion_schema: dict[str, Any]
     budget_minor: int | None = Field(default=None, ge=0)
+    budget_scale: int = Field(default=0, ge=0, le=18)
     budget_currency: CurrencyCode | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
@@ -398,6 +408,7 @@ class DomainMutationResponse(DomainModel):
     resource_type: Literal[
         "workspace",
         "project",
+        "subproject",
         "market",
         "source",
         "offer",

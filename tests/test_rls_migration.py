@@ -30,7 +30,8 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    assert len(tables) == 131
+    # R1 adds the first-class isolated subprojects table.
+    assert len(tables) == 133
     assert {
         "accounts",
         "vertical_configs",
@@ -122,6 +123,7 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "exchange_rates",
         "cost_events",
         "project_economics_snapshots",
+        "r1_migration_27_ownership",
     } <= tables
     assert {
         "v_platform_engagement",

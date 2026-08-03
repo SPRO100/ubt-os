@@ -329,6 +329,7 @@ async def propose_action(
             expected_effect=body.expected_effect,
             payload=body.payload,
             estimated_cost_minor=body.estimated_cost_minor,
+            estimated_cost_scale=body.estimated_cost_scale,
             currency=body.currency,
             risk_score=body.risk_score,
             evidence=body.evidence,

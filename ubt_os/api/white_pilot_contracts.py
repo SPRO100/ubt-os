@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 
 class WhitePilotModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -19,7 +21,7 @@ class WhitePilotProfileRequest(WhitePilotModel):
     campaign_id: UUID
     conversion_definition_id: UUID
     tracking_link_id: UUID
-    default_currency: str = Field(pattern=r"^[A-Za-z0-9]{3,12}$")
+    default_currency: CurrencyCode
     quality_feedback_enabled: bool = False
     deal_status_enabled: bool = False
     status: Literal["draft", "canary", "paused"] = "draft"
@@ -56,7 +58,7 @@ class WhitePilotProfileResponse(WhitePilotModel):
         Literal["telegram", "form", "webhook", "tracked_landing", "manual"]
     ]
     optional_statuses: list[str]
-    default_currency: str
+    default_currency: CurrencyCode
     quality_feedback_enabled: bool
     deal_status_enabled: bool
     status: Literal["draft", "canary", "paused", "passed"]

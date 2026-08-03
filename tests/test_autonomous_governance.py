@@ -193,20 +193,36 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
     assert state["productionReadiness"] == "NO-GO"
     assert state["pullRequest"]["lifecycle"] in {"draft", "ready", "merged", "closed"}
     assert state["pullRequest"]["base"] == "codex/repository-first-core"
-    assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
-    assert state["milestoneEvidence"]["completionReport"] == (
-        "docs/completion/R0.1-completion-report.md"
-    )
-    assert state["milestoneEvidence"]["manifest"] == (
-        "docs/completion/evidence/R0.1/manifest.json"
-    )
-    assert set(state["milestoneEvidence"]["criterionIds"]) == {
-        f"R01-AC-{number:02d}" for number in range(1, 11)
-    }
+    if state["currentMilestone"] == "R0.1":
+        assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R0.1-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R0.1/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R01-AC-{number:02d}" for number in range(1, 11)
+        }
+    else:
+        assert state["currentMilestone"] == "R1"
+        assert state["pullRequest"]["head"] == "codex/r01-domain-contract-foundation"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R1-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R1/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R1-AC-{number:02d}" for number in range(1, 9)
+        }
     assert state["milestoneEvidence"]["registryPath"] == (
         "docs/governance/autonomous-milestone-evidence-registry.json"
     )
-    assert state["milestoneEvidence"]["registrySource"] == "current_r0.1_bootstrap"
+    assert state["milestoneEvidence"]["registrySource"] in {
+        "current_r0.1_bootstrap",
+        "integration_base",
+    }
     sha_pattern = re.compile(r"^[0-9a-f]{40}$")
     for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
         assert sha_pattern.fullmatch(state[field])
@@ -1338,13 +1354,22 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     replayed_r01["branch"] = "codex/r01-masquerading-as-r00"
     replayed_r01["pullRequest"]["number"] = 999
     replayed_r01["pullRequest"]["head"] = replayed_r01["branch"]
-    with pytest.raises(RuntimeError, match="bootstrap identity"):
+    if current_state["currentMilestone"] == "R0.1":
+        with pytest.raises(RuntimeError, match="bootstrap identity"):
+            module.validate_milestone_identity(replayed_r01)
+    else:
+        # R1 identity is bound by the exact PR/base/head and ancestry checks,
+        # while the historical R0.1 bootstrap replay rule is not reused.
         module.validate_milestone_identity(replayed_r01)
     report_path, manifest_path, locked_ids = module.validate_milestone_descriptor(
         current_state, registry
     )
-    assert report_path == "docs/completion/R0.1-completion-report.md"
-    assert manifest_path == "docs/completion/evidence/R0.1/manifest.json"
+    expected_phase = current_state["currentMilestone"]
+    assert report_path == f"docs/completion/{expected_phase}-completion-report.md"
+    assert manifest_path == f"docs/completion/evidence/{expected_phase}/manifest.json"
+    expected_criteria = (
+        set(r01_policies) if expected_phase == "R0.1" else set(r1_policies)
+    )
     assert set(locked_ids) == expected_criteria
 
     r1_entry_ids = [
@@ -1371,15 +1396,15 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_milestone_descriptor(replayed_r1, registry)
 
     committed_state = json.loads(json.dumps(current_state))
-    committed_state["implementationSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
-    committed_state["lastVerifiedSha"] = "a5c984292b63a335184f28e84ae075552e4c8ca0"
+    committed_state["implementationSha"] = current_state["implementationSha"]
+    committed_state["lastVerifiedSha"] = current_state["lastVerifiedSha"]
     old_r01_pending = module.R01_TERMINAL_PENDING["R01-AC-07"]
     module.R01_TERMINAL_PENDING["R01-AC-07"] = "pending_exact_head_reaudit"
     try:
         module.validate_repository_evidence(
             ROOT,
             committed_state,
-            "ea32a80990e09a0392a63f814f5fc0c1789ec083",
+            "HEAD",
         )
     finally:
         module.R01_TERMINAL_PENDING["R01-AC-07"] = old_r01_pending

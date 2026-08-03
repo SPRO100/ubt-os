@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 
 class BrainModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -259,7 +261,7 @@ class LearningSettingsRequest(BrainModel):
     timezone: str = Field(default="Europe/Moscow", min_length=1, max_length=100)
     max_seconds: int = Field(ge=1, le=3600)
     max_cost_minor: int = Field(ge=1, le=100_000_000)
-    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode = "USD"
     digest_min_changes: int = Field(default=1, ge=1, le=100)
 
 
@@ -287,7 +289,7 @@ class LearningRunResponse(BrainModel):
     elapsed_seconds: int | None
     cost_cap_minor: int
     spent_minor: int
-    currency: str
+    currency: CurrencyCode
     significant_changes: int
     digest: dict[str, Any] | None
     error_summary: str | None
@@ -304,7 +306,7 @@ class ExperimentLearningRequest(BrainModel):
     social_metrics: dict[str, Any]
     conversion_metrics: dict[str, Any]
     cost_minor: int = Field(default=0, ge=0)
-    cost_currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    cost_currency: CurrencyCode = "USD"
     confirmed_result: bool = False
     conclusion: str = Field(min_length=1, max_length=20_000)
     outcome: str = Field(pattern=r"^(winner|loser|inconclusive|failure)$")
@@ -349,7 +351,7 @@ class ExperimentLearningResponse(BrainModel):
     social_metrics: dict[str, Any]
     conversion_metrics: dict[str, Any]
     cost_minor: int
-    cost_currency: str
+    cost_currency: CurrencyCode
     confirmed_result: bool
     conclusion: str
     outcome: str

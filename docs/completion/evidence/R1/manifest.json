@@ -1,0 +1,25 @@
+{
+  "phase": "R1",
+  "commit_sha": "9bfaa7b30347a6663734ef610f6a29b222b34627",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-03T20:08:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {
+    "level": "E1",
+    "production_readiness": "no_go",
+    "terminal_status_source": "exact-head GitHub CI and independent-audit commit statuses",
+    "runtime_evidence_claimed": false
+  },
+  "criteria": [
+    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "First-class subproject contract, project-scope authorization, composite PostgreSQL FKs, project-bound policy trigger, source-scope triggers and RLS contracts are statically checked; legacy nullable child rows remain explicit compatibility. Runtime rejection remains E2."},
+    {"id": "R1-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "USDT, USD and RUB plus extensible CurrencyCode and explicit Money amount/scale are covered."},
+    {"id": "R1-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "Mixed currencies exclude cost from score without a confirmed snapshot and formatting stays explicit."},
+    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use distinct versioned calculation and model-specific attribution evidence with calculated, unknown, partial, correction, reversal and mixed-currency states."},
+    {"id": "R1-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_provider_ports.py", "notes": "Provider-neutral Artifact, provenance, moderation, audit, typed capability ports and closed production/test registries are tested without vendor SDKs."},
+    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, API/webhook/S2S/scheduled/CSV/manual capabilities, mapping methods, metadata/error fields, normalization mapping, health, conversion/payout and correction/reversal fields are tested."},
+    {"id": "R1-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_tenant_boundaries.py", "notes": "Workspace/project policy boundaries are tenant-ready without user provisioning, billing or subscription behavior."},
+    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale/subproject migration, scale-aware policy evaluation, service grants, policy-reference immutability and guarded rollback contracts are checked statically; PostgreSQL 16 execution and destructive rollback rehearsal remain E2."}
+  ],
+  "blocked_items": [],
+  "owner_accepted": false
+}
