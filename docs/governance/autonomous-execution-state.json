@@ -2,7 +2,7 @@
   "schemaVersion": "1.1",
   "updatedAtUtc": "2026-08-03T17:10:00Z",
   "currentMilestone": "R1",
-  "ralphPhase": "awaiting_exact_head_ci_and_review",
+  "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r01-domain-contract-foundation",
   "baseSha": "c650fc920432ceba7f9b67bad3d074a7928dd4b7",
   "implementationSha": "81fbfc3a78748e9e971cebc43fbffc47570a2505",

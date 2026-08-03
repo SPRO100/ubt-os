@@ -19,7 +19,9 @@ def test_base_currency_codes_are_accepted(currency: str) -> None:
 
 
 def test_currency_is_extensible_and_normalized() -> None:
-    assert Money(amount=1, scale=8, currency=" xau ").currency == "XAU"
+    assert Money(amount=1, scale=8, currency="XAU").currency == "XAU"
+    with pytest.raises(ValidationError):
+        Money(amount=1, scale=8, currency="xau")
 
 
 def test_invalid_currency_and_scale_fail_closed() -> None:

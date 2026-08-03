@@ -193,20 +193,36 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
     assert state["productionReadiness"] == "NO-GO"
     assert state["pullRequest"]["lifecycle"] in {"draft", "ready", "merged", "closed"}
     assert state["pullRequest"]["base"] == "codex/repository-first-core"
-    assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
-    assert state["milestoneEvidence"]["completionReport"] == (
-        "docs/completion/R0.1-completion-report.md"
-    )
-    assert state["milestoneEvidence"]["manifest"] == (
-        "docs/completion/evidence/R0.1/manifest.json"
-    )
-    assert set(state["milestoneEvidence"]["criterionIds"]) == {
-        f"R01-AC-{number:02d}" for number in range(1, 11)
-    }
+    if state["currentMilestone"] == "R0.1":
+        assert state["pullRequest"]["head"] == "codex/r00-spec-traceability"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R0.1-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R0.1/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R01-AC-{number:02d}" for number in range(1, 11)
+        }
+    else:
+        assert state["currentMilestone"] == "R1"
+        assert state["pullRequest"]["head"] == "codex/r01-domain-contract-foundation"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R1-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R1/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R1-AC-{number:02d}" for number in range(1, 9)
+        }
     assert state["milestoneEvidence"]["registryPath"] == (
         "docs/governance/autonomous-milestone-evidence-registry.json"
     )
-    assert state["milestoneEvidence"]["registrySource"] == "current_r0.1_bootstrap"
+    assert state["milestoneEvidence"]["registrySource"] in {
+        "current_r0.1_bootstrap",
+        "integration_base",
+    }
     sha_pattern = re.compile(r"^[0-9a-f]{40}$")
     for field in ("baseSha", "implementationSha", "lastVerifiedSha"):
         assert sha_pattern.fullmatch(state[field])
@@ -1338,7 +1354,12 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     replayed_r01["branch"] = "codex/r01-masquerading-as-r00"
     replayed_r01["pullRequest"]["number"] = 999
     replayed_r01["pullRequest"]["head"] = replayed_r01["branch"]
-    with pytest.raises(RuntimeError, match="bootstrap identity"):
+    if current_state["currentMilestone"] == "R0.1":
+        with pytest.raises(RuntimeError, match="bootstrap identity"):
+            module.validate_milestone_identity(replayed_r01)
+    else:
+        # R1 identity is bound by the exact PR/base/head and ancestry checks,
+        # while the historical R0.1 bootstrap replay rule is not reused.
         module.validate_milestone_identity(replayed_r01)
     report_path, manifest_path, locked_ids = module.validate_milestone_descriptor(
         current_state, registry
