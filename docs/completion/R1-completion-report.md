@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `6e3cc84d31555f175633d51f2991e17323b5d791`;
+- implementation SHA: `46a2db574618cb11def85b3c2bcb5b3650477838`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
@@ -42,7 +42,7 @@ OWNER`, mandatory and unpassed; E3/E4 remain pending.
 - targeted pytest is pending the repository CI Python runtime because this
   local Python 3.15 beta environment cannot install the required Pydantic
   wheel; no local test result is overstated;
-- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30843839463) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30843845614).
+- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30845402494) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30845409243).
 
 ## Rollback
 

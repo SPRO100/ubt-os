@@ -1,8 +1,8 @@
 {
   "phase": "R1",
-  "commit_sha": "6e3cc84d31555f175633d51f2991e17323b5d791",
+  "commit_sha": "46a2db574618cb11def85b3c2bcb5b3650477838",
   "environment": "repository-test",
-  "generated_at_utc": "2026-08-03T19:02:00Z",
+  "generated_at_utc": "2026-08-03T19:16:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
