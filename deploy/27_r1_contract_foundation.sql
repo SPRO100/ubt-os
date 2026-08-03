@@ -2,15 +2,6 @@
 -- Run with ON_ERROR_STOP=1 after migrations 16 and 26. No flags or external side effects.
 BEGIN;
 
-CREATE TABLE IF NOT EXISTS r1_migration_markers (
-    migration_key TEXT PRIMARY KEY,
-    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-INSERT INTO r1_migration_markers (migration_key)
-VALUES ('27_r1_contract_foundation')
-ON CONFLICT (migration_key) DO NOTHING;
-
 COMMENT ON TABLE markets IS
     'Canonical v3 Subproject: project-local GEO/language/timezone and policy boundary';
 
@@ -177,6 +168,7 @@ CREATE TRIGGER campaigns_source_scope_trigger
 
 ALTER TABLE campaigns
     ADD COLUMN IF NOT EXISTS budget_scale SMALLINT NOT NULL DEFAULT 0;
+COMMENT ON COLUMN campaigns.budget_scale IS 'R1 migration 27 owned column';
 ALTER TABLE campaigns
     DROP CONSTRAINT IF EXISTS campaigns_budget_scale_check;
 ALTER TABLE campaigns
@@ -184,6 +176,7 @@ ALTER TABLE campaigns
 
 ALTER TABLE action_proposals
     ADD COLUMN IF NOT EXISTS estimated_cost_scale SMALLINT NOT NULL DEFAULT 0;
+COMMENT ON COLUMN action_proposals.estimated_cost_scale IS 'R1 migration 27 owned column';
 ALTER TABLE action_proposals
     DROP CONSTRAINT IF EXISTS action_proposals_estimated_cost_scale_check;
 ALTER TABLE action_proposals

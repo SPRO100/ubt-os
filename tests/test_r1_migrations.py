@@ -20,7 +20,7 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "propose_action_c1_with_scale" in forward
     assert "project_policy_id" in forward and "policy_version_id" in forward
     assert "subprojects_policy_immutable" in forward
-    assert "r1_migration_markers" in forward and "ownership marker is absent" in rollback
+    assert "R1 migration 27 owned column" in forward and "ownership marker is absent" in rollback
     assert "subprojects contain data" in rollback
 
 

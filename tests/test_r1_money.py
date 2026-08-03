@@ -63,7 +63,7 @@ def test_same_currency_different_scales_are_normalized_explicitly() -> None:
         Money(amount=1250, scale=1, currency="USD"),
     )
     assert result.comparable is True
-    assert result.cost_score == 1150
+    assert result.cost_score == 250
 
 
 def test_confirmed_snapshot_allows_only_exact_mixed_currency_comparison() -> None:

@@ -3,11 +3,16 @@ BEGIN;
 
 DO $guard$
 BEGIN
-    IF to_regclass('public.r1_migration_markers') IS NULL
-       OR NOT EXISTS (
-           SELECT 1 FROM r1_migration_markers
-           WHERE migration_key = '27_r1_contract_foundation'
-       ) THEN
+    IF (
+        SELECT col_description('campaigns'::regclass, attnum)
+        FROM pg_attribute
+        WHERE attrelid = 'campaigns'::regclass AND attname = 'budget_scale'
+    ) <> 'R1 migration 27 owned column'
+    OR (
+        SELECT col_description('action_proposals'::regclass, attnum)
+        FROM pg_attribute
+        WHERE attrelid = 'action_proposals'::regclass AND attname = 'estimated_cost_scale'
+    ) <> 'R1 migration 27 owned column' THEN
         RAISE EXCEPTION 'R1 rollback refused: migration ownership marker is absent';
     END IF;
     IF EXISTS (SELECT 1 FROM subprojects) THEN
@@ -48,8 +53,5 @@ ALTER TABLE action_proposals
 ALTER TABLE campaigns
     DROP CONSTRAINT IF EXISTS campaigns_budget_scale_check,
     DROP COLUMN IF EXISTS budget_scale;
-
-DELETE FROM r1_migration_markers
-WHERE migration_key = '27_r1_contract_foundation';
 
 COMMIT;
