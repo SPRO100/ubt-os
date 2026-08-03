@@ -2,6 +2,14 @@
 -- Run with ON_ERROR_STOP=1 after migrations 16 and 26. No flags or external side effects.
 BEGIN;
 
+DO $role_preflight$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        RAISE EXCEPTION 'R1 migration 27 requires the service_role database role';
+    END IF;
+END
+$role_preflight$;
+
 DO $ledger_guard$
 DECLARE known_marker BOOLEAN;
 BEGIN

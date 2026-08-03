@@ -13,6 +13,7 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "migration ownership ledger is absent" in rollback
     assert "r1_migration_27_service_role" in forward
     assert "ownership ledger is pre-existing and unrecognized" in forward
+    assert "requires the service_role database role" in forward
     assert "ADD COLUMN IF NOT EXISTS" in forward
     assert "DROP CONSTRAINT IF EXISTS" in rollback
     assert "DROP COLUMN IF EXISTS" in rollback
