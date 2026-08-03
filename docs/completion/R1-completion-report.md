@@ -2,8 +2,8 @@
 
 ## Status
 
-- implementation SHA: `8f7195a684c8bab07d74b0dc4e99fe05c71eb87e`;
-- evidence synchronization snapshot: `976488281231d285a59567fc7c1e759f5402af33`;
+- implementation SHA: `a09dc06f43a13b9027f4262c7471d299790a74d7`;
+- evidence synchronization snapshot: `a09dc06f43a13b9027f4262c7471d299790a74d7`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
@@ -47,7 +47,7 @@ OWNER`, mandatory and unpassed; E3/E4 remain pending.
 - targeted pytest is pending the repository CI Python runtime because this
   local Python 3.15 beta environment cannot install the required Pydantic
   wheel; no local test result is overstated;
-- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30849724109) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30849727778).
+- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30851051808) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30851055115).
 
 Migration 27 checks are repository contract/static evidence; execution against
 an owner-approved PostgreSQL 16 staging database remains deferred and is not
