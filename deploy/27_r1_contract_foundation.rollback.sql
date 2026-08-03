@@ -7,12 +7,12 @@ BEGIN
         SELECT col_description('campaigns'::regclass, attnum)
         FROM pg_attribute
         WHERE attrelid = 'campaigns'::regclass AND attname = 'budget_scale'
-    ) <> 'R1 migration 27 owned column'
+    ) IS DISTINCT FROM 'R1 migration 27 owned column'
     OR (
         SELECT col_description('action_proposals'::regclass, attnum)
         FROM pg_attribute
         WHERE attrelid = 'action_proposals'::regclass AND attname = 'estimated_cost_scale'
-    ) <> 'R1 migration 27 owned column' THEN
+    ) IS DISTINCT FROM 'R1 migration 27 owned column' THEN
         RAISE EXCEPTION 'R1 rollback refused: migration ownership marker is absent';
     END IF;
     IF EXISTS (SELECT 1 FROM subprojects) THEN
