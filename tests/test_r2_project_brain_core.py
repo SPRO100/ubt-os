@@ -197,6 +197,6 @@ def test_migration_28_executes_idempotently_with_rls_and_guarded_rollback() -> N
             connection.execute("DELETE FROM brain_documents")
             connection.execute("DELETE FROM brain_data_gaps")
             connection.execute("DELETE FROM brain_runs")
-            connection.execute(rollback)
         finally:
             connection.execute("RESET ROLE")
+        connection.execute(rollback)

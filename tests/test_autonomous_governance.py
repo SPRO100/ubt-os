@@ -1379,9 +1379,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     expected_phase = current_state["currentMilestone"]
     assert report_path == f"docs/completion/{expected_phase}-completion-report.md"
     assert manifest_path == f"docs/completion/evidence/{expected_phase}/manifest.json"
-    expected_criteria = (
-        set(r01_policies) if expected_phase == "R0.1" else set(r1_policies)
-    )
+    expected_criteria = {
+        item["id"] for item in registry["milestones"][expected_phase]["criteria"]
+    }
     assert set(locked_ids) == expected_criteria
 
     r1_entry_ids = [
