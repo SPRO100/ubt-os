@@ -31,20 +31,31 @@ EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
 GITHUB_ACTIONS_APP_ID = 15368
 GITHUB_ACTIONS_APP_SLUG = "github-actions"
+GITHUB_PAGE_SIZE = 100
+GITHUB_MAX_PAGES = 100
 R01_BOOTSTRAP_PR = 63
 R01_BOOTSTRAP_BRANCH = "codex/r00-spec-traceability"
 R01_BOOTSTRAP_BASE = "4807f3ef304fdf9d66534fa9d55426042465eef6"
+R01_AUTHORIZATION_SHA = "786dd1bff6c01b8cf307759c2b9b8fecadf39310"
+R01_AUTHORIZATION_SOURCE = (
+    "docs/governance/R0.1-autonomous-platform-control-amendment.md"
+)
+R01_AUTHORIZED_MODE = "procedural_fail_closed"
 R01_TERMINAL_PENDING = {
     "R01-AC-07": "pending_exact_head_reaudit",
     "R01-AC-08": "pending_external_exact_head_attestation",
     "R01-AC-10": "pending_external_exact_head_attestation",
 }
+R01_ALLOWED_BLOCKED_ITEMS = [
+    "Exact-head independent re-audit remains pending.",
+    "Exact-head push and pull-request CI remain pending.",
+    "PR #63 must not merge and R1 must not start until the procedural fail-closed gate passes.",
+]
 MILESTONE_REGISTRY_PATH = (
     "docs/governance/autonomous-milestone-evidence-registry.json"
 )
 EXECUTION_STATE_PATH = "docs/governance/autonomous-execution-state.json"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-HTTPS_RE = re.compile(r"^https://", re.IGNORECASE)
 MILESTONE_RE = re.compile(r"^R(?:0\.1|[1-9])$")
 AUDIT_TARGET_RE = re.compile(
     r"^https://github\.com/SPRO100/ubt-os/pull/(?P<pr>\d+)"
@@ -67,6 +78,70 @@ def _run(*args: str) -> str:
 
 def _gh_json(endpoint: str) -> Any:
     return _strict_json_loads(_run("gh", "api", endpoint), f"GitHub API {endpoint}")
+
+
+def _paged_endpoint(endpoint: str, page: int) -> str:
+    separator = "&" if "?" in endpoint else "?"
+    return (
+        f"{endpoint}{separator}per_page={GITHUB_PAGE_SIZE}&page={page}"
+    )
+
+
+def _gh_paginated_array(endpoint: str, label: str) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for page in range(1, GITHUB_MAX_PAGES + 1):
+        payload = _gh_json(_paged_endpoint(endpoint, page))
+        _require(type(payload) is list, f"{label}: page is not a JSON array")
+        _require(
+            len(payload) <= GITHUB_PAGE_SIZE,
+            f"{label}: page exceeds the requested size",
+        )
+        _require(
+            all(isinstance(item, dict) for item in payload),
+            f"{label}: page contains a non-object item",
+        )
+        result.extend(payload)
+        if len(payload) < GITHUB_PAGE_SIZE:
+            return result
+    raise RuntimeError(f"{label}: pagination exceeds the fail-closed limit")
+
+
+def _gh_paginated_object_items(
+    endpoint: str,
+    key: str,
+    label: str,
+) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    expected_total: int | None = None
+    for page in range(1, GITHUB_MAX_PAGES + 1):
+        payload = _gh_json(_paged_endpoint(endpoint, page))
+        _require(isinstance(payload, dict), f"{label}: page is not a JSON object")
+        total = payload.get("total_count")
+        _require(
+            type(total) is int and total >= 0,
+            f"{label}: total_count is missing or invalid",
+        )
+        if expected_total is None:
+            expected_total = total
+        _require(total == expected_total, f"{label}: total_count changed during pagination")
+        items = payload.get(key)
+        _require(type(items) is list, f"{label}: {key} is not a JSON array")
+        _require(
+            len(items) <= GITHUB_PAGE_SIZE,
+            f"{label}: page exceeds the requested size",
+        )
+        _require(
+            all(isinstance(item, dict) for item in items),
+            f"{label}: page contains a non-object item",
+        )
+        result.extend(items)
+        if len(items) < GITHUB_PAGE_SIZE:
+            _require(
+                len(result) == expected_total,
+                f"{label}: paginated item count is truncated or ambiguous",
+            )
+            return result
+    raise RuntimeError(f"{label}: pagination exceeds the fail-closed limit")
 
 
 def _require(condition: bool, message: str) -> None:
@@ -133,7 +208,11 @@ def _is_ancestor(ancestor: str, descendant: str) -> bool:
     return result.returncode == 0
 
 
-def validate_protection_payload(branch: str, protection: dict[str, Any]) -> None:
+def validate_protection_payload(
+    branch: str,
+    protection: dict[str, Any],
+    trusted_context_apps: dict[str, int],
+) -> None:
     checks = protection.get("required_status_checks") or {}
     check_items = checks.get("checks", [])
     check_apps = {
@@ -148,9 +227,14 @@ def validate_protection_payload(branch: str, protection: dict[str, Any]) -> None
         f"{branch}: required exact-head contexts are incomplete",
     )
     _require(
+        set(trusted_context_apps) == REQUIRED_CI | REQUIRED_AUDITS
+        and all(type(value) is int and value > 0 for value in trusted_context_apps.values()),
+        f"{branch}: trusted context app allowlist is incomplete",
+    )
+    _require(
         all(
-            isinstance(check_apps.get(context), int)
-            and check_apps[context] > 0
+            type(check_apps.get(context)) is int
+            and check_apps[context] == trusted_context_apps[context]
             for context in REQUIRED_CI | REQUIRED_AUDITS
         ),
         f"{branch}: required contexts are not bound to trusted GitHub Apps",
@@ -183,9 +267,13 @@ def validate_protection_payload(branch: str, protection: dict[str, Any]) -> None
     )
 
 
-def validate_branch_protection(repo: str, branch: str) -> None:
+def validate_branch_protection(
+    repo: str,
+    branch: str,
+    trusted_context_apps: dict[str, int],
+) -> None:
     protection = _gh_json(f"repos/{repo}/branches/{branch}/protection")
-    validate_protection_payload(branch, protection)
+    validate_protection_payload(branch, protection, trusted_context_apps)
 
 
 def validate_identity(
@@ -327,8 +415,16 @@ def validate_audit_statuses(
         context = item.get("context")
         if context not in REQUIRED_AUDITS:
             continue
+        status_id = item.get("id")
+        _require(
+            type(status_id) is int
+            and status_id > 0
+            and item.get("url")
+            == f"https://api.github.com/repos/{repo}/statuses/{requested}",
+            f"{context}: commit status identity is invalid",
+        )
         current = latest.get(context)
-        if current is None or int(item.get("id", 0)) > int(current.get("id", 0)):
+        if current is None or status_id > current["id"]:
             latest[context] = item
     _require(set(latest) == REQUIRED_AUDITS, "independent audits are incomplete")
     targets: set[str] = set()
@@ -416,6 +512,13 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
         "platform control over-authorizes main merge",
     )
     if mode == "server_enforced":
+        trusted_apps = control.get("trustedContextAppIds")
+        _require(
+            isinstance(trusted_apps, dict)
+            and set(trusted_apps) == REQUIRED_CI | REQUIRED_AUDITS
+            and all(type(value) is int and value > 0 for value in trusted_apps.values()),
+            "server-enforced trusted app allowlist is missing or invalid",
+        )
         _require(
             branch_protection.get("required") is True
             and branch_protection.get("verified") is True,
@@ -440,13 +543,16 @@ def validate_platform_control_binding(state: dict[str, Any], requested: str) -> 
     authorization_sha = control.get("authorizationSha") or ""
     authorization_source = control.get("authorizationSource") or ""
     _require(
-        bool(SHA_RE.fullmatch(authorization_sha)),
-        "platform-control authorization SHA is invalid",
+        authorization_sha == R01_AUTHORIZATION_SHA,
+        "platform-control authorization SHA is not owner-pinned",
     )
     _require(
-        authorization_source
-        == "docs/governance/R0.1-autonomous-platform-control-amendment.md",
+        authorization_source == R01_AUTHORIZATION_SOURCE,
         "platform-control authorization source is invalid",
+    )
+    _require(
+        control.get("mode") == R01_AUTHORIZED_MODE,
+        "platform-control mode is not authorized by the pinned decision",
     )
     _require(
         _run("git", "cat-file", "-t", authorization_sha) == "commit",
@@ -458,9 +564,33 @@ def validate_platform_control_binding(state: dict[str, Any], requested: str) -> 
     )
     amendment = _run("git", "show", f"{authorization_sha}:{authorization_source}")
     _require(
-        "OWNER AUTHORIZED" in amendment
-        and f"`{control['mode']}`" in amendment,
-        "platform-control authorization source does not authorize the selected mode",
+        "# R0.1 Autonomous Platform-Control Amendment" in amendment
+        and "**Status:** OWNER AUTHORIZED" in amendment
+        and "R0.1 and later repository-only milestones use\n"
+        "`procedural_fail_closed` platform control" in amendment,
+        "pinned platform-control authorization record is invalid",
+    )
+    authorization_state = _strict_json_loads(
+        _run("git", "show", f"{authorization_sha}:{EXECUTION_STATE_PATH}"),
+        "platform-control authorization state",
+    )
+    policy_fields = (
+        "requiredContexts",
+        "auditModel",
+        "transportIsAuditorIdentity",
+        "trustedTransportPublishers",
+    )
+    expected_terminal_policy = {
+        field: (authorization_state.get("terminalAttestation") or {}).get(field)
+        for field in policy_fields
+    }
+    actual_terminal_policy = {
+        field: (state.get("terminalAttestation") or {}).get(field)
+        for field in policy_fields
+    }
+    _require(
+        actual_terminal_policy == expected_terminal_policy,
+        "feature tree changed the owner-pinned terminal trust policy",
     )
     if state["currentMilestone"] != "R0.1":
         baseline = _strict_json_loads(
@@ -480,6 +610,41 @@ def validate_ci_matrix(matrix: dict[str, set[str]]) -> None:
             REQUIRED_CI <= matrix[event],
             f"{event} CI contexts are incomplete",
         )
+
+
+def _exact_pr_link_matches(
+    linked_pr: Any,
+    *,
+    repo: str,
+    branch: str,
+    requested: str,
+    pr_number: int,
+    pr_base_ref: str,
+    pr_base_sha: str,
+) -> bool:
+    if not isinstance(linked_pr, dict):
+        return False
+    head = linked_pr.get("head")
+    base = linked_pr.get("base")
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return False
+    head_repo = head.get("repo")
+    base_repo = base.get("repo")
+    if not isinstance(head_repo, dict) or not isinstance(base_repo, dict):
+        return False
+    expected_repo_url = f"https://api.github.com/repos/{repo}"
+    return bool(
+        type(linked_pr.get("number")) is int
+        and linked_pr["number"] == pr_number
+        and linked_pr.get("url")
+        == f"https://api.github.com/repos/{repo}/pulls/{pr_number}"
+        and head.get("ref") == branch
+        and head.get("sha") == requested
+        and head_repo.get("url") == expected_repo_url
+        and base.get("ref") == pr_base_ref
+        and base.get("sha") == pr_base_sha
+        and base_repo.get("url") == expected_repo_url
+    )
 
 
 def ci_matrix_from_actions_payload(
@@ -507,39 +672,45 @@ def ci_matrix_from_actions_payload(
             continue
         if run.get("id") not in trusted_run_ids:
             continue
-        if event == "pull_request":
-            pull_requests = run.get("pull_requests")
-            if not isinstance(pull_requests, list) or len(pull_requests) != 1:
-                continue
-            linked_pr = pull_requests[0]
-            head = linked_pr.get("head") or {}
-            base = linked_pr.get("base") or {}
-            expected_repo_url = f"https://api.github.com/repos/{repo}"
-            if not (
-                linked_pr.get("number") == pr_number
-                and linked_pr.get("url")
-                == f"https://api.github.com/repos/{repo}/pulls/{pr_number}"
-                and head.get("ref") == branch
-                and head.get("sha") == requested
-                and (head.get("repo") or {}).get("url") == expected_repo_url
-                and base.get("ref") == pr_base_ref
-                and base.get("sha") == pr_base_sha
-                and (base.get("repo") or {}).get("url") == expected_repo_url
-            ):
-                continue
+        _require(
+            type(run.get("id")) is int
+            and run["id"] > 0
+            and type(run.get("run_attempt", 1)) is int
+            and run.get("run_attempt", 1) > 0,
+            f"{event}: Actions run identity is invalid",
+        )
+        if not (
+            (run.get("repository") or {}).get("full_name") == repo
+            and (run.get("head_repository") or {}).get("full_name") == repo
+            and (run.get("head_commit") or {}).get("id") == requested
+        ):
+            continue
+        pull_requests = run.get("pull_requests")
+        if not isinstance(pull_requests, list) or len(pull_requests) != 1:
+            continue
+        if not _exact_pr_link_matches(
+            pull_requests[0],
+            repo=repo,
+            branch=branch,
+            requested=requested,
+            pr_number=pr_number,
+            pr_base_ref=pr_base_ref,
+            pr_base_sha=pr_base_sha,
+        ):
+            continue
         current = latest.get(event)
         run_key = (
             run.get("updated_at") or run.get("run_started_at") or run.get("created_at") or "",
-            int(run.get("run_attempt", 1)),
-            int(run.get("id", 0)),
+            run.get("run_attempt", 1),
+            run["id"],
         )
         current_key = (
             current.get("updated_at")
             or current.get("run_started_at")
             or current.get("created_at")
             or "",
-            int(current.get("run_attempt", 1)),
-            int(current.get("id", 0)),
+            current.get("run_attempt", 1),
+            current["id"],
         ) if current else None
         if current is None or run_key > current_key:
             latest[event] = run
@@ -548,14 +719,28 @@ def ci_matrix_from_actions_payload(
     for event, run in latest.items():
         if run.get("status") != "completed" or run.get("conclusion") != "success":
             continue
-        attempt_key = (int(run["id"]), int(run.get("run_attempt", 1)))
-        successful = {
-            job["name"]
-            for job in jobs_by_attempt.get(attempt_key, [])
-            if job.get("status") == "completed"
-            and job.get("conclusion") == "success"
-            and HTTPS_RE.match(job.get("html_url") or "")
-        }
+        attempt_key = (run["id"], run.get("run_attempt", 1))
+        jobs = jobs_by_attempt.get(attempt_key, [])
+        successful: set[str] = set()
+        for job in jobs:
+            job_id = job.get("id")
+            _require(
+                type(job_id) is int
+                and job_id > 0
+                and job.get("run_id") == run["id"]
+                and job.get("head_sha") == requested
+                and job.get("workflow_name") == EXPECTED_CI_NAME,
+                f"{event}: Actions job identity is invalid",
+            )
+            expected_job_url = (
+                f"https://github.com/{repo}/actions/runs/{run['id']}/job/{job_id}"
+            )
+            if (
+                job.get("status") == "completed"
+                and job.get("conclusion") == "success"
+                and job.get("html_url") == expected_job_url
+            ):
+                successful.add(job["name"])
         matrix.setdefault(event, set()).update(successful)
     return matrix
 
@@ -569,10 +754,11 @@ def exact_head_ci_matrix(
     pr_base_ref: str,
     pr_base_sha: str,
 ) -> dict[str, set[str]]:
-    payload = _gh_json(
-        f"repos/{repo}/actions/runs?head_sha={requested}&per_page=100"
+    runs = _gh_paginated_object_items(
+        f"repos/{repo}/actions/runs?head_sha={requested}",
+        "workflow_runs",
+        "Actions runs",
     )
-    runs = payload.get("workflow_runs", [])
     trusted_run_ids: set[int] = set()
     for run in runs:
         if (
@@ -583,20 +769,42 @@ def exact_head_ci_matrix(
         ):
             continue
         suite_id = run.get("check_suite_id")
-        if type(suite_id) is not int or suite_id <= 0:
-            continue
+        _require(
+            type(run.get("id")) is int
+            and run["id"] > 0
+            and type(run.get("run_attempt", 1)) is int
+            and run.get("run_attempt", 1) > 0
+            and type(suite_id) is int
+            and suite_id > 0,
+            "Actions run/check-suite identity is invalid",
+        )
         suite = _gh_json(f"repos/{repo}/check-suites/{suite_id}")
         app = suite.get("app") or {}
+        pull_requests = suite.get("pull_requests")
         if (
             suite.get("id") == suite_id
             and suite.get("head_sha") == requested
+            and suite.get("head_branch") == branch
+            and (suite.get("head_commit") or {}).get("id") == requested
+            and (suite.get("repository") or {}).get("full_name") == repo
+            and isinstance(pull_requests, list)
+            and len(pull_requests) == 1
+            and _exact_pr_link_matches(
+                pull_requests[0],
+                repo=repo,
+                branch=branch,
+                requested=requested,
+                pr_number=pr_number,
+                pr_base_ref=pr_base_ref,
+                pr_base_sha=pr_base_sha,
+            )
             and app.get("id") == GITHUB_ACTIONS_APP_ID
             and app.get("slug") == GITHUB_ACTIONS_APP_SLUG
             and (app.get("owner") or {}).get("login") == "github"
         ):
             trusted_run_ids.add(int(run["id"]))
     relevant_attempts = {
-        (int(run["id"]), int(run.get("run_attempt", 1)))
+        (run["id"], run.get("run_attempt", 1))
         for run in runs
         if run.get("event") in {"push", "pull_request"}
         and run.get("head_sha") == requested
@@ -605,9 +813,11 @@ def exact_head_ci_matrix(
         and run.get("id") in trusted_run_ids
     }
     jobs_by_attempt = {
-        (run_id, attempt): _gh_json(
-            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
-        ).get("jobs", [])
+        (run_id, attempt): _gh_paginated_object_items(
+            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
+            "jobs",
+            f"Actions run {run_id} attempt {attempt} jobs",
+        )
         for run_id, attempt in relevant_attempts
     }
     return ci_matrix_from_actions_payload(
@@ -628,7 +838,9 @@ def validate_manifest(
     implementation_sha: str,
     expected_criteria: set[str],
     milestone: str,
+    root: Path | None = None,
 ) -> None:
+    root = root or Path(__file__).resolve().parents[1]
     _require(manifest.get("phase") == milestone, "manifest phase mismatch")
     _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
     _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
@@ -669,6 +881,35 @@ def validate_manifest(
                 status == "pass" and criterion.get("disposition") is None,
                 f"{criterion_id}: unresolved or invalid criterion status",
             )
+        evidence_type = criterion["evidence_type"]
+        artifact = criterion["artifact"]
+        if evidence_type == "external":
+            _require(
+                milestone == "R0.1"
+                and criterion_id in {"R01-AC-08", "R01-AC-10"}
+                and artifact == "https://github.com/SPRO100/ubt-os/pull/63",
+                f"{criterion_id}: external evidence target is not authorized",
+            )
+        else:
+            _require(
+                evidence_type == "automated",
+                f"{criterion_id}: repository evidence type is invalid",
+            )
+            manifest_dir = root / "docs" / "completion" / "evidence" / milestone
+            artifact_path = (manifest_dir / artifact).resolve()
+            root_path = root.resolve()
+            _require(
+                artifact_path.is_relative_to(root_path) and artifact_path.is_file(),
+                f"{criterion_id}: repository evidence artifact is missing",
+            )
+    blocked_items = manifest.get("blocked_items")
+    if milestone == "R0.1":
+        _require(
+            blocked_items == R01_ALLOWED_BLOCKED_ITEMS,
+            "R0.1 manifest blockers differ from the terminal overlay",
+        )
+    else:
+        _require(blocked_items == [], "manifest contains unresolved blockers")
 
 
 def _criterion_prefix(milestone: str) -> str:
@@ -791,6 +1032,7 @@ def validate_repository_evidence(
         state["implementationSha"],
         criterion_ids,
         milestone,
+        root,
     )
 
 
@@ -824,10 +1066,10 @@ def validate(args: argparse.Namespace) -> None:
     validate_ancestry(state, requested)
     validate_platform_control_binding(state, requested)
 
-    statuses = _gh_json(
-        f"repos/{args.repo}/commits/{requested}/statuses?per_page=100"
+    statuses = _gh_paginated_array(
+        f"repos/{args.repo}/commits/{requested}/statuses",
+        "commit statuses",
     )
-    _require(type(statuses) is list, "commit statuses response is not a JSON array")
     mode = validate_platform_control_state(state)
     validate_audit_statuses(
         statuses,
@@ -850,8 +1092,11 @@ def validate(args: argparse.Namespace) -> None:
     )
 
     if mode == "server_enforced":
+        trusted_context_apps = state["repositoryPlatformControl"][
+            "trustedContextAppIds"
+        ]
         for branch in PROTECTED_BRANCHES:
-            validate_branch_protection(args.repo, branch)
+            validate_branch_protection(args.repo, branch, trusted_context_apps)
 
     _require(state["productionReadiness"] == "NO-GO", "production readiness overclaim")
 

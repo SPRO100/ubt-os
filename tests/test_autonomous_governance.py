@@ -260,6 +260,15 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
     assert module.R01_BOOTSTRAP_BASE == (
         "4807f3ef304fdf9d66534fa9d55426042465eef6"
     )
+    assert module.R01_AUTHORIZATION_SHA == (
+        "786dd1bff6c01b8cf307759c2b9b8fecadf39310"
+    )
+    assert module.R01_AUTHORIZED_MODE == "procedural_fail_closed"
+    assert set(module.R01_TERMINAL_PENDING) == {
+        "R01-AC-07",
+        "R01-AC-08",
+        "R01-AC-10",
+    }
     assert module.MILESTONE_RE.fullmatch("R0.1")
     assert module.MILESTONE_RE.fullmatch("R9")
     assert not module.MILESTONE_RE.fullmatch("R11")
@@ -317,6 +326,10 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "conclusion": "success",
             "head_sha": requested,
             "head_branch": branch_for_ci,
+            "head_commit": {"id": requested},
+            "repository": {"full_name": "SPRO100/ubt-os"},
+            "head_repository": {"full_name": "SPRO100/ubt-os"},
+            "pull_requests": [pr_link],
             "name": "CI",
             "path": ".github/workflows/ci.yml",
             "run_attempt": 1,
@@ -330,6 +343,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             "conclusion": "success",
             "head_sha": requested,
             "head_branch": branch_for_ci,
+            "head_commit": {"id": requested},
+            "repository": {"full_name": "SPRO100/ubt-os"},
+            "head_repository": {"full_name": "SPRO100/ubt-os"},
             "pull_requests": [pr_link],
             "name": "CI",
             "path": ".github/workflows/ci.yml",
@@ -340,12 +356,19 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     jobs = {
         (run["id"], run["run_attempt"]): [
             {
+                "id": run["id"] * 100 + index,
+                "run_id": run["id"],
+                "head_sha": requested,
+                "workflow_name": "CI",
                 "name": name,
                 "status": "completed",
                 "conclusion": "success",
-                "html_url": f"https://github.com/job/{run['id']}/{name}",
+                "html_url": (
+                    "https://github.com/SPRO100/ubt-os/actions/runs/"
+                    f"{run['id']}/job/{run['id'] * 100 + index}"
+                ),
             }
-            for name in complete
+            for index, name in enumerate(sorted(complete), start=1)
         ]
         for run in actions_runs
     }
@@ -398,12 +421,16 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
 
     def fake_gh_json(endpoint: str) -> dict:
         if endpoint.startswith("repos/SPRO100/ubt-os/actions/runs?"):
-            return {"workflow_runs": actions_runs}
+            return {"total_count": len(actions_runs), "workflow_runs": actions_runs}
         if "/check-suites/" in endpoint:
             suite_id = int(endpoint.rsplit("/", 1)[1])
             return {
                 "id": suite_id,
                 "head_sha": requested,
+                "head_branch": branch_for_ci,
+                "head_commit": {"id": requested},
+                "repository": {"full_name": "SPRO100/ubt-os"},
+                "pull_requests": [pr_link],
                 "app": {
                     "id": 15368,
                     "slug": "github-actions",
@@ -418,7 +445,10 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         suffix = endpoint.split("/actions/runs/", 1)[1]
         run_id = int(suffix.split("/", 1)[0])
         attempt = int(suffix.split("/attempts/", 1)[1].split("/", 1)[0])
-        return {"jobs": jobs[(run_id, attempt)]}
+        return {
+            "total_count": len(jobs[(run_id, attempt)]),
+            "jobs": jobs[(run_id, attempt)],
+        }
 
     monkeypatch.setattr(module, "_gh_json", fake_gh_json)
     assert module.exact_head_ci_matrix(
@@ -476,6 +506,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         }
         return {
             "id": index,
+            "url": f"https://api.github.com/repos/SPRO100/ubt-os/statuses/{requested}",
             "context": context,
             "state": "success",
             "target_url": target,
@@ -844,10 +875,28 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         "allow_force_pushes": {"enabled": False},
         "allow_deletions": {"enabled": False},
     }
-    module.validate_protection_payload("main", protection)
+    trusted_context_apps = {
+        item["context"]: item["app_id"]
+        for item in protection["required_status_checks"]["checks"]
+    }
+    module.validate_protection_payload("main", protection, trusted_context_apps)
     with pytest.raises(RuntimeError, match="administrator enforcement"):
         module.validate_protection_payload(
-            "main", {**protection, "enforce_admins": {"enabled": False}}
+            "main",
+            {**protection, "enforce_admins": {"enabled": False}},
+            trusted_context_apps,
+        )
+    wrong_app_allowlist = dict(trusted_context_apps)
+    wrong_app_allowlist["test"] = True
+    with pytest.raises(RuntimeError, match="allowlist is incomplete"):
+        module.validate_protection_payload(
+            "main", protection, wrong_app_allowlist
+        )
+    mismatched_app_allowlist = dict(trusted_context_apps)
+    mismatched_app_allowlist["test"] = 999999
+    with pytest.raises(RuntimeError, match="not bound to trusted"):
+        module.validate_protection_payload(
+            "main", protection, mismatched_app_allowlist
         )
 
     procedural_state = {
@@ -871,6 +920,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     )
     server_state = json.loads(json.dumps(procedural_state))
     server_state["repositoryPlatformControl"]["mode"] = "server_enforced"
+    server_state["repositoryPlatformControl"]["trustedContextAppIds"] = (
+        trusted_context_apps
+    )
     server_state["branchProtection"]["required"] = True
     server_state["branchProtection"]["verified"] = True
     assert module.validate_platform_control_state(server_state) == "server_enforced"
@@ -905,6 +957,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_protection_payload(
             "main",
             {**protection, "required_conversation_resolution": {"enabled": False}},
+            trusted_context_apps,
         )
     with pytest.raises(RuntimeError, match="bypass allowances"):
         module.validate_protection_payload(
@@ -919,6 +972,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                     }
                 },
             },
+            trusted_context_apps,
         )
 
     manifest = {
@@ -943,12 +997,21 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
                     else None
                 ),
                 "required_level": "E1",
-                "evidence_type": "automated",
-                "artifact": f"evidence-{number}.md",
+                "evidence_type": (
+                    "external" if number in {8, 10} else "automated"
+                ),
+                "artifact": (
+                    "https://github.com/SPRO100/ubt-os/pull/63"
+                    if number in {8, 10}
+                    else "independent-audit-iteration-14.md"
+                    if number == 7
+                    else "../../../governance/spec-baseline-readme.md"
+                ),
                 "notes": f"Criterion {number} evidence.",
             }
             for number in range(1, 11)
         ],
+        "blocked_items": list(module.R01_ALLOWED_BLOCKED_ITEMS),
     }
     expected_criteria = {f"R01-AC-{number:02d}" for number in range(1, 11)}
     manifest["phase"] = "R0.1"
@@ -961,11 +1024,23 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_manifest(
             all_blocked_manifest, requested, expected_criteria, "R0.1"
         )
+    arbitrary_blocker = json.loads(json.dumps(manifest))
+    arbitrary_blocker["blocked_items"].append("Unresolved security blocker.")
+    with pytest.raises(RuntimeError, match="blockers differ"):
+        module.validate_manifest(
+            arbitrary_blocker, requested, expected_criteria, "R0.1"
+        )
     missing_metadata = json.loads(json.dumps(manifest))
     missing_metadata["criteria"][0]["required_level"] = "E2"
     with pytest.raises(RuntimeError, match="required evidence level mismatch"):
         module.validate_manifest(
             missing_metadata, requested, expected_criteria, "R0.1"
+        )
+    missing_artifact = json.loads(json.dumps(manifest))
+    missing_artifact["criteria"][0]["artifact"] = "missing/evidence.txt"
+    with pytest.raises(RuntimeError, match="evidence artifact is missing"):
+        module.validate_manifest(
+            missing_artifact, requested, expected_criteria, "R0.1"
         )
     failed_manifest = json.loads(json.dumps(manifest))
     failed_manifest["criteria"][0]["status"] = "fail"
@@ -998,13 +1073,14 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     r1_criteria = {f"R1-AC-{number:02d}" for number in range(1, 9)}
     r1_manifest = json.loads(json.dumps(manifest))
     r1_manifest["phase"] = "R1"
+    r1_manifest["blocked_items"] = []
     r1_manifest["criteria"] = [
         {
             "id": criterion_id,
             "required_level": "E1",
             "status": "pass",
             "evidence_type": "automated",
-            "artifact": "repository-test",
+            "artifact": "../../../governance/spec-baseline-readme.md",
             "notes": "Repository criterion passed.",
         }
         for criterion_id in sorted(r1_criteria)
@@ -1016,6 +1092,11 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         "pending_external_exact_head_attestation"
     )
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
+        module.validate_manifest(blocked_r1, requested, r1_criteria, "R1")
+    blocked_r1["criteria"][0]["status"] = "pass"
+    blocked_r1["criteria"][0].pop("disposition")
+    blocked_r1["blocked_items"] = ["Unresolved migration blocker."]
+    with pytest.raises(RuntimeError, match="contains unresolved blockers"):
         module.validate_manifest(blocked_r1, requested, r1_criteria, "R1")
 
     registry = json.loads(
@@ -1130,6 +1211,20 @@ def test_platform_control_authorization_is_ancestry_and_baseline_bound(
     current_head = module._run("git", "rev-parse", "HEAD")
     module.validate_platform_control_binding(state, current_head)
 
+    changed_publishers = json.loads(json.dumps(state))
+    changed_publishers["terminalAttestation"]["trustedTransportPublishers"] = {
+        context: "attacker" for context in module.REQUIRED_AUDITS
+    }
+    with pytest.raises(RuntimeError, match="terminal trust policy"):
+        module.validate_platform_control_binding(changed_publishers, current_head)
+
+    changed_authorization = json.loads(json.dumps(state))
+    changed_authorization["repositoryPlatformControl"]["authorizationSha"] = (
+        current_head
+    )
+    with pytest.raises(RuntimeError, match="not owner-pinned"):
+        module.validate_platform_control_binding(changed_authorization, current_head)
+
     future = json.loads(json.dumps(state))
     future["currentMilestone"] = "R1"
     baseline = json.loads(json.dumps(state))
@@ -1224,6 +1319,39 @@ def test_all_trusted_json_rejects_non_finite_constants(
         module._strict_json_loads(raw, label)
 
 
+def test_github_pagination_is_exhaustive_and_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = ROOT / "scripts" / "verify_autonomous_gate.py"
+    spec = importlib.util.spec_from_file_location("verify_pagination", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    page_one = [{"id": number} for number in range(1, 101)]
+    page_two = [{"id": 101}]
+
+    def paged_json(endpoint: str):
+        if "objects" in endpoint:
+            items = page_one if endpoint.endswith("page=1") else page_two
+            return {"total_count": 101, "items": items}
+        return page_one if endpoint.endswith("page=1") else page_two
+
+    monkeypatch.setattr(module, "_gh_json", paged_json)
+    assert len(
+        module._gh_paginated_object_items("objects", "items", "objects")
+    ) == 101
+    assert len(module._gh_paginated_array("arrays", "arrays")) == 101
+
+    monkeypatch.setattr(
+        module,
+        "_gh_json",
+        lambda endpoint: {"total_count": 2, "items": [{"id": 1}]},
+    )
+    with pytest.raises(RuntimeError, match="truncated or ambiguous"):
+        module._gh_paginated_object_items("objects", "items", "objects")
+
+
 def test_validate_fetches_creator_bearing_commit_status_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1238,7 +1366,9 @@ def test_validate_fetches_creator_bearing_commit_status_endpoint(
 
     def fake_gh_json(endpoint: str):
         endpoints.append(endpoint)
-        if endpoint.endswith(f"commits/{requested}/statuses?per_page=100"):
+        if endpoint.endswith(
+            f"commits/{requested}/statuses?per_page=100&page=1"
+        ):
             return []
         if endpoint.endswith("pulls/63"):
             return {}
@@ -1291,7 +1421,7 @@ def test_validate_fetches_creator_bearing_commit_status_endpoint(
         module.validate(args)
 
     assert (
-        f"repos/SPRO100/ubt-os/commits/{requested}/statuses?per_page=100"
+        f"repos/SPRO100/ubt-os/commits/{requested}/statuses?per_page=100&page=1"
         in endpoints
     )
     assert not any(endpoint.endswith(f"commits/{requested}/status") for endpoint in endpoints)
