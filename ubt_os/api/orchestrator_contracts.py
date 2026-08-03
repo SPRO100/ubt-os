@@ -330,6 +330,13 @@ class ActionDraft(ControlModel):
     def require_registered_action(cls, value: str) -> str:
         return _registered_action_type(value)
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def require_canonical_currency(cls, value: str | None) -> str | None:
+        if value is not None and value.strip() != value.strip().upper():
+            raise ValueError("Currency code must use canonical uppercase form")
+        return value
+
     @field_validator("payload", "evidence")
     @classmethod
     def validate_public_objects(cls, value: dict[str, Any]) -> dict[str, Any]:

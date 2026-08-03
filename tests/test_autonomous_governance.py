@@ -1364,8 +1364,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     report_path, manifest_path, locked_ids = module.validate_milestone_descriptor(
         current_state, registry
     )
-    assert report_path == "docs/completion/R0.1-completion-report.md"
-    assert manifest_path == "docs/completion/evidence/R0.1/manifest.json"
+    expected_phase = current_state["currentMilestone"]
+    assert report_path == f"docs/completion/{expected_phase}-completion-report.md"
+    assert manifest_path == f"docs/completion/evidence/{expected_phase}/manifest.json"
     assert set(locked_ids) == expected_criteria
 
     r1_entry_ids = [

@@ -13,9 +13,7 @@ def normalize_currency_code(value: Any) -> str:
     """Normalize a currency/settlement code without assuming fiat decimals."""
     if not isinstance(value, str):
         raise TypeError("Currency code must be text")
-    normalized = value.strip()
-    if normalized != normalized.upper():
-        raise ValueError("Currency code must use canonical uppercase form")
+    normalized = value.strip().upper()
     if not _CURRENCY_PATTERN.fullmatch(normalized):
         raise ValueError("Currency code must be 3-12 uppercase letters or digits")
     return normalized
