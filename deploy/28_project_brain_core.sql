@@ -14,8 +14,12 @@ DO $ledger_guard$
 DECLARE known_marker BOOLEAN;
 BEGIN
     IF to_regclass('public.r2_migration_28_ownership') IS NOT NULL THEN
+        -- The migration owner must inspect its own marker despite FORCE RLS;
+        -- restore FORCE before leaving this transaction. A foreign table fails closed.
+        EXECUTE 'ALTER TABLE r2_migration_28_ownership NO FORCE ROW LEVEL SECURITY';
         EXECUTE 'SELECT EXISTS (SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = ''28'')'
             INTO known_marker;
+        EXECUTE 'ALTER TABLE r2_migration_28_ownership FORCE ROW LEVEL SECURITY';
         IF NOT known_marker THEN
             RAISE EXCEPTION 'R2 migration 28 refused: foreign or unrecognized ownership ledger';
         END IF;
@@ -27,6 +31,7 @@ CREATE TABLE IF NOT EXISTS r2_migration_28_ownership (
     migration_id TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+COMMENT ON TABLE r2_migration_28_ownership IS 'UBT-OS R2 migration 28 ownership ledger';
 ALTER TABLE r2_migration_28_ownership ENABLE ROW LEVEL SECURITY;
 ALTER TABLE r2_migration_28_ownership FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS r2_migration_28_service_role ON r2_migration_28_ownership;
@@ -70,6 +75,7 @@ CREATE TABLE IF NOT EXISTS brain_documents (
     CHECK (byte_size BETWEEN 1 AND 5000000),
     CHECK (jsonb_typeof(metadata) = 'object')
 );
+COMMENT ON TABLE brain_documents IS 'UBT-OS R2 migration 28 owned table';
 
 CREATE TABLE IF NOT EXISTS brain_candidates (
     id UUID PRIMARY KEY,
@@ -96,6 +102,7 @@ CREATE TABLE IF NOT EXISTS brain_candidates (
     CHECK (error IS NULL OR jsonb_typeof(error) = 'object'),
     CHECK (array_position(data_gaps, NULL) IS NULL)
 );
+COMMENT ON TABLE brain_candidates IS 'UBT-OS R2 migration 28 owned table';
 
 CREATE TABLE IF NOT EXISTS brain_data_gaps (
     id UUID PRIMARY KEY,
@@ -109,6 +116,7 @@ CREATE TABLE IF NOT EXISTS brain_data_gaps (
     CHECK (char_length(btrim(query)) BETWEEN 1 AND 5000),
     CHECK (char_length(btrim(reason)) BETWEEN 1 AND 300)
 );
+COMMENT ON TABLE brain_data_gaps IS 'UBT-OS R2 migration 28 owned table';
 
 CREATE TABLE IF NOT EXISTS brain_runs (
     id UUID PRIMARY KEY,
@@ -128,6 +136,7 @@ CREATE TABLE IF NOT EXISTS brain_runs (
     CHECK (digest_hash IS NULL OR digest_hash ~ '^[0-9a-f]{64}$'),
     CHECK (error IS NULL OR jsonb_typeof(error) = 'object')
 );
+COMMENT ON TABLE brain_runs IS 'UBT-OS R2 migration 28 owned table';
 
 CREATE INDEX IF NOT EXISTS idx_brain_candidates_project_state
     ON brain_candidates (workspace_id, project_id, state, confidence DESC, created_at DESC);

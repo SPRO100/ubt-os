@@ -9,9 +9,10 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import ClassVar, MutableMapping, Protocol, Sequence
+from zoneinfo import ZoneInfo
 
 
 class BrainErrorCode(StrEnum):
@@ -20,6 +21,8 @@ class BrainErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     INVALID_DOCUMENT = "invalid_document"
     PROJECT_BOUNDARY = "project_boundary"
+    CONFLICTING = "conflicting"
+    CONFLICTING = "conflicting"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +31,12 @@ class NormalizedBrainError:
     message: str
     retryable: bool = False
     provider_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.message.strip() or len(self.message) > 2_000:
+            raise ValueError("normalized error message is invalid")
+        if self.provider_code is not None and len(self.provider_code) > 100:
+            raise ValueError("provider error code is invalid")
 
 
 class CandidateState(StrEnum):
@@ -74,8 +83,12 @@ class DocumentSource:
             raise ValueError("document MIME type is not allowed")
 
     @property
+    def normalized_content(self) -> str:
+        return " ".join(self.content.replace("\u0000", "").split())
+
+    @property
     def content_hash(self) -> str:
-        return hashlib.sha256(self.content.encode("utf-8")).hexdigest()
+        return hashlib.sha256(self.normalized_content.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,15 +117,18 @@ class ResearchCandidate:
     data_gaps: tuple[str, ...] = ()
     conflict_group: str | None = None
     error: NormalizedBrainError | None = None
+    policy_approved: bool = False
     def __post_init__(self) -> None:
-        if not self.candidate_id or not self.workspace_id or not self.project_id:
+        if not self.candidate_id or len(self.candidate_id) > 200 or not self.workspace_id or len(self.workspace_id) > 200 or not self.project_id or len(self.project_id) > 200:
             raise ValueError("candidate identifiers are required")
-        if len(self.content) > 50_000 or not 0 <= self.confidence <= 1:
+        if len(self.content) > 50_000 or not re.fullmatch(r"[0-9a-f]{64}", self.content_hash) or not 0 <= self.confidence <= 1:
             raise ValueError("candidate content or confidence is invalid")
         if len(self.data_gaps) > 50 or any(not gap or len(gap) > 300 for gap in self.data_gaps):
             raise ValueError("candidate data gaps are invalid")
         if self.error is not None and len(self.error.message) > 2_000:
             raise ValueError("candidate error is too long")
+        if self.provenance is not None and self.provenance.content_hash != self.content_hash:
+            raise ValueError("provenance hash does not match candidate")
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +139,25 @@ class KnowledgeAnswer:
     confidence: float
     data_gaps: tuple[str, ...]
     uncertainty: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if len(self.text) > 50_000 or not 0 <= self.confidence <= 1 or len(self.knowledge_ids) > 50:
+            raise ValueError("knowledge answer is invalid")
+        if any(not value or len(value) > 200 for value in self.knowledge_ids):
+            raise ValueError("knowledge identifier is invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeMetrics:
+    documents: int
+    candidates: int
+    accepted: int
+    conflicts: int
+    superseded: int
+
+
+class MetricsProvider(Protocol):
+    def snapshot(self, *, workspace_id: str, project_id: str) -> KnowledgeMetrics: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,14 +174,20 @@ class BrainRun:
     cost_cap_minor: int = 100_000_000
     spent_minor: int = 0
     attempt: int = 1
+    elapsed_seconds: int = 0
+    next_retry_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        if not self.run_id or not self.workspace_id or not self.project_id or not self.run_key:
+        if not self.run_id or not self.workspace_id or not self.project_id or not self.run_key or len(self.run_key) > 200:
             raise ValueError("run identifiers are required")
         if not 1 <= self.time_cap_seconds <= 3600 or not 1 <= self.cost_cap_minor <= 100_000_000:
             raise ValueError("run caps are invalid")
-        if self.spent_minor < 0 or self.attempt < 1:
+        if self.spent_minor < 0 or self.attempt < 1 or self.elapsed_seconds < 0:
             raise ValueError("run budget or attempt is invalid")
+        if self.next_retry_at is not None and (
+            self.next_retry_at.tzinfo is None or self.next_retry_at.utcoffset() is None
+        ):
+            raise ValueError("next retry must be timezone-aware")
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +212,12 @@ class DocumentChunk:
     chunk_index: int
     text: str
     content_hash: str
+
+    def __post_init__(self) -> None:
+        if not self.document_id or not 0 <= self.chunk_index <= 10_000 or len(self.text) > 20_000:
+            raise ValueError("document chunk is invalid")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.content_hash):
+            raise ValueError("document chunk hash is invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,8 +254,9 @@ def chunk_document(document: DocumentSource, *, chunk_size: int = 4_000) -> tupl
     if not 256 <= chunk_size <= 20_000:
         raise ValueError("chunk size is invalid")
     chunks = []
-    for index, start in enumerate(range(0, len(document.content), chunk_size)):
-        text = document.content[start : start + chunk_size]
+    content = document.normalized_content
+    for index, start in enumerate(range(0, len(content), chunk_size)):
+        text = content[start : start + chunk_size]
         chunks.append(DocumentChunk(document.source_id, index, text, hashlib.sha256(text.encode()).hexdigest()))
     return tuple(chunks)
 
@@ -217,11 +265,21 @@ def chunk_document(document: DocumentSource, *, chunk_size: int = 4_000) -> tupl
 class ApprovalContext:
     actor_id: str
     role: str
+    workspace_id: str
     project_id: str
     reason: str
+    owner_id: str | None = None
 
     def __post_init__(self) -> None:
-        if self.role != "owner" or not self.actor_id or not self.project_id or not self.reason.strip():
+        if (
+            self.role != "owner"
+            or not self.actor_id
+            or not self.workspace_id
+            or not self.project_id
+            or not self.reason.strip()
+            or not self.owner_id
+            or self.actor_id != self.owner_id
+        ):
             raise PermissionError("owner approval context is required")
 
 
@@ -289,6 +347,26 @@ class DeterministicResearchProvider:
         )[: request.limit]
 
 
+class DeterministicMetricsProvider:
+    """Closed metrics fake for repository contract tests; no telemetry side effects."""
+
+    def __init__(self, core: "ProjectBrainCore") -> None:
+        self.core = core
+
+    def snapshot(self, *, workspace_id: str, project_id: str) -> KnowledgeMetrics:
+        candidates = [
+            item for item in self.core._by_hash.values()
+            if item.workspace_id == workspace_id and item.project_id == project_id
+        ]
+        return KnowledgeMetrics(
+            documents=len(candidates),
+            candidates=len(candidates),
+            accepted=sum(item.state in {CandidateState.ACCEPTED, CandidateState.CHANGED} for item in candidates),
+            conflicts=sum(item.state is CandidateState.CONFLICTING for item in candidates),
+            superseded=sum(item.candidate_id in self.core._superseded for item in candidates),
+        )
+
+
 class ProjectBrainCore:
     """Idempotent ingestion, retrieval and nightly state machine."""
 
@@ -297,15 +375,19 @@ class ProjectBrainCore:
         *,
         index: KnowledgeIndex | None = None,
         run_ledger: MutableMapping[tuple[str, str, str], BrainRun] | None = None,
+        policy_ledger: MutableMapping[tuple[str, str, str], bool] | None = None,
     ) -> None:
         self.index = index or InMemoryKnowledgeIndex()
         self._by_hash: dict[tuple[str, str, str], ResearchCandidate] = {}
         self._runs = run_ledger if run_ledger is not None else {}
-        self._policy_approvals: set[str] = set()
+        self._policy_approvals = policy_ledger if policy_ledger is not None else {}
+        self._superseded: set[str] = set()
+        self._conflict_groups: dict[str, str] = {}
         self._sequence = 0
 
     def ingest(self, document: DocumentSource, *, candidate_id: str | None = None) -> ResearchCandidate:
-        lowered = document.content.lower()
+        normalized = document.normalized_content
+        lowered = normalized.lower()
         content_hash = document.content_hash
         key = (document.workspace_id, document.project_id, content_hash)
         if any(marker in lowered for marker in _MALICIOUS_MARKERS):
@@ -313,7 +395,7 @@ class ProjectBrainCore:
                 candidate_id=candidate_id or self._next_id("candidate"),
                 workspace_id=document.workspace_id,
                 project_id=document.project_id,
-                content=document.content,
+                content=normalized,
                 content_hash=content_hash,
                 state=CandidateState.MALICIOUS,
                 provenance=None,
@@ -331,20 +413,21 @@ class ProjectBrainCore:
                 candidate_id=previous.candidate_id,
                 workspace_id=document.workspace_id,
                 project_id=document.project_id,
-                content=document.content,
+                content=normalized,
                 content_hash=content_hash,
                 state=CandidateState.DUPLICATE,
                 provenance=previous.provenance,
                 confidence=previous.confidence,
                 data_gaps=("duplicate_content",),
+                policy_approved=self._is_policy_approved(previous),
             )
-        stale = document.captured_at < datetime.now(UTC).replace(year=datetime.now(UTC).year - 2)
+        stale = document.captured_at < datetime.now(UTC) - timedelta(days=730)
         state = CandidateState.STALE if stale else CandidateState.CHANGED
         candidate = ResearchCandidate(
             candidate_id=candidate_id or self._next_id("candidate"),
             workspace_id=document.workspace_id,
             project_id=document.project_id,
-            content=document.content,
+            content=normalized,
             content_hash=content_hash,
             state=state,
             provenance=ProvenanceRecord(
@@ -357,8 +440,21 @@ class ProjectBrainCore:
             confidence=0.0 if stale else 0.8,
             data_gaps=("stale_source",) if stale else (),
         )
+        index_result = self.index.upsert(candidate)
+        if isinstance(index_result, NormalizedBrainError):
+            return ResearchCandidate(
+                candidate.candidate_id,
+                candidate.workspace_id,
+                candidate.project_id,
+                candidate.content,
+                candidate.content_hash,
+                CandidateState.UNAVAILABLE,
+                candidate.provenance,
+                0,
+                ("knowledge_index_unavailable",),
+                error=index_result,
+            )
         self._by_hash[key] = candidate
-        self.index.upsert(candidate)
         return candidate
 
     def mark_result(self, *, workspace_id: str, project_id: str, state: CandidateState, message: str) -> ResearchCandidate:
@@ -370,7 +466,7 @@ class ProjectBrainCore:
             provenance=None, confidence=0, data_gaps=(message,),
             error=NormalizedBrainError(
                 BrainErrorCode.UNAVAILABLE if state is CandidateState.UNAVAILABLE else BrainErrorCode.RATE_LIMITED
-                if state is CandidateState.RATE_LIMITED else BrainErrorCode.INVALID_DOCUMENT,
+                if state is CandidateState.RATE_LIMITED else BrainErrorCode.CONFLICTING,
                 message, retryable=state is CandidateState.RATE_LIMITED,
             ),
         )
@@ -382,13 +478,34 @@ class ProjectBrainCore:
             return KnowledgeAnswer("", (), (), 0.0, (raw_items.code.value,))
         items = tuple(
             item for item in raw_items
-            if item.workspace_id == request.workspace_id and item.project_id == request.project_id
+            if item.workspace_id == request.workspace_id
+            and item.project_id == request.project_id
+            and item.candidate_id not in self._superseded
         )
         gaps: list[str] = [] if items else ["no_verified_knowledge_for_query"]
         provenance = tuple(item.provenance for item in items if item.provenance is not None)
         confidence = min((item.confidence for item in items), default=0.0)
         text = "\n".join(item.content for item in items)
         return KnowledgeAnswer(text, tuple(item.candidate_id for item in items), provenance, confidence, tuple(gaps))
+
+    def supersede(self, *, candidate_id: str, supersedes_id: str) -> SupersessionLink:
+        if candidate_id == supersedes_id:
+            raise ValueError("supersession link is invalid")
+        known = {item.candidate_id for item in self._by_hash.values()}
+        if candidate_id not in known or supersedes_id not in known:
+            raise KeyError("supersession candidate is unknown")
+        self._superseded.add(supersedes_id)
+        return SupersessionLink(candidate_id, supersedes_id)
+
+    def mark_conflict(self, *, candidate_ids: Sequence[str]) -> str:
+        if len(candidate_ids) < 2 or len(set(candidate_ids)) != len(candidate_ids):
+            raise ValueError("at least two distinct candidates are required")
+        known = {item.candidate_id for item in self._by_hash.values()}
+        if not set(candidate_ids) <= known:
+            raise KeyError("conflict candidate is unknown")
+        group = hashlib.sha256("|".join(sorted(candidate_ids)).encode()).hexdigest()[:16]
+        self._conflict_groups.update({candidate_id: group for candidate_id in candidate_ids})
+        return group
 
     def approve_policy_critical(
         self,
@@ -397,26 +514,34 @@ class ProjectBrainCore:
         approved: bool,
         context: ApprovalContext,
     ) -> ResearchCandidate:
-        if context.project_id != candidate.project_id:
-            raise PermissionError("approval crosses project boundary")
+        if context.workspace_id != candidate.workspace_id or context.project_id != candidate.project_id:
+            raise PermissionError("approval crosses workspace or project boundary")
         if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
             raise ValueError("only accepted knowledge can become policy-critical")
         if not approved:
             return candidate
-        self._policy_approvals.add(candidate.candidate_id)
+        self._policy_approvals[(candidate.workspace_id, candidate.project_id, candidate.candidate_id)] = True
         return ResearchCandidate(
             candidate.candidate_id, candidate.workspace_id, candidate.project_id, candidate.content,
             candidate.content_hash, candidate.state, candidate.provenance, candidate.confidence,
-            candidate.data_gaps, candidate.conflict_group, candidate.error,
+            candidate.data_gaps, candidate.conflict_group, candidate.error, True,
         )
 
     def activate_policy(self, candidate: ResearchCandidate) -> str:
         """Policy activation is a separate approval boundary, never implicit."""
         if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
             raise PermissionError("policy-critical knowledge requires explicit approval")
-        if candidate.candidate_id not in self._policy_approvals:
+        if not self._is_policy_approved(candidate):
             raise PermissionError("policy-critical knowledge requires explicit approval")
         return candidate.candidate_id
+
+    def _is_policy_approved(self, candidate: ResearchCandidate) -> bool:
+        return bool(
+            self._policy_approvals.get(
+                (candidate.workspace_id, candidate.project_id, candidate.candidate_id),
+                False,
+            )
+        )
 
     def run_nightly(
         self,
@@ -430,25 +555,54 @@ class ProjectBrainCore:
         cost_cap_minor: int = 100_000_000,
         spent_minor: int = 0,
         attempt: int = 1,
+        elapsed_seconds: int = 0,
+        retryable_error: NormalizedBrainError | None = None,
+        max_attempts: int = 3,
     ) -> BrainRun:
         key = (workspace_id, project_id, run_key)
         existing = self._runs.get(key)
         digest_hash = hashlib.sha256(digest.encode()).hexdigest()
-        if existing is not None:
+        if existing is not None and not (existing.state is BrainRunState.SCHEDULED and attempt > existing.attempt):
             return existing
-        scheduled = scheduled_for or datetime.now(UTC)
+        scheduled = scheduled_for or datetime.now(ZoneInfo("Europe/Moscow")).replace(
+            hour=3, minute=0, second=0, microsecond=0
+        )
+        if scheduled_for is None and scheduled <= datetime.now(ZoneInfo("Europe/Moscow")):
+            scheduled += timedelta(days=1)
         if scheduled.tzinfo is None or scheduled.utcoffset() is None:
             raise ValueError("scheduled_for must be timezone-aware")
-        if not 1 <= time_cap_seconds <= 3600 or not 1 <= cost_cap_minor <= 100_000_000:
+        local_scheduled = scheduled.astimezone(ZoneInfo("Europe/Moscow"))
+        if local_scheduled.hour != 3 or local_scheduled.minute != 0:
+            raise ValueError("nightly runs must be scheduled for 03:00 Europe/Moscow")
+        if (
+            not 1 <= time_cap_seconds <= 3600
+            or not 1 <= cost_cap_minor <= 100_000_000
+            or spent_minor < 0
+            or elapsed_seconds < 0
+            or not 1 <= attempt <= max_attempts <= 10
+        ):
             raise ValueError("nightly caps are invalid")
-        state = BrainRunState.FAILED if spent_minor > cost_cap_minor else BrainRunState.SUCCEEDED
-        error = (
-            NormalizedBrainError(BrainErrorCode.UNAVAILABLE, "nightly cost cap exceeded")
-            if state is BrainRunState.FAILED else None
-        )
+        if retryable_error is not None and not retryable_error.retryable:
+            raise ValueError("retryable_error must be marked retryable")
+        error: NormalizedBrainError | None = retryable_error
+        next_retry_at: datetime | None = None
+        if spent_minor > cost_cap_minor:
+            state = BrainRunState.FAILED
+            error = NormalizedBrainError(BrainErrorCode.UNAVAILABLE, "nightly cost cap exceeded")
+        elif elapsed_seconds > time_cap_seconds:
+            state = BrainRunState.FAILED
+            error = NormalizedBrainError(BrainErrorCode.UNAVAILABLE, "nightly time cap exceeded")
+        elif retryable_error is not None and attempt < max_attempts:
+            state = BrainRunState.SCHEDULED
+            next_retry_at = scheduled + timedelta(minutes=min(60, 2 ** (attempt - 1)))
+        elif retryable_error is not None:
+            state = BrainRunState.FAILED
+        else:
+            state = BrainRunState.SUCCEEDED
         run = BrainRun(
             self._next_id("run"), workspace_id, project_id, run_key, state, digest_hash, error,
             scheduled, time_cap_seconds, cost_cap_minor, spent_minor, attempt,
+            elapsed_seconds, next_retry_at,
         )
         self._runs[key] = run
         return run
