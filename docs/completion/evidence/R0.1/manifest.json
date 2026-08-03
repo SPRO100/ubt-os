@@ -1,8 +1,8 @@
 {
   "phase": "R0.1",
-  "commit_sha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
+  "commit_sha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
   "environment": "test",
-  "generated_at_utc": "2026-08-03T11:32:00Z",
+  "generated_at_utc": "2026-08-03T12:01:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -70,8 +70,8 @@
       "status": "blocked",
       "disposition": "pending_exact_head_reaudit",
       "evidence_type": "automated",
-      "artifact": "independent-audit-iteration-13.md",
-      "notes": "Iteration 13 exposed collection type/cardinality confusion and a non-creator-bearing GitHub status endpoint; both remediations are committed and all three exact-head audits must repeat."
+      "artifact": "independent-audit-iteration-14.md",
+      "notes": "Iteration 14 exposed generic blocked-criterion acceptance and insufficient Actions run identity binding; criterion-scoped and exact-CI remediations are committed and all three exact-head audits must repeat."
     },
     {
       "id": "R01-AC-08",

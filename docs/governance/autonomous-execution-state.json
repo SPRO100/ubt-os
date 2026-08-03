@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T11:32:00Z",
+  "updatedAtUtc": "2026-08-03T12:01:00Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
-  "lastVerifiedSha": "4b5f93d45ce4b82600c2614fbc27b4d394b5258a",
+  "implementationSha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
+  "lastVerifiedSha": "92ab0d408edcd4fb97867d30911689ca31ffe6b6",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 16,
+  "iteration": 17,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -58,8 +58,8 @@
     "remediationLocal": "pass: 503 passed, 15 environment-dependent skipped; 27 governance tests passed; ruff and mypy passed; Dashboard 42 passed, lint, build and BFF bundle passed",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
-    "currentHeadPushCi": "pending on collection-and-status-endpoint-remediation evidence head",
-    "currentHeadPullRequestCi": "pending on collection-and-status-endpoint-remediation evidence head"
+    "currentHeadPushCi": "pending on manifest-and-CI-identity-remediation evidence head",
+    "currentHeadPullRequestCi": "pending on manifest-and-CI-identity-remediation evidence head"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
