@@ -1404,7 +1404,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_repository_evidence(
             ROOT,
             committed_state,
-            current_state["implementationSha"],
+            "HEAD",
         )
     finally:
         module.R01_TERMINAL_PENDING["R01-AC-07"] = old_r01_pending
