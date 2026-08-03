@@ -20,6 +20,9 @@ BEGIN
         EXECUTE 'SELECT EXISTS (SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = ''28'')'
             INTO known_marker;
         EXECUTE 'ALTER TABLE r2_migration_28_ownership FORCE ROW LEVEL SECURITY';
+        IF obj_description('r2_migration_28_ownership'::regclass, 'pg_class') <> 'UBT-OS R2 migration 28 ownership ledger' THEN
+            RAISE EXCEPTION 'R2 migration 28 refused: ownership ledger marker is absent or foreign';
+        END IF;
         IF NOT known_marker THEN
             RAISE EXCEPTION 'R2 migration 28 refused: foreign or unrecognized ownership ledger';
         END IF;

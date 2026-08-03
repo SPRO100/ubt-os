@@ -158,9 +158,9 @@ def test_supersession_conflict_and_metrics_are_deterministic() -> None:
     core = ProjectBrainCore()
     first = core.ingest(document("first insight"))
     second = core.ingest(document("second insight"))
-    group = core.mark_conflict(candidate_ids=(first.candidate_id, second.candidate_id))
+    group = core.mark_conflict(workspace_id=WORKSPACE, project_id=PROJECT, candidate_ids=(first.candidate_id, second.candidate_id))
     assert len(group) == 16
-    link = core.supersede(candidate_id=second.candidate_id, supersedes_id=first.candidate_id)
+    link = core.supersede(workspace_id=WORKSPACE, project_id=PROJECT, candidate_id=second.candidate_id, supersedes_id=first.candidate_id)
     assert link.supersedes_id == first.candidate_id
     metrics = DeterministicMetricsProvider(core).snapshot(workspace_id=WORKSPACE, project_id=PROJECT)
     assert metrics.documents == 2 and metrics.superseded == 1
@@ -256,6 +256,7 @@ def test_migration_28_has_pg16_idempotency_rls_and_guarded_rollback() -> None:
     assert "UBT-OS R2 migration 28 owned table" in migration
     assert "ownership markers are absent or foreign" in rollback
     assert "NO FORCE ROW LEVEL SECURITY" in migration
+    assert "ownership ledger marker is absent or foreign" in migration
     assert "ownership ledger marker is absent or foreign" in rollback
 
 

@@ -358,11 +358,11 @@ class DeterministicMetricsProvider:
             if item.workspace_id == workspace_id and item.project_id == project_id
         ]
         return KnowledgeMetrics(
-            documents=len(candidates),
+            documents=sum(1 for key in self.core._documents if key[:2] == (workspace_id, project_id)),
             candidates=len(candidates),
             accepted=sum(item.state in {CandidateState.ACCEPTED, CandidateState.CHANGED} for item in candidates),
             conflicts=sum(item.state is CandidateState.CONFLICTING for item in candidates),
-            superseded=sum(item.candidate_id in self.core._superseded for item in candidates),
+            superseded=sum((item.workspace_id, item.project_id, item.candidate_id) in self.core._superseded for item in candidates),
         )
 
 
@@ -380,8 +380,9 @@ class ProjectBrainCore:
         self._by_hash: dict[tuple[str, str, str], ResearchCandidate] = {}
         self._runs = run_ledger if run_ledger is not None else {}
         self._policy_approvals = policy_ledger if policy_ledger is not None else {}
-        self._superseded: set[str] = set()
-        self._conflict_groups: dict[str, str] = {}
+        self._superseded: set[tuple[str, str, str]] = set()
+        self._conflict_groups: dict[tuple[str, str, str], str] = {}
+        self._documents: set[tuple[str, str, str]] = set()
         self._sequence = 0
 
     def ingest(self, document: DocumentSource, *, candidate_id: str | None = None) -> ResearchCandidate:
@@ -389,6 +390,7 @@ class ProjectBrainCore:
         lowered = normalized.lower()
         content_hash = document.content_hash
         key = (document.workspace_id, document.project_id, content_hash)
+        self._documents.add((document.workspace_id, document.project_id, document.source_id))
         if any(marker in lowered for marker in _MALICIOUS_MARKERS):
             candidate = ResearchCandidate(
                 candidate_id=candidate_id or self._next_id("candidate"),
@@ -486,7 +488,7 @@ class ProjectBrainCore:
             item for item in raw_items
             if item.workspace_id == request.workspace_id
             and item.project_id == request.project_id
-            and item.candidate_id not in self._superseded
+            and (item.workspace_id, item.project_id, item.candidate_id) not in self._superseded
         )
         gaps: list[str] = [] if items else ["no_verified_knowledge_for_query"]
         provenance = tuple(item.provenance for item in items if item.provenance is not None)
@@ -494,23 +496,35 @@ class ProjectBrainCore:
         text = "\n".join(item.content for item in items)
         return KnowledgeAnswer(text, tuple(item.candidate_id for item in items), provenance, confidence, tuple(gaps))
 
-    def supersede(self, *, candidate_id: str, supersedes_id: str) -> SupersessionLink:
+    def supersede(self, *, workspace_id: str, project_id: str, candidate_id: str, supersedes_id: str) -> SupersessionLink:
         if candidate_id == supersedes_id:
             raise ValueError("supersession link is invalid")
-        known = {item.candidate_id for item in self._by_hash.values()}
-        if candidate_id not in known or supersedes_id not in known:
+        known = {(item.workspace_id, item.project_id, item.candidate_id) for item in self._by_hash.values()}
+        if (workspace_id, project_id, candidate_id) not in known or (workspace_id, project_id, supersedes_id) not in known:
             raise KeyError("supersession candidate is unknown")
-        self._superseded.add(supersedes_id)
+        self._superseded.add((workspace_id, project_id, supersedes_id))
         return SupersessionLink(candidate_id, supersedes_id)
 
-    def mark_conflict(self, *, candidate_ids: Sequence[str]) -> str:
+    def mark_conflict(self, *, workspace_id: str, project_id: str, candidate_ids: Sequence[str]) -> str:
         if len(candidate_ids) < 2 or len(set(candidate_ids)) != len(candidate_ids):
             raise ValueError("at least two distinct candidates are required")
-        known = {item.candidate_id for item in self._by_hash.values()}
-        if not set(candidate_ids) <= known:
+        known = {(item.workspace_id, item.project_id, item.candidate_id) for item in self._by_hash.values()}
+        if not all((workspace_id, project_id, candidate_id) in known for candidate_id in candidate_ids):
             raise KeyError("conflict candidate is unknown")
         group = hashlib.sha256("|".join(sorted(candidate_ids)).encode()).hexdigest()[:16]
-        self._conflict_groups.update({candidate_id: group for candidate_id in candidate_ids})
+        for key, item in tuple(self._by_hash.items()):
+            if (item.workspace_id, item.project_id, item.candidate_id) not in {
+                (workspace_id, project_id, candidate_id) for candidate_id in candidate_ids
+            }:
+                continue
+            updated = ResearchCandidate(
+                item.candidate_id, item.workspace_id, item.project_id, item.content,
+                item.content_hash, CandidateState.CONFLICTING, item.provenance,
+                0, item.data_gaps, group, item.error, item.policy_approved,
+            )
+            self._by_hash[key] = updated
+            self.index.upsert(updated)
+            self._conflict_groups[(workspace_id, project_id, item.candidate_id)] = group
         return group
 
     def approve_policy_critical(
@@ -524,6 +538,15 @@ class ProjectBrainCore:
             raise PermissionError("approval crosses workspace or project boundary")
         if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
             raise ValueError("only accepted knowledge can become policy-critical")
+        actual = next(
+            (item for item in self._by_hash.values()
+             if item.workspace_id == candidate.workspace_id
+             and item.project_id == candidate.project_id
+             and item.candidate_id == candidate.candidate_id),
+            None,
+        )
+        if actual is None or actual.content_hash != candidate.content_hash:
+            raise PermissionError("approval candidate is not owned by this project")
         if not approved:
             return candidate
         self._policy_approvals[(candidate.workspace_id, candidate.project_id, candidate.candidate_id)] = True
