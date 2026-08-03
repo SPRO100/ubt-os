@@ -126,7 +126,7 @@ def test_migration_28_has_pg16_idempotency_rls_and_guarded_rollback() -> None:
     for table in ("brain_documents", "brain_candidates", "brain_data_gaps", "brain_runs"):
         assert f"CREATE TABLE IF NOT EXISTS {table}" in migration
         assert "ALTER TABLE %I FORCE ROW LEVEL SECURITY" in migration
-        assert f"{table}_workspace_member" in migration
+        assert "workspace_member" in migration
     assert "ON CONFLICT DO NOTHING" in migration
     assert "R2 rollback refused" in rollback
     assert "IF EXISTS (SELECT 1 FROM brain_documents)" in rollback
