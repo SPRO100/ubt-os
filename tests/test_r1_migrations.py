@@ -9,6 +9,8 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     rollback = (ROOT / "deploy" / "27_r1_contract_foundation.rollback.sql").read_text(encoding="utf-8")
     assert "BEGIN;" in forward and "COMMIT;" in forward
     assert "pre-existing R1-owned schema" in forward
+    assert "r1_migration_27_ownership" in forward
+    assert "migration ownership ledger is absent" in rollback
     assert "ADD COLUMN IF NOT EXISTS" in forward
     assert "DROP CONSTRAINT IF EXISTS" in rollback
     assert "DROP COLUMN IF EXISTS" in rollback

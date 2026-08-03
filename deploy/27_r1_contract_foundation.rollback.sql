@@ -3,6 +3,11 @@ BEGIN;
 
 DO $guard$
 BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM r1_migration_27_ownership WHERE migration_id = '27'
+    ) THEN
+        RAISE EXCEPTION 'R1 rollback refused: migration ownership ledger is absent';
+    END IF;
     IF (
         SELECT col_description('campaigns'::regclass, attnum)
         FROM pg_attribute
@@ -92,6 +97,7 @@ ALTER TABLE markets DROP COLUMN IF EXISTS subproject_id;
 ALTER TABLE offers DROP CONSTRAINT IF EXISTS offers_id_workspace_project_key;
 ALTER TABLE markets DROP CONSTRAINT IF EXISTS markets_id_workspace_project_key;
 DROP TABLE IF EXISTS subprojects;
+DROP TABLE IF EXISTS r1_migration_27_ownership;
 
 ALTER TABLE action_proposals
     DROP CONSTRAINT IF EXISTS action_proposals_estimated_cost_scale_check,

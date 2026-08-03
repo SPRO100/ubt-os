@@ -2,17 +2,31 @@
 -- Run with ON_ERROR_STOP=1 after migrations 16 and 26. No flags or external side effects.
 BEGIN;
 
+CREATE TABLE IF NOT EXISTS r1_migration_27_ownership (
+    migration_id TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE r1_migration_27_ownership ENABLE ROW LEVEL SECURITY;
+ALTER TABLE r1_migration_27_ownership FORCE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT ON TABLE r1_migration_27_ownership TO service_role;
+
 DO $preflight$
+DECLARE already_applied BOOLEAN;
 BEGIN
-    IF to_regclass('public.subprojects') IS NOT NULL
+    SELECT EXISTS (
+        SELECT 1 FROM r1_migration_27_ownership WHERE migration_id = '27'
+    ) INTO already_applied;
+    IF NOT already_applied AND (
+       to_regclass('public.subprojects') IS NOT NULL
        OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='markets' AND column_name='subproject_id')
        OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='offers' AND column_name='subproject_id')
        OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='campaigns' AND column_name IN ('subproject_id', 'budget_scale'))
-       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='action_proposals' AND column_name='estimated_cost_scale') THEN
+       OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='action_proposals' AND column_name='estimated_cost_scale')) THEN
         RAISE EXCEPTION 'R1 migration 27 refused: pre-existing R1-owned schema requires explicit reconciliation';
     END IF;
 END
 $preflight$;
+INSERT INTO r1_migration_27_ownership (migration_id) VALUES ('27') ON CONFLICT DO NOTHING;
 
 COMMENT ON TABLE markets IS
     'Canonical v3 Subproject: project-local GEO/language/timezone and policy boundary';
