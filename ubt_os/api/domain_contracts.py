@@ -126,6 +126,7 @@ class RiskClass(StrEnum):
 
 class BudgetEnvelope(DomainModel):
     limit_minor: int = Field(ge=0)
+    scale: int = Field(default=0, ge=0, le=18)
     currency: CurrencyCode
     period: Literal["daily", "weekly", "monthly", "campaign"]
 
@@ -231,6 +232,7 @@ class ProjectCreateRequest(DomainModel):
 
 
 class MarketCreateRequest(DomainModel):
+    """Canonical v3 subproject: one project-local GEO/language market."""
     name: ShortName
     geo_country_codes: list[
         Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
@@ -259,6 +261,10 @@ class MarketCreateRequest(DomainModel):
     @classmethod
     def validate_local_policy(cls, value: dict[str, Any]) -> dict[str, Any]:
         return _validate_public_json(value)
+
+
+class SubprojectCreateRequest(MarketCreateRequest):
+    """Explicit R1 name for the canonical v3 Market subproject entity."""
 
 
 class SourceType(StrEnum):
@@ -339,6 +345,7 @@ class CampaignCreateRequest(DomainModel):
     primary_conversion_key: EventKey
     conversion_schema: dict[str, Any]
     budget_minor: int | None = Field(default=None, ge=0)
+    budget_scale: int = Field(default=0, ge=0, le=18)
     budget_currency: CurrencyCode | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None

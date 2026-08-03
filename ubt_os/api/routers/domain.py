@@ -329,6 +329,11 @@ async def create_project(
     response_model=DomainMutationResponse,
     summary="Create one localized project market",
 )
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/subprojects",
+    response_model=DomainMutationResponse,
+    summary="Create one canonical v3 project subproject (market)",
+)
 async def create_market(
     workspace_id: UUID,
     project_id: UUID,

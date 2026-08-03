@@ -18,6 +18,8 @@ from pydantic import (
     model_validator,
 )
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 RiskClass = Literal[
     "white_general",
     "experimental",
@@ -254,10 +256,7 @@ class RiskProfileRequest(ExpansionModel):
     manual_approval_required: bool = True
     max_daily_publications: int = Field(ge=1, le=1000)
     max_budget_minor: int | None = Field(default=None, ge=0)
-    budget_currency: str | None = Field(
-        default=None,
-        pattern=r"^[A-Z0-9]{3,12}$",
-    )
+    budget_currency: CurrencyCode | None = None
     prohibited_actions: list[Key] = Field(min_length=1, max_length=50)
     status: Literal["draft", "canary", "active", "paused", "retired"] = "draft"
     confirmation: str | None = Field(default=None, max_length=80)
@@ -313,7 +312,7 @@ class RiskProfileResponse(ExpansionModel):
     manual_approval_required: bool
     max_daily_publications: int
     max_budget_minor: int | None
-    budget_currency: str | None
+    budget_currency: CurrencyCode | None
     prohibited_actions: list[str]
     status: Literal["draft", "canary", "active", "paused", "retired"]
     version: int

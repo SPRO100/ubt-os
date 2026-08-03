@@ -1,0 +1,76 @@
+"""Source Adapter capability, metadata and deterministic fallback tests."""
+from dataclasses import dataclass
+
+import pytest
+
+from ubt_os.core.source_adapters import (
+    NormalizationState,
+    SourceAdapterMetadata,
+    SourceCapability,
+    SourceHealth,
+    SourceKind,
+    SourceRecord,
+    SourceAdapterRegistry,
+    fake_source_registry,
+    select_ingestion_capability,
+)
+
+
+@dataclass
+class FakeSourceAdapter:
+    metadata: SourceAdapterMetadata
+
+    def import_offers(self, cursor=None):
+        return [SourceRecord(state=NormalizationState.COMPLETE, external_id="offer-1")]
+
+    def sync(self, cursor=None):
+        return self.import_offers(cursor)
+
+    def normalize_event(self, payload):
+        return SourceRecord(
+            state=NormalizationState(payload.get("state", "complete")),
+            external_id=payload["external_id"],
+            currency=payload.get("currency"),
+        )
+
+    def health(self):
+        return SourceHealth.HEALTHY
+
+
+def _metadata() -> SourceAdapterMetadata:
+    return SourceAdapterMetadata(
+        adapter_key="fake-source",
+        schema_version=1,
+        source_kinds=frozenset(SourceKind),
+        capabilities=frozenset(SourceCapability),
+        authentication_type="none",
+        refresh_supported=False,
+        rate_limit_per_minute=None,
+        last_successful_sync=None,
+        last_error_code=None,
+    )
+
+
+def test_metadata_and_all_source_kinds_are_typed() -> None:
+    adapter = FakeSourceAdapter(_metadata())
+    assert adapter.metadata.source_kinds == frozenset(SourceKind)
+    assert adapter.metadata.capabilities == frozenset(SourceCapability)
+    assert adapter.health() is SourceHealth.HEALTHY
+    assert adapter.normalize_event({"external_id": "e", "state": "partial"}).state is NormalizationState.PARTIAL
+
+
+def test_fallback_order_is_s2s_webhook_api_csv_manual() -> None:
+    assert select_ingestion_capability(frozenset({SourceCapability.API, SourceCapability.CSV})) is SourceCapability.API
+    assert select_ingestion_capability(frozenset({SourceCapability.S2S_POSTBACK, SourceCapability.API})) is SourceCapability.S2S_POSTBACK
+    assert select_ingestion_capability(frozenset()) is None
+
+
+def test_source_registry_is_closed_and_fake_isolated() -> None:
+    registry = fake_source_registry()
+    adapter = FakeSourceAdapter(_metadata())
+    registry.register(adapter)
+    assert registry.resolve("FAKE-SOURCE") is adapter
+    with pytest.raises(ValueError):
+        registry.register(adapter)
+    with pytest.raises(LookupError):
+        SourceAdapterRegistry().resolve("real-provider")

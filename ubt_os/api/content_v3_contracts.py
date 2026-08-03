@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 
 class ContentModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -225,7 +227,7 @@ class ContentBlueprintRequest(ContentModel):
     format: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,99}$")
     experiment_definition: dict[str, Any] = Field(default_factory=dict)
     expected_cost_minor: int = Field(default=0, ge=0)
-    cost_currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    cost_currency: CurrencyCode = "USD"
 
     @field_validator(
         "business_objective",
@@ -283,7 +285,7 @@ class CreativeRevisionRequest(ContentModel):
     claim_ids: list[UUID] = Field(default_factory=list, max_length=100)
     generation_lineage: dict[str, Any]
     generation_cost_minor: int = Field(default=0, ge=0)
-    cost_currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    cost_currency: CurrencyCode = "USD"
 
     @field_validator("script", "copy_text")
     @classmethod
@@ -392,7 +394,7 @@ class ExperimentRequest(ContentModel):
     decision_window_hours: int = Field(ge=1, le=8760)
     stop_conditions: dict[str, Any]
     budget_minor: int = Field(ge=0)
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode
     status: Literal["draft", "active", "stopped", "completed"] = "draft"
 
     @field_validator("name", "hypothesis")
@@ -477,7 +479,7 @@ class ContentCostRequest(ContentModel):
     quantity: float = Field(default=1, gt=0)
     unit: str = Field(default="operation", pattern=r"^[a-z][a-z0-9_.-]{1,39}$")
     amount_minor: int = Field(ge=0)
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    currency: CurrencyCode
     source_event_id: UUID | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
