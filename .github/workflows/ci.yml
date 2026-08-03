@@ -25,6 +25,15 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate exact integration diff whitespace
+        shell: bash
+        run: |
+          git fetch --no-tags origin codex/repository-first-core
+          integration_base="$(git merge-base HEAD origin/codex/repository-first-core)"
+          git diff --check "${integration_base}"..HEAD
 
       - uses: actions/setup-python@v5
         with:

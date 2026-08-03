@@ -6,9 +6,15 @@ Owner acceptance date: 2026-07-29
 Audited governance SHA:
 `4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
 
-This approval authorizes the repository-first order of work. It does not
-automatically authorize starting any Core milestone. Every milestone still
-requires a separate explicit owner authorization naming its scope.
+Autonomous execution amendment status:
+**CONDITIONALLY OWNER-AUTHORIZED — ACTIVATES ONLY AFTER EXACT-HEAD INDEPENDENT
+PASS AND R0.1 INTEGRATION**
+
+This approval authorizes the repository-first order of work. The later owner
+authorization recorded in
+`docs/governance/autonomous-ralph-loop-protocol.md` pre-authorizes continuous
+repository-only R1–R9 execution only after the R0.1/protocol activation gate
+passes. R11 and Runtime work remain separately owner-authorized.
 
 This roadmap applies
 `docs/governance/repository-first-governing-spec.md` to Completion Phases
@@ -25,14 +31,20 @@ means that the Completion Phase has passed its required E2/E3/E4 gate.
 | R3 Content Production Core | C3 | canonical lineage, handlers, media ports, experiments, policy/compliance | real LLM/image/video/TTS/storage |
 | R4 Calendar and Publication Core | C4 | calendar, PublicationAdapter, durable publication lifecycle, fake platform | real platform account and post |
 | R5 Attribution and Economics Core | C5 | click/lead/conversion lineage, source adapters, costs/revenue/profit by currency | DNS, real capture/source/rates/payouts |
-| R6 Control Surfaces Core | C6/C10 | browser/Telegram parity contract, reports, Dashboard V4 against canonical fake API | webhook, real delivery, real pilot data |
+| R6 Control Surfaces Core | C6/C10 | browser/Telegram parity contract, reports, Dashboard V4 against canonical fake API only after hash-verified inventory and owner source approval | webhook, real delivery, real pilot data |
 | R7 Repository Security and Operations | C7 | CI, migrations, RLS, secret scans, failure models, observability contracts | external probes, restore, load and runtime failure injection |
 | R8 Pilot Definitions | C8/C9 | typed pilot policies, fixtures, evidence schemas, stop rules | both real pilots |
 | R9 Cutover Preparation | C11 | parity matrix, reconciliation queries, runbooks, flag dependency graph | staging/production cutover and 72-hour observation |
 | R10 Runtime integration | C1–C11 | no new domain design | all deferred E2/E3/E4 work in dependency order |
+| R11 SaaS Productization | Future/post-private-launch | tenant/workspace provisioning, plans, entitlements, quotas, metering, subscription lifecycle, billing port and SaaS authorization | real payments, billing credentials, legal documents, pricing and production SaaS |
 
 R1 must precede provider-facing work so later adapters cannot force a provider
 shape into the core.
+
+R11 is a future milestone. It may start only after the initial private-first
+launch, acceptance of both real pilots and explicit owner confirmation of
+profitability. R11 is not a gate for that initial personal launch and is not
+part of initial runtime gates RG-01 through RG-22.
 
 ## 2. Cross-phase Core foundation
 
@@ -42,20 +54,65 @@ Before C2/C3 implementation, R1 establishes:
 - canonical `Workspace → Project → Subproject → Market/Campaign` ownership and
   composite isolation boundaries;
 - immutable policy/version references for project and subproject work;
-- shared `CurrencyCode`, money, cost, revenue, and exchange-snapshot contracts;
+- shared extensible `CurrencyCode`, money, cost, revenue, and
+  exchange-snapshot contracts with mandatory base currencies `USDT`, `USD`,
+  and `RUB`;
+- explicit amount/scale money representation with no implicit assumption of
+  two decimal places, no invented USDT precision, and no cross-currency
+  aggregation without a confirmed exchange-rate snapshot;
+- a versioned typed monetization registry covering CPL, CPA, CPS, revenue
+  share, CPC, CPM, fixed reward, direct lead, margin, subscription, and custom
+  models without an affiliate-provider dependency;
 - shared artifact, provenance, capability, moderation, audit, and normalized
   error contracts;
 - durable job/outbox/idempotency ports independent of Redis, cron, or a worker
   vendor;
 - provider-neutral research, LLM, media, storage, publication, source,
   exchange-rate, and messaging ports;
+- a provider-neutral Source Adapter contract for campaign/offer import and
+  synchronization, immutable terms snapshots, assets, allowed GEO/platform
+  mapping, monetization mapping, link/sub-ID rules, conversion/payout
+  ingestion, status/currency mapping, correction/reversal and connection
+  health;
+- typed Source Adapter capability metadata for API, webhook, S2S postback,
+  CSV and manual support, authentication type, refresh support, rate limits,
+  last successful synchronization, last normalized error and schema version;
+- a versioned typed source-kind registry covering affiliate network, direct
+  advertiser, own business, marketplace, content rewards, social
+  monetization, manual source and custom source;
+- deterministic capability fallback:
+  `S2S/Webhook → API → Scheduled import → CSV → Manual`;
 - closed production registries and separate test-only fake registries;
 - a legacy adapter inventory, including provider-shaped queue/service names
   that must not become new canonical names.
+- tenant-ready workspace and isolation boundaries plus extension points for
+  future provisioning, entitlements, quotas, metering, subscription lifecycle,
+  and provider-neutral billing, without implementing SaaS behavior in R1.
 
-R1 E1 acceptance requires project/subproject cross-boundary rejection at API
-and PostgreSQL/RLS levels, contract versioning, fake conformance suites, and no
-provider SDK imported by a domain package.
+R1 E1 acceptance requires:
+
+1. Project/subproject cross-boundary rejection at API and PostgreSQL/RLS
+   levels, contract versioning, fake conformance suites, and no provider SDK
+   imported by a domain package.
+2. `CurrencyCode` accepts `USDT`, `USD`, and `RUB`, remains extensible and is
+   used consistently by shared money contracts.
+3. Money uses explicit amount and scale; tests prove that neither two decimal
+   places nor unconfirmed USDT precision is assumed.
+4. Mixed currencies remain separate without a confirmed exchange-rate
+   snapshot, and Dashboard-facing formatting remains honest.
+5. The versioned typed monetization registry covers CPL, CPA, CPS, revenue
+   share, CPC, CPM, fixed reward, direct lead, margin, subscription, and
+   custom. Contract tests cover calculation, currency, attribution
+   requirements, revenue/cost behavior, unknown/partial states and
+   corrections/reversals for every model.
+6. Tenant-ready boundaries and extension points are tested without user
+   registration, tenant provisioning, subscription or billing implementation.
+7. R1 contains no real affiliate adapter, payment integration, credential or
+   external payment.
+8. Source Adapter conformance tests cover every required capability, metadata
+   field, source kind, mapping, unavailable/partial state, correction/reversal,
+   health state and deterministic fallback without calling an external
+   provider.
 
 ### What can be implemented without a server
 
@@ -71,6 +128,7 @@ provider SDK imported by a domain package.
 | C8/C9 | Partly: pilot policies, isolation, stop rules and evidence schemas | No — the pilots themselves are external E4 |
 | C10 | Yes: Dashboard implementation and deterministic visual/accessibility tests | No — real data and owner acceptance require E2/E4 |
 | C11 | Partly: parity/reconciliation/runbooks and dry-run tooling | No — cutover and observation require E4 |
+| Future R11 | Yes when separately authorized after private launch: provider-neutral SaaS Core | No — real payments, legal/commercial setup and production SaaS require separate future runtime acceptance |
 
 No phase after C1 may be described simply as “complete” on repository evidence.
 Use “Core E1 complete; runtime evidence pending/deferred.”
@@ -161,6 +219,7 @@ Repository/Core scope:
 
 - platform-neutral connection, account, capability, calendar, and publication
   models;
+- configurable Account Fleet with no hardcoded account-count limit;
 - `PublicationAdapter` contract and deterministic fake adapter;
 - draft/schedule/queue/process/confirm/cancel/fail lifecycle;
 - remote request ID separated from confirmed platform post ID;
@@ -172,6 +231,8 @@ Deferred:
 - selection and credentials for the first real platform adapter;
 - real scheduling/publication/status/metrics;
 - real platform post ID and E3/E4 canary.
+- real throughput, server capacity and the maximum number of simultaneously
+  active accounts, measured only in R10 on an owner-approved server.
 
 E1 acceptance:
 
@@ -181,6 +242,21 @@ E1 acceptance:
 4. Account/project/capability mismatch fails closed.
 5. Calendar caps and pause prevent claims deterministically.
 6. Provider errors are normalized and contain no credentials.
+7. Fleet size is configurable and no domain/API/query path imposes a hardcoded
+   account-count limit.
+8. Deterministic/property tests cover at minimum 1, 10, 100 and 1,000 logical
+   accounts.
+9. Pagination, batching, quotas, caps and account health/safety states remain
+   deterministic at every tested size.
+10. Project/subproject isolation, duplicate/replay protection and bounded
+    memory/query behavior are verified at every tested size.
+11. The 1,000-account tests create no external accounts and perform no real
+    publication.
+
+The 1,000 logical-account test is E1 repository evidence only. It does not
+prove runtime capacity, throughput or a safe simultaneous-account maximum.
+Those limits are measured during R10 Runtime Integration on the
+owner-approved server.
 
 ### C5 — Attribution, Leads, Costs, Revenue, and Profit Core
 
@@ -190,10 +266,28 @@ Repository/Core scope:
   contracts;
 - generic `CaptureAdapter`, `AffiliateSourceAdapter`,
   `ExchangeRateProvider`, and cost provider ports;
+- Source Adapter campaign/offer import and synchronization, terms snapshots,
+  assets, allowed GEO/platform mapping, monetization mapping, link/sub-ID
+  rules, conversion/payout ingestion, status/currency mapping,
+  correction/reversal and connection-health behavior;
+- Source Adapter capability metadata for API, webhook, S2S postback, CSV and
+  manual support, auth type, refresh support, rate limits, last successful
+  synchronization, last normalized error and schema version;
+- versioned source kinds: affiliate network, direct advertiser, own business,
+  marketplace, content rewards, social monetization, manual source and custom;
+- deterministic capability fallback:
+  `S2S/Webhook → API → Scheduled import → CSV → Manual`;
 - Last Qualified Click, direct, explicit unknown, dedupe, replay, and HMAC
   rules;
 - immutable cost/revenue events and allocations;
-- profit/CPL/CPA/ROI views that never mix currencies without a snapshot;
+- mandatory base currencies `USDT`, `USD`, and `RUB` through an extensible
+  `CurrencyCode`;
+- explicit amount/scale representation without an implicit two-decimal or
+  USDT-precision assumption;
+- profit/CPL/CPA/ROI views that never mix currencies without a confirmed
+  exchange-rate snapshot and return separate currency totals otherwise;
+- versioned typed monetization registry behavior for CPL, CPA, CPS, revenue
+  share, CPC, CPM, fixed reward, direct lead, margin, subscription, and custom;
 - project/campaign/source/offer/publication lineage;
 - deterministic source, rate, form, bot, postback, and CSV fakes.
 
@@ -214,6 +308,20 @@ E1 acceptance:
 5. Source/provider unavailability cannot block a bounded redirect contract or
    create false attribution.
 6. Core naming and behavior are not Whop-, Keitaro-, or network-specific.
+7. `USDT`, `USD`, and `RUB` pass calculation, storage, API and honest
+   Dashboard-formatting tests without invented precision.
+8. Every monetization model passes contract tests for calculation, currency,
+   attribution requirements, revenue/cost behavior, unknown/partial states and
+   corrections/reversals.
+9. The monetization registry is versioned, typed and provider-neutral; no real
+   affiliate adapter or payment is implemented as part of R1 or this Core
+   acceptance.
+10. Source Adapter conformance tests cover import/sync, immutable snapshots,
+    assets, GEO/platform and money/status mappings, link/sub-ID rules,
+    conversion/payout/reversal ingestion, health, capability metadata, all
+    source kinds and each deterministic fallback transition.
+11. Source Adapter tests use only deterministic fakes; no real affiliate
+    adapter, account, credential, postback or provider sync is invoked.
 
 ### C6 — Telegram Control Plane and Reports Core
 
@@ -302,6 +410,13 @@ E1 acceptance:
 
 ### C10 — Dashboard V4
 
+Dashboard V4 implementation must not start until
+`docs/design/dashboard-v4-reference-inventory.json` has been hash-verified and
+the owner has explicitly approved the specific visual sources to use. Presence
+in the package or inventory is not design approval. Replacing an inventoried
+asset or changing its hash requires explicit owner approval and an updated
+inventory.
+
 Repository/Core scope:
 
 - approved reference inventory and isolated `dashboard/src/v4/`;
@@ -355,6 +470,46 @@ E1 acceptance:
 3. Reconciliation queries are read-only by default and tested on fixtures.
 4. Runbooks contain rollback and no secret values.
 
+### Future R11 — SaaS Productization
+
+Eligibility:
+
+- the initial private-first UBT-OS launch is complete;
+- both real pilots have been accepted;
+- the owner has explicitly confirmed profitability;
+- the owner separately authorizes R11 scope.
+
+Repository/Core scope:
+
+- user registration contracts;
+- tenant/workspace provisioning;
+- versioned plans and plan versions;
+- entitlements and quotas;
+- usage metering;
+- subscription lifecycle including trial, grace, suspension and cancellation;
+- provider-neutral billing/payment port;
+- tenant isolation;
+- owner/admin/member authorization;
+- append-only audit;
+- protection against bypassing plan limits;
+- migration of the personal version to SaaS without rewriting Core.
+
+R1 supplies only tenant-ready boundaries and extension points. Implementing
+registration, provisioning, plans, subscriptions, billing or other SaaS
+behavior in R1 is prohibited.
+
+Deferred future Runtime scope:
+
+- real payments and payment-provider adapters;
+- billing credentials;
+- legal documents and compliance;
+- pricing and commercial approval;
+- production SaaS infrastructure and acceptance.
+
+R11 has separate future Core and Runtime acceptance defined when the owner
+authorizes the milestone. It is future/post-private-launch and does not add,
+replace, weaken or satisfy any of the initial RG-01 through RG-22 gates.
+
 ## 4. Runtime gates before launch
 
 All of the following remain mandatory:
@@ -386,6 +541,9 @@ All 22 gates above are mandatory before production readiness. Until every one
 passes, production readiness is `NO-GO`; no phase-specific interpretation may
 silently omit or downgrade a gate.
 
+R11 is not part of the initial personal-launch gate set. Its future status
+cannot remove, bypass or satisfy any of these 22 gates.
+
 ## 5. Avoiding core rework at server connection time
 
 - Keep domain packages unaware of SDKs and HTTP response shapes.
@@ -403,8 +561,12 @@ silently omit or downgrade a gate.
 
 ## 6. Approval boundary
 
-This roadmap is a planning artifact. The next repository Core milestone starts
-only after the owner separately authorizes that milestone and names its scope.
+This roadmap is a planning artifact. R1 starts only after R0.1 and the
+Autonomous Ralph Loop Protocol pass independent audit and R0.1 is merged into
+`codex/repository-first-core`. After activation, R1–R9 advance under the
+protocol without a new owner confirmation; every milestone still requires its
+own Draft PR, full E1 evidence and independent audit. R11 and Runtime work
+remain separately owner-authorized.
 
 ## 7. Branch and PR strategy
 
@@ -418,14 +580,13 @@ may amend the frozen branch, and it requires its own review.
 
 The repository flow is:
 
-1. The owner separately authorizes creation of an integration branch, for
-   example `codex/repository-first-core`, from the final accepted governance
-   HEAD.
-2. Each milestone R1–R9 uses a separate feature branch and separate Draft PR
+1. The owner authorized `codex/repository-first-core` from the final accepted
+   governance freeze HEAD.
+2. Each milestone R1–R9 and future R11 uses a separate feature branch and separate Draft PR
    whose base is the integration branch.
 3. A milestone PR contains one milestone only.
-4. Merge into the integration branch requires green E1 checks, an independent
-   E1 audit, and separate owner approval.
+4. Merge into the integration branch requires green E1 checks, all three
+   independent audits and the Autonomous Ralph Loop PASS gate.
 5. A milestone merge records repository integration only; it is not a deploy
    and does not satisfy E2, E3, E4, or production readiness.
 6. Merge of the integration branch or PR #62 into `main` remains prohibited
@@ -434,8 +595,8 @@ The repository flow is:
 7. Before server connection, the combined release candidate undergoes ancestry
    verification, reconciliation, and final review.
 
-This approved roadmap does not authorize creating the integration branch or
-starting R1.
+The integration branch exists at the accepted governance freeze. R1 remains
+blocked until the R0.1/protocol activation gate passes and R0.1 is integrated.
 
 ## 8. Release-candidate SHA policy
 

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "status": "ACTIVE_LOCK REGISTRY",
+  "rules": {
+    "sourceForR0.1": "current_r0.1_bootstrap",
+    "sourceForR1ToR9": "integration_base",
+    "nextMilestoneRule": "Before a milestone branch is created, the preceding accepted milestone must add and independently audit the next milestone LOCKED entry in the integration baseline.",
+    "selfDeclarationProhibited": true,
+    "criterionRemovalRequiresOwnerApproval": true,
+    "runtimeEvidenceCannotBeSubstituted": true
+  },
+  "milestones": {
+    "R0.1": {
+      "status": "LOCKED",
+      "source": "canonical v3/v4, owner R0.1 instructions and autonomous protocol activation gate",
+      "criteria": [
+        {"id": "R01-AC-01", "summary": "Canonical v3/v4 hashes are immutable.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/spec-baseline-readme.md"]}},
+        {"id": "R01-AC-02", "summary": "Traceability contains 91 unique requirement IDs.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/spec-traceability-matrix.md"]}},
+        {"id": "R01-AC-03", "summary": "RG-01 through RG-22 remain mandatory.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/repository-first-roadmap.md"]}},
+        {"id": "R01-AC-04", "summary": "DIR-001 through DIR-031 retain real closure criteria.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/deferred-infrastructure-register.md"]}},
+        {"id": "R01-AC-05", "summary": "Five owner roadmap gaps remain resolved without canonical changes.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/R0.1-roadmap-amendment.md"]}},
+        {"id": "R01-AC-06", "summary": "Dashboard package/member inventory is independently verified.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/evidence/R0.1/inventory-verification.md"]}},
+        {"id": "R01-AC-07", "summary": "All three independent audit classes complete on the exact head.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}},
+        {"id": "R01-AC-08", "summary": "Exact-head push/PR CI and trusted external attestations pass.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}},
+        {"id": "R01-AC-09", "summary": "The owner-approved repository platform-control mode is recorded truthfully and the exact-head gate enforces it.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/R0.1-autonomous-platform-control-amendment.md"]}},
+        {"id": "R01-AC-10", "summary": "Three independent auditor sessions have distinct durable report targets; transport identity is not misrepresented as auditor identity.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}}
+      ]
+    },
+    "R1": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R1 E1 acceptance and R0.1 Source Adapter amendment",
+      "criteria": [
+        {"id": "R1-AC-01", "summary": "Project/subproject hierarchy, API isolation and PostgreSQL/RLS cross-boundary rejection pass.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_project_isolation.py"]}},
+        {"id": "R1-AC-02", "summary": "Extensible CurrencyCode and explicit amount/scale money support USDT, USD and RUB.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_money.py"]}},
+        {"id": "R1-AC-03", "summary": "Mixed currencies remain separate without a confirmed exchange-rate snapshot and formatting is honest.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_money.py"]}},
+        {"id": "R1-AC-04", "summary": "Versioned typed monetization registry covers every mandatory model and correction state.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_monetization.py"]}},
+        {"id": "R1-AC-05", "summary": "Provider-neutral ports, closed registries, deterministic fakes and conformance suites pass.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_provider_ports.py"]}},
+        {"id": "R1-AC-06", "summary": "Complete Source Adapter capabilities, metadata, source kinds and fallback policy pass contract tests.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_source_adapter.py"]}},
+        {"id": "R1-AC-07", "summary": "Tenant-ready boundaries and extension points pass without implementing SaaS or billing.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_tenant_boundaries.py"]}},
+        {"id": "R1-AC-08", "summary": "Additive migrations, guarded rollback, authorization, audit, idempotency and compatibility gates pass without external side effects.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_migrations.py"]}}
+      ]
+    }
+  }
+}

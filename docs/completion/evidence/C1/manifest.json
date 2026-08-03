@@ -99,8 +99,8 @@
       "status": "blocked",
       "disposition": "deferred_by_owner",
       "evidence_type": "automated",
-      "artifact": "../../../../ubt_os/services/orchestrator_handlers.py",
-      "notes": "The registry is internal-only and external side effects are absent; staging verification is pending."
+      "artifact": "../../../../tests/test_orchestrator_integration_spine.py",
+      "notes": "Automated registry and no-external-side-effect tests pass at E1; staging verification is pending."
     }
   ],
   "blocked_items": [

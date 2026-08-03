@@ -7,9 +7,15 @@ Owner acceptance date: 2026-07-29
 Audited governance SHA:
 `4ff87037a7b4cb7d516eb3dc2eeedc8ba524fa36`
 
-This approval authorizes the repository-first order of work. It does not
-automatically authorize starting any Core milestone. Every milestone still
-requires a separate explicit owner authorization naming its scope.
+Autonomous execution amendment status:
+**CONDITIONALLY OWNER-AUTHORIZED — ACTIVATES ONLY AFTER EXACT-HEAD INDEPENDENT
+PASS AND R0.1 INTEGRATION**
+
+This approval authorizes the repository-first order of work. The later owner
+authorization dated 2026-07-29 and recorded in
+`docs/governance/autonomous-ralph-loop-protocol.md` pre-authorizes continuous
+repository-only R1–R9 execution only after R0.1 and that protocol pass
+independent audit and are merged into `codex/repository-first-core`.
 
 This document changes execution order and evidence disposition. It does not
 remove any product requirement or lower any evidence requirement from:
@@ -119,8 +125,11 @@ For C2–C11, every phase is split before implementation into:
 3. `E1 acceptance` — repository evidence required to advance the Core track;
 4. `Runtime gates` — unchanged E2/E3/E4 evidence required before launch.
 
-Starting a Core slice requires a separate owner approval. Approval of this
-governing document does not authorize mass implementation.
+Before activation of the Autonomous Ralph Loop, starting a Core slice requires
+a separate owner approval. After the protocol activation gate passes, R1–R9
+repository-only slices may advance without a new owner confirmation, but every
+slice still requires its own branch, Draft PR, complete E1 checks and
+independent audit. R11 and Runtime work remain separately owner-authorized.
 
 ## 5. Provider neutrality
 
@@ -235,10 +244,8 @@ future exception is a narrowly scoped, separately owner-approved Runtime-track
 preparation change, such as updating the preflight release-candidate pin. That
 exception must receive its own review and must not contain Core implementation.
 
-Only after a separate owner authorization may an integration branch such as
-`codex/repository-first-core` be created from the final accepted governance
-HEAD. Approval of this specification alone does not authorize creating that
-branch.
+The owner authorized `codex/repository-first-core` from the accepted governance
+freeze SHA. R0.1 must pass its exact-head audit before merge into that branch.
 
 Each Core milestone must:
 
@@ -246,7 +253,8 @@ Each Core milestone must:
 2. use its own Draft PR targeting the integration branch;
 3. contain only one milestone;
 4. pass its declared E1 checks and independent E1 audit;
-5. receive separate owner approval before merge into the integration branch.
+5. satisfy the active Autonomous Ralph Loop PASS gate before merge into the
+   integration branch.
 
 Merging a milestone into the integration branch is repository integration
 only. It does not authorize deploy, feature flags, runtime resources, or any
@@ -285,11 +293,11 @@ carried forward.
 ## 12. Current execution boundary
 
 - PR #62 remains Draft.
-- No Phase C2 implementation is authorized by this governance approval.
-- No R1 implementation or integration branch is authorized by this governance
-  approval.
+- R1 must not start until R0.1 and the Autonomous Ralph Loop Protocol pass
+  independent audit and R0.1 is merged into `codex/repository-first-core`.
+- After that activation gate, repository-only R1–R9 execution and E1
+  integration are pre-authorized under the protocol.
 - No external resource, credential, provider call, deployment, or flag change
   is authorized.
-- The next action is a separate explicit owner decision authorizing creation
-  of the integration branch or naming and authorizing the first Core
-  milestone.
+- R11, Runtime work and every E2/E3/E4 action remain separately
+  owner-authorized.
