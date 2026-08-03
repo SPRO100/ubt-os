@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `9a375fff9d5e06db5c9a488cdcb38d2e99f27f3b`;
+- implementation SHA: `8f7195a684c8bab07d74b0dc4e99fe05c71eb87e`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
@@ -26,7 +26,8 @@
   S2S/Webhook/API/Scheduled/CSV/Manual fallback;
 - additive migration 27 with explicit budget/action scales, scale-aware policy
   budget evaluation, action-list scale projection, service-role grants,
-  immutable project-bound subproject policy refs and guarded rollback;
+  immutable project-bound subproject policy refs, pre-existing-schema
+  fail-closed preflight and guarded rollback;
 - repository contract tests for all eight locked R1 criteria.
 
 ## Evidence and boundaries
@@ -45,7 +46,7 @@ OWNER`, mandatory and unpassed; E3/E4 remain pending.
 - targeted pytest is pending the repository CI Python runtime because this
   local Python 3.15 beta environment cannot install the required Pydantic
   wheel; no local test result is overstated;
-- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30847632587) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30847637268).
+- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30849484602) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30849487619).
 
 Migration 27 checks are repository contract/static evidence; execution against
 an owner-approved PostgreSQL 16 staging database remains deferred and is not

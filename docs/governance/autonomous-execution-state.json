@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T19:54:48Z",
+  "updatedAtUtc": "2026-08-03T20:08:00Z",
   "currentMilestone": "R1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r01-domain-contract-foundation",
   "baseSha": "c650fc920432ceba7f9b67bad3d074a7928dd4b7",
-  "implementationSha": "9a375fff9d5e06db5c9a488cdcb38d2e99f27f3b",
-  "lastVerifiedSha": "9a375fff9d5e06db5c9a488cdcb38d2e99f27f3b",
+  "implementationSha": "8f7195a684c8bab07d74b0dc4e99fe05c71eb87e",
+  "lastVerifiedSha": "8f7195a684c8bab07d74b0dc4e99fe05c71eb87e",
   "integrationSha": null,
   "pullRequest": {
     "number": 66,
@@ -60,8 +60,8 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30847632587",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30847637268",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30849484602",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30849487619",
     "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
   },
   "independentAuditStatus": {
