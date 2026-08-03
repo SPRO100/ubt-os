@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T16:22:45Z",
+  "updatedAtUtc": "2026-08-03T16:36:28Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "1725f6e03e337c5bebd49a32b641818d50328b75",
-  "lastVerifiedSha": "1725f6e03e337c5bebd49a32b641818d50328b75",
+  "implementationSha": "691a81596ef75458090fa2fefa7845608a06b4ad",
+  "lastVerifiedSha": "691a81596ef75458090fa2fefa7845608a06b4ad",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 22,
+  "iteration": 23,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -62,8 +62,8 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pending after iteration-17 trust remediation",
-    "currentHeadPullRequestCi": "pending after iteration-17 trust remediation"
+    "currentHeadPushCi": "pending after AC-07 evidence-policy remediation",
+    "currentHeadPullRequestCi": "pending after AC-07 evidence-policy remediation"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
