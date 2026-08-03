@@ -439,6 +439,13 @@ class ProjectBrainCore:
             confidence=0.0 if stale else 0.8,
             data_gaps=("stale_source",) if stale else (),
         )
+        if self._is_policy_approved(candidate):
+            candidate = ResearchCandidate(
+                candidate.candidate_id, candidate.workspace_id, candidate.project_id,
+                candidate.content, candidate.content_hash, candidate.state,
+                candidate.provenance, candidate.confidence, candidate.data_gaps,
+                candidate.conflict_group, candidate.error, True,
+            )
         index_result = self.index.upsert(candidate)
         if isinstance(index_result, NormalizedBrainError):
             return ResearchCandidate(
