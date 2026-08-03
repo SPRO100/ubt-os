@@ -560,11 +560,20 @@ class ProjectBrainCore:
 
     def activate_policy(self, candidate: ResearchCandidate) -> str:
         """Policy activation is a separate approval boundary, never implicit."""
-        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
+        actual = next(
+            (item for item in self._by_hash.values()
+             if item.workspace_id == candidate.workspace_id
+             and item.project_id == candidate.project_id
+             and item.candidate_id == candidate.candidate_id),
+            None,
+        )
+        if actual is None or actual.content_hash != candidate.content_hash:
+            raise PermissionError("policy candidate is not owned by this project")
+        if actual.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
             raise PermissionError("policy-critical knowledge requires explicit approval")
-        if not self._is_policy_approved(candidate):
+        if not self._is_policy_approved(actual):
             raise PermissionError("policy-critical knowledge requires explicit approval")
-        return candidate.candidate_id
+        return actual.candidate_id
 
     def _is_policy_approved(self, candidate: ResearchCandidate) -> bool:
         return bool(

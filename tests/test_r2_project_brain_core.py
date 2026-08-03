@@ -184,6 +184,19 @@ def test_approval_rejects_stale_or_forged_candidate_after_conflict() -> None:
         )
 
 
+def test_activation_rechecks_current_candidate_state_after_conflict() -> None:
+    core = ProjectBrainCore()
+    first = core.ingest(document("approved then conflict"))
+    second = core.ingest(document("approved conflict peer"))
+    approved = core.approve_policy_critical(
+        first, approved=True,
+        context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner"),
+    )
+    core.mark_conflict(workspace_id=WORKSPACE, project_id=PROJECT, candidate_ids=(first.candidate_id, second.candidate_id))
+    with pytest.raises(PermissionError):
+        core.activate_policy(approved)
+
+
 def test_answer_exposes_ids_provenance_confidence_and_honest_data_gaps() -> None:
     core = ProjectBrainCore()
     item = core.ingest(document("tourism offer conversion insight"))
