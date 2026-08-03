@@ -1,12 +1,12 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-03T13:20:09Z",
+  "updatedAtUtc": "2026-08-03T14:03:14Z",
   "currentMilestone": "R0.1",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "b483c8a6bcab348a6011f75fd538213dda0bfb0a",
-  "lastVerifiedSha": "b483c8a6bcab348a6011f75fd538213dda0bfb0a",
+  "implementationSha": "927da7b193817ba13195b40513752d50b4b20176",
+  "lastVerifiedSha": "927da7b193817ba13195b40513752d50b4b20176",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 18,
+  "iteration": 19,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,11 +55,11 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "pass: 504 passed, 15 environment-dependent skipped; 28 governance tests passed; ruff, mypy, security gate, Bandit and dependency audit passed; Dashboard 42 passed, audit, lint, build and BFF bundle passed",
-    "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485095572",
-    "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30485100691",
-    "currentHeadPushCi": "pending on iteration-15 trust-remediation evidence head",
-    "currentHeadPullRequestCi": "pending on iteration-15 trust-remediation evidence head"
+    "remediationLocal": "pass: 505 passed, 15 environment-dependent skipped; 29 governance tests passed; ruff, mypy, security gate, Bandit and dependency audit passed; Dashboard 42 passed, audit, lint, build and BFF bundle passed",
+    "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
+    "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
+    "currentHeadPushCi": "pending on iteration-16 trust-remediation evidence head",
+    "currentHeadPullRequestCi": "pending on iteration-16 trust-remediation evidence head"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
