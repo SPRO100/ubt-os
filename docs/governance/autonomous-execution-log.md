@@ -82,3 +82,8 @@ history. Machine-readable current state is in
 - Hardened approval, index-error, normalization, supersession/conflict/metrics and nightly retry/schedule contracts; guarded migration 28 rollback with object ownership markers.
 - Exact push/PR CI passed on `ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47`: runs `30860147095` and `30860150869`.
 - PostgreSQL 16 repository integration passed; E2/E3/E4 and production remain unclaimed.
+
+### ARL-0068 — R2 scoped conflict and ledger hardening (2026-08-04)
+
+- Conflict/supersession mutations are workspace/project scoped and update indexed candidate state; approval verifies project ownership; migration apply validates its ownership marker.
+- Exact push/PR CI passed on `94ea527da47c5df0839c2384b7625cc63cadf4d0`: runs `30861014179` and `30861015435`.

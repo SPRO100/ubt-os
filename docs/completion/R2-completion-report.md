@@ -2,8 +2,8 @@
 
 ## Status
 
-- component implementation SHA: `8e2a132103bc20b77e785d55b86a7ec9d5422c67`;
-- current evidence/CI HEAD: `ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47`;
+- component implementation SHAs: `8e2a132103bc20b77e785d55b86a7ec9d5422c67`, `0e5dd0222b88f96fac636fea24ac9279161640ee`, `a884aac3b9bf89daa87a2c02090102a68f0c3ed4`, `ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47`, `94ea527da47c5df0839c2384b7625cc63cadf4d0`;
+- current evidence/CI HEAD: `94ea527da47c5df0839c2384b7625cc63cadf4d0`;
 - branch: `codex/r02-project-brain-core`;
 - Draft PR: [#67](https://github.com/SPRO100/ubt-os/pull/67), base `codex/repository-first-core`;
 - E1: PASS at repository level; final exact-head independent attestations remain required by the autonomous merge gate;
@@ -37,8 +37,8 @@ passes on `postgres:16-alpine`; staging/runtime E2 and external research remain 
 ## Checks
 
 - local `ruff`, `py_compile`, smoke contract checks and `git diff --check`: PASS;
-- push CI [30860147095](https://github.com/SPRO100/ubt-os/actions/runs/30860147095): PASS;
-- PR CI [30860150869](https://github.com/SPRO100/ubt-os/actions/runs/30860150869): PASS;
+- push CI [30861014179](https://github.com/SPRO100/ubt-os/actions/runs/30861014179): PASS;
+- PR CI [30861015435](https://github.com/SPRO100/ubt-os/actions/runs/30861015435): PASS;
 - independent specification, architecture/security and testing/evidence audits:
   pending publication on exact final head.
 
