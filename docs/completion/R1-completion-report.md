@@ -2,26 +2,28 @@
 
 ## Status
 
-- implementation SHA: `cf9df2eaa8b8a5ee305338dbc31e60920aa93d5a`;
+- implementation SHA: `6e3cc84d31555f175633d51f2991e17323b5d791`;
 - branch: `codex/r01-domain-contract-foundation`;
 - Draft PR: [#66](https://github.com/SPRO100/ubt-os/pull/66), base
   `codex/repository-first-core`;
-- E1: pending exact-head CI and independent review/attestations;
+- E1: pending independent exact-head attestations;
 - E2/E3/E4: not claimed; real runtime remains deferred;
 - production readiness: **NO-GO**.
 
 ## Scope delivered
 
-- canonical v3 Market-as-Subproject contract and API alias with existing
-  composite workspace/project PostgreSQL isolation;
+- canonical v3 Market-as-Subproject contract with first-class subprojects,
+  composite project/workspace FKs, source-scope trigger and RLS;
 - one shared extensible `CurrencyCode` accepting `USDT`, `USD`, `RUB`;
 - immutable `Money(amount, scale, currency)` and confirmed exchange snapshot
   contract with honest mixed-currency comparison;
-- typed versioned monetization registry for CPL, CPA, CPS, revenue share, CPC,
-  CPM, fixed reward, direct lead, margin, subscription and custom models;
-- provider-neutral Artifact, Capability, normalized error, Source Adapter and
-  closed registry ports with deterministic ingestion fallback;
-- additive migration 27 with explicit budget/action scales and guarded rollback;
+- typed versioned monetization registry with model-specific calculation and
+  attribution semantics for all eleven mandatory models;
+- provider-neutral Artifact, provenance, moderation, audit, capability,
+  normalized error, Source Adapter and closed registry ports with deterministic
+  S2S/Webhook/API/Scheduled/CSV/Manual fallback;
+- additive migration 27 with explicit budget/action scales, immutable
+  subproject policy refs and ownership-guarded rollback;
 - repository contract tests for all eight locked R1 criteria.
 
 ## Evidence and boundaries
@@ -40,7 +42,7 @@ OWNER`, mandatory and unpassed; E3/E4 remain pending.
 - targeted pytest is pending the repository CI Python runtime because this
   local Python 3.15 beta environment cannot install the required Pydantic
   wheel; no local test result is overstated;
-- full backend/PostgreSQL, Dashboard and security CI: pending exact PR head.
+- full backend/PostgreSQL, Dashboard and security CI: PASS on [push run](https://github.com/SPRO100/ubt-os/actions/runs/30843839463) and [PR run](https://github.com/SPRO100/ubt-os/actions/runs/30843845614).
 
 ## Rollback
 

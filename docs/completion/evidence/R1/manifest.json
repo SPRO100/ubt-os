@@ -1,8 +1,8 @@
 {
   "phase": "R1",
-  "commit_sha": "cf9df2eaa8b8a5ee305338dbc31e60920aa93d5a",
+  "commit_sha": "6e3cc84d31555f175633d51f2991e17323b5d791",
   "environment": "repository-test",
-  "generated_at_utc": "2026-08-03T17:10:00Z",
+  "generated_at_utc": "2026-08-03T19:02:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
@@ -11,14 +11,14 @@
     "runtime_evidence_claimed": false
   },
   "criteria": [
-    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "Canonical Market-as-Subproject contract, API alias and composite workspace/project PostgreSQL boundary are covered."},
+    {"id": "R1-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_project_isolation.py", "notes": "First-class subproject API, project-scope authorization, composite PostgreSQL FKs, source-scope trigger and RLS contracts are covered."},
     {"id": "R1-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "USDT, USD and RUB plus extensible CurrencyCode and explicit Money amount/scale are covered."},
     {"id": "R1-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_money.py", "notes": "Mixed currencies exclude cost from score without a confirmed snapshot and formatting stays explicit."},
-    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use the versioned typed registry with calculated, unknown, partial, correction and reversal states."},
-    {"id": "R1-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_provider_ports.py", "notes": "Provider-neutral Artifact/Error/Capability ports and closed fake registry are tested without vendor SDKs."},
-    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, capabilities, metadata, health, partial normalization and deterministic S2S/Webhook/API/CSV/Manual fallback are tested."},
+    {"id": "R1-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "All eleven mandatory models use distinct versioned calculation and attribution semantics with calculated, unknown, partial, correction, reversal and mixed-currency states."},
+    {"id": "R1-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_provider_ports.py", "notes": "Provider-neutral Artifact, provenance, moderation, audit, typed capability ports and closed production/test registries are tested without vendor SDKs."},
+    {"id": "R1-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Source kinds, API/webhook/S2S/scheduled/CSV/manual capabilities, metadata, normalization mapping, health and correction/reversal fields are tested."},
     {"id": "R1-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_tenant_boundaries.py", "notes": "Workspace/project policy boundaries are tenant-ready without user provisioning, billing or subscription behavior."},
-    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale migration and guarded rollback are statically checked alongside the existing currency migration guard."}
+    {"id": "R1-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_migrations.py", "notes": "R1 additive scale/subproject migration, policy-reference immutability, ownership-guarded rollback and existing currency migration guard are checked."}
   ],
   "blocked_items": [],
   "owner_accepted": false
