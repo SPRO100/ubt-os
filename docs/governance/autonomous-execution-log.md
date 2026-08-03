@@ -71,3 +71,8 @@ history. Machine-readable current state is in
 | ARL-0063 | 2026-08-03 | R1 | Migration idempotency and final evidence | `a09dc06f43a13b9027f4262c7471d299790a74d7`; PR #66 | Ownership ledger makes migration 27 rerunnable while refusing unknown pre-existing schema; source state/mapping coverage complete; push/PR CI green (`30851051808`/`30851055115`) | Run final independent audits on exact implementation/evidence SHA |
 | ARL-0064 | 2026-08-03 | R1 | Migration role safety hardening | `9bfaa7b30347a6663734ef610f6a29b222b34627`; PR #66 | Foreign ownership ledger and absent service_role fail closed; migration ledger RLS is executor-safe; push/PR CI green (`30852183690`/`30852187719`) | Bind final evidence and run final independent audits |
 | ARL-0065 | 2026-08-04 | R2 | Implementation | `8e2a132103bc20b77e785d55b86a7ec9d5422c67`; PR #67 | Provider-neutral Project Brain Core, deterministic outcomes, project isolation, migration 28 and guarded rollback implemented; exact-head CI green on `539665f5b4bee7a5b0b039ed9f574e5697d2981b` | Complete three independent R2 audits and exact-head gate |
+### ARL-0066 — R2 evidence baseline rebound (2026-08-04)
+
+- Corrected the R2 execution state's integration baseline to locked SHA `d55550d808a5e3981809da09fe7b88b70ca2de63`.
+- Exact push/PR CI for the resulting repository state passed: runs `30858134096` and `30858137982`.
+- R2 remains repository-only; independent exact-head attestations and the autonomous merge gate are still required.

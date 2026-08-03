@@ -58,8 +58,8 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30855859070",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30855861728",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30858134096",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30858137982",
     "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
   },
   "independentAuditStatus": {

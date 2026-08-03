@@ -3,10 +3,10 @@
 ## Status
 
 - component implementation SHA: `8e2a132103bc20b77e785d55b86a7ec9d5422c67`;
-- current evidence/CI HEAD: `539665f5b4bee7a5b0b039ed9f574e5697d2981b`;
+- current evidence/CI HEAD: `8cfa411b57895af987b885db398c06c53ad041bf`;
 - branch: `codex/r02-project-brain-core`;
 - Draft PR: [#67](https://github.com/SPRO100/ubt-os/pull/67), base `codex/repository-first-core`;
-- E1: pending final independent exact-head attestations;
+- E1: PASS at repository level; final exact-head independent attestations remain required by the autonomous merge gate;
 - E2/E3/E4: not claimed; real research, workers and runtime remain deferred;
 - production readiness: **NO-GO**.
 
@@ -35,8 +35,8 @@ owner-approved runtime remains deferred.
 ## Checks
 
 - local `ruff`, `py_compile`, smoke contract checks and `git diff --check`: PASS;
-- push CI [30855859070](https://github.com/SPRO100/ubt-os/actions/runs/30855859070): PASS;
-- PR CI [30855861728](https://github.com/SPRO100/ubt-os/actions/runs/30855861728): PASS;
+- push CI [30858134096](https://github.com/SPRO100/ubt-os/actions/runs/30858134096): PASS;
+- PR CI [30858137982](https://github.com/SPRO100/ubt-os/actions/runs/30858137982): PASS;
 - independent specification, architecture/security and testing/evidence audits:
   pending publication on exact final head.
 

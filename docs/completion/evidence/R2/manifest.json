@@ -2,7 +2,7 @@
   "phase": "R2",
   "commit_sha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
   "environment": "repository-test",
-  "generated_at_utc": "2026-08-04T00:00:00Z",
+  "generated_at_utc": "2026-08-04T00:25:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",
