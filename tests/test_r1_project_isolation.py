@@ -44,4 +44,5 @@ def test_mutation_response_and_new_children_require_subproject_contract() -> Non
     contracts = (ROOT / "ubt_os" / "api" / "domain_contracts.py").read_text(encoding="utf-8")
     router = (ROOT / "ubt_os" / "api" / "routers" / "domain.py").read_text(encoding="utf-8")
     assert '"subproject"' in contracts
-    assert '"subproject_required"' in router
+    assert "subproject_id" in contracts
+    assert "subproject_scope_fk" in (ROOT / "deploy" / "27_r1_contract_foundation.sql").read_text(encoding="utf-8")
