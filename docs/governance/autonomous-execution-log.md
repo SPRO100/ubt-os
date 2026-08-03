@@ -92,3 +92,8 @@ history. Machine-readable current state is in
 
 - Final conflict/approval regression assertions pass after fail-closed ownership and state checks.
 - Exact push/PR CI passed on `a689cb719fe202ea506b054fabffaea59cbf4d14`: runs `30862065957` and `30862068084`.
+
+### ARL-0070 — R2 activation-state evidence rebind (2026-08-04)
+
+- Activation now rechecks the current project candidate state, preventing stale approved objects from activating conflicted knowledge.
+- Exact push/PR CI passed on `7a9051d6211a9906b36eaf0596fa96617e7ff000`: runs `30862541888` and `30862543786`.
