@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_market_is_the_canonical_v3_subproject_contract() -> None:
     payload = {
+        "slug": "ru-subproject",
         "name": "RU project subproject",
         "geo_country_codes": ["RU"],
         "languages": ["ru-RU"],
@@ -29,3 +30,11 @@ def test_r1_migration_makes_subproject_mapping_explicit() -> None:
     sql = (ROOT / "deploy" / "27_r1_contract_foundation.sql").read_text(encoding="utf-8")
     assert "Canonical v3 Subproject" in sql
     assert "budget_scale" in sql
+    assert "CREATE TABLE IF NOT EXISTS subprojects" in sql
+    assert "subprojects_workspace_member_write" in sql
+    assert "campaigns_market_project_scope_fk" in sql
+    assert "campaigns_offer_project_scope_fk" in sql
+    assert "validate_campaign_source_scope" in sql
+    router = (ROOT / "ubt_os" / "api" / "routers" / "domain.py").read_text(encoding="utf-8")
+    assert "/workspaces/{workspace_id}/projects/{project_id}/subprojects" in router
+    assert "require_project_scope" in router

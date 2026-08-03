@@ -266,6 +266,10 @@ class MarketCreateRequest(DomainModel):
 class SubprojectCreateRequest(MarketCreateRequest):
     """Explicit R1 name for the canonical v3 Market subproject entity."""
 
+    slug: Slug
+    project_policy_id: UUID | None = None
+    policy_version_id: UUID | None = None
+
 
 class SourceType(StrEnum):
     PARTNER_NETWORK = "partner_network"
@@ -334,11 +338,6 @@ class CampaignCreateRequest(DomainModel):
         "MARGIN",
         "SUBSCRIPTION",
         "CUSTOM",
-        "HYBRID",
-        "USAGE_BASED",
-        "LICENSE",
-        "RENTAL",
-        "DONATION",
     ]
     name: DisplayName
     objective: str = Field(min_length=1, max_length=1000)

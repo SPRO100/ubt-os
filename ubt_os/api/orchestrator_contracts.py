@@ -208,11 +208,6 @@ class ProjectCampaignDraft(ControlModel):
         "MARGIN",
         "SUBSCRIPTION",
         "CUSTOM",
-        "HYBRID",
-        "USAGE_BASED",
-        "LICENSE",
-        "RENTAL",
-        "DONATION",
     ]
     name: ShortText
     objective: str = Field(min_length=1, max_length=1000)

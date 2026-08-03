@@ -57,6 +57,33 @@ def test_same_currency_cost_is_comparable() -> None:
     assert result.cost_score == 25
 
 
+def test_same_currency_different_scales_are_normalized_explicitly() -> None:
+    result = compare_costs(
+        Money(amount=100, scale=0, currency="USD"),
+        Money(amount=1250, scale=1, currency="USD"),
+    )
+    assert result.comparable is True
+    assert result.cost_score == 1150
+
+
+def test_confirmed_snapshot_allows_only_exact_mixed_currency_comparison() -> None:
+    snapshot = ExchangeRateSnapshot(
+        base_currency="USD",
+        quote_currency="RUB",
+        numerator=90,
+        denominator=1,
+        snapshot_id="snapshot-1",
+        confirmed=True,
+    )
+    result = compare_costs(
+        Money(amount=1, scale=0, currency="USD"),
+        Money(amount=90, scale=0, currency="RUB"),
+        exchange_rate=snapshot,
+    )
+    assert result.comparable is True
+    assert result.cost_score == 0
+
+
 def test_unconfirmed_rate_cannot_be_used() -> None:
     with pytest.raises(ValidationError):
         ExchangeRateSnapshot(

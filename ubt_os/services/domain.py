@@ -157,7 +157,7 @@ class DomainStore:
     async def create_row(
         self,
         *,
-        table: Literal["markets", "sources", "offers", "campaigns"],
+        table: Literal["markets", "subprojects", "sources", "offers", "campaigns"],
         row: dict[str, Any],
         trace_id: str,
     ) -> None:
@@ -168,6 +168,30 @@ class DomainStore:
             ignore_duplicates=True,
             on_conflict="id",
         )
+
+    async def require_project_scope(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        trace_id: str,
+    ) -> None:
+        rows = await self._data_client.rows(
+            "projects",
+            [
+                ("select", "id"),
+                ("id", f"eq.{project_id}"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("limit", "1"),
+            ],
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(
+                404,
+                "project_scope_not_found",
+                "Project is not in the requested workspace",
+            )
 
     async def get_workspace(
         self,

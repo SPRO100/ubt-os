@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from ubt_os.api.money_contracts import CurrencyCode, Money, normalize_currency_code
+
 class SourceKind(StrEnum):
     AFFILIATE_NETWORK = "affiliate_network"
     DIRECT_ADVERTISER = "direct_advertiser"
@@ -22,6 +24,7 @@ class SourceCapability(StrEnum):
     S2S_POSTBACK = "s2s_postback"
     CSV = "csv"
     MANUAL = "manual"
+    SCHEDULED_IMPORT = "scheduled_import"
 
 
 class SourceHealth(StrEnum):
@@ -50,6 +53,7 @@ class SourceAdapterMetadata:
     rate_limit_per_minute: int | None
     last_successful_sync: str | None
     last_error_code: str | None
+    last_normalized_error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,11 +64,21 @@ class SourceRecord:
     geo: tuple[str, ...] = ()
     platforms: tuple[str, ...] = ()
     monetization_model: str | None = None
-    currency: str | None = None
+    currency: CurrencyCode | None = None
+    status: str | None = None
+    conversion: Money | None = None
+    payout: Money | None = None
+    correction_of: str | None = None
+    reversal_of: str | None = None
+    mapping: dict[str, Any] | None = None
     terms_snapshot: dict[str, Any] | None = None
     assets: tuple[dict[str, Any], ...] = ()
     link_rules: dict[str, Any] | None = None
     error_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.currency is not None:
+            object.__setattr__(self, "currency", normalize_currency_code(self.currency))
 
 
 class SourceAdapter(Protocol):
@@ -75,6 +89,12 @@ class SourceAdapter(Protocol):
     def sync(self, cursor: str | None = None) -> list[SourceRecord]: ...
 
     def normalize_event(self, payload: dict[str, Any]) -> SourceRecord: ...
+
+    def map_record(self, payload: dict[str, Any]) -> SourceRecord: ...
+
+    def map_offer(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def map_campaign(self, payload: dict[str, Any]) -> dict[str, Any]: ...
 
     def health(self) -> SourceHealth: ...
 
@@ -104,6 +124,7 @@ _FALLBACK_ORDER = (
     SourceCapability.S2S_POSTBACK,
     SourceCapability.WEBHOOK,
     SourceCapability.API,
+    SourceCapability.SCHEDULED_IMPORT,
     SourceCapability.CSV,
     SourceCapability.MANUAL,
 )
@@ -114,6 +135,17 @@ def select_ingestion_capability(
 ) -> SourceCapability | None:
     """Choose S2S/Webhook/API/CSV/Manual deterministically, never implicitly."""
     return next((item for item in _FALLBACK_ORDER if item in capabilities), None)
+
+
+def map_source_kind(source_type: str) -> SourceKind:
+    """Map the API's provider-neutral source type into the Core taxonomy."""
+    return {
+        "partner_network": SourceKind.AFFILIATE_NETWORK,
+        "advertiser": SourceKind.DIRECT_ADVERTISER,
+        "owned_business": SourceKind.OWN_BUSINESS,
+        "marketplace": SourceKind.MARKETPLACE,
+        "content_rewards": SourceKind.CONTENT_REWARDS,
+    }.get(source_type.strip().lower(), SourceKind.CUSTOM)
 
 
 def fake_source_registry() -> SourceAdapterRegistry:

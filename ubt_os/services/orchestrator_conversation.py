@@ -36,9 +36,13 @@ _OVERRIDE_MARKERS = (
 _MIXED_CURRENCY_UNCERTAINTY = "mixed_currency_requires_exchange_rate"
 
 
-def _format_minor_units(amount: int, currency: object) -> str:
-    """Render integer minor units without inventing a decimal precision."""
-    return f"{amount} minor units ({currency})"
+def _format_minor_units(amount: int, currency: object, scale: int = 0) -> str:
+    """Render explicit amount/scale without inventing decimal precision."""
+    return (
+        f"{amount} minor units ({currency})"
+        if scale == 0
+        else f"{amount} × 10^-{scale} {currency}"
+    )
 
 
 class ConversationResponder(Protocol):
@@ -74,6 +78,7 @@ class BoundedConversationResponder:
                 _format_minor_units(
                     campaign.budget_minor,
                     campaign.budget_currency,
+                    campaign.budget_scale,
                 )
                 if campaign.budget_minor is not None
                 else "не задан"
@@ -107,13 +112,19 @@ class BoundedConversationResponder:
         if ideas:
             comparisons: list[tuple[StrategyIdea, int, list[str]]] = []
             known_cost_currencies = {
-                idea.currency
-                for idea in ideas
-                if idea.estimated_cost_minor is not None
+                idea.currency for idea in ideas if idea.estimated_cost_minor is not None
             }
             mixed_currency = len(known_cost_currencies) > 1
+            target_scale = max(
+                (
+                    idea.estimated_cost_scale
+                    for idea in ideas
+                    if idea.estimated_cost_minor is not None
+                ),
+                default=0,
+            )
             known_costs = [
-                idea.estimated_cost_minor
+                idea.estimated_cost_minor * 10 ** (target_scale - idea.estimated_cost_scale)
                 for idea in ideas
                 if idea.estimated_cost_minor is not None
             ]
@@ -138,12 +149,15 @@ class BoundedConversationResponder:
                 elif mixed_currency:
                     missing.append(_MIXED_CURRENCY_UNCERTAINTY)
                 else:
+                    comparable_amount = idea.estimated_cost_minor * 10 ** (
+                        target_scale - idea.estimated_cost_scale
+                    )
                     score += (
                         5
                         if maximum_cost == 0
                         else round(
                             10
-                            * (1 - idea.estimated_cost_minor / maximum_cost)
+                            * (1 - comparable_amount / maximum_cost)
                         )
                     )
                 if idea.time_to_signal_days is None:
@@ -161,6 +175,7 @@ class BoundedConversationResponder:
                     _format_minor_units(
                         idea.estimated_cost_minor,
                         idea.currency,
+                        idea.estimated_cost_scale,
                     )
                     if idea.estimated_cost_minor is not None
                     else "не указана"
@@ -484,6 +499,7 @@ class OrchestratorConversationService:
                 expected_effect=action_request.expected_effect,
                 payload=action_request.payload,
                 estimated_cost_minor=action_request.estimated_cost_minor,
+                estimated_cost_scale=action_request.estimated_cost_scale,
                 currency=action_request.currency,
                 risk_score=action_request.risk_score,
                 evidence=action_request.evidence,

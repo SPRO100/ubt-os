@@ -12,6 +12,7 @@ from ubt_os.core.source_adapters import (
     SourceRecord,
     SourceAdapterRegistry,
     fake_source_registry,
+    map_source_kind,
     select_ingestion_capability,
 )
 
@@ -59,9 +60,10 @@ def test_metadata_and_all_source_kinds_are_typed() -> None:
     assert adapter.normalize_event({"external_id": "e", "state": "partial"}).state is NormalizationState.PARTIAL
 
 
-def test_fallback_order_is_s2s_webhook_api_csv_manual() -> None:
+def test_fallback_order_is_s2s_webhook_api_scheduled_csv_manual() -> None:
     assert select_ingestion_capability(frozenset({SourceCapability.API, SourceCapability.CSV})) is SourceCapability.API
     assert select_ingestion_capability(frozenset({SourceCapability.S2S_POSTBACK, SourceCapability.API})) is SourceCapability.S2S_POSTBACK
+    assert select_ingestion_capability(frozenset({SourceCapability.SCHEDULED_IMPORT, SourceCapability.CSV})) is SourceCapability.SCHEDULED_IMPORT
     assert select_ingestion_capability(frozenset()) is None
 
 
@@ -74,3 +76,18 @@ def test_source_registry_is_closed_and_fake_isolated() -> None:
         registry.register(adapter)
     with pytest.raises(LookupError):
         SourceAdapterRegistry().resolve("real-provider")
+
+
+def test_records_preserve_mapping_currency_corrections_and_source_kind() -> None:
+    record = SourceRecord(
+        state=NormalizationState.CORRECTION,
+        external_id="e2",
+        currency="usdt",
+        status="accepted",
+        correction_of="e1",
+        mapping={"offer": "offer-1"},
+    )
+    assert record.currency == "USDT"
+    assert record.mapping == {"offer": "offer-1"}
+    assert map_source_kind("partner_network") is SourceKind.AFFILIATE_NETWORK
+    assert map_source_kind("other") is SourceKind.CUSTOM

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from fractions import Fraction
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
@@ -89,12 +90,10 @@ def compare_costs(
 ) -> MoneyComparison:
     """Compare same-currency amounts, or exclude mixed currency from scoring."""
     if left.currency == right.currency:
-        if left.scale != right.scale:
-            return MoneyComparison(
-                comparable=False,
-                uncertainty=("mixed_scale_requires_normalization",),
-            )
-        return MoneyComparison(comparable=True, cost_score=right.amount - left.amount)
+        target_scale = max(left.scale, right.scale)
+        left_amount = left.amount * 10 ** (target_scale - left.scale)
+        right_amount = right.amount * 10 ** (target_scale - right.scale)
+        return MoneyComparison(comparable=True, cost_score=right_amount - left_amount)
     if exchange_rate is None:
         return MoneyComparison(
             comparable=False,
@@ -108,12 +107,24 @@ def compare_costs(
             comparable=False,
             uncertainty=("exchange_rate_pair_mismatch",),
         )
-    # Keep the score in the source unit.  Runtime conversion is intentionally
-    # deferred to a confirmed provider snapshot and never inferred here.
-    return MoneyComparison(
-        comparable=False,
-        uncertainty=("exchange_rate_conversion_deferred",),
-    )
+    # Convert only with an owner/provider-confirmed snapshot.  The exact
+    # rational result is required; silently rounding would invent precision.
+    def major(value: Money) -> Fraction:
+        return Fraction(value.amount, 10 ** value.scale)
+
+    left_major = major(left)
+    right_major = major(right)
+    if left.currency == exchange_rate.base_currency and right.currency == exchange_rate.quote_currency:
+        converted_left = left_major * Fraction(exchange_rate.numerator, exchange_rate.denominator)
+        delta = right_major - converted_left
+    elif right.currency == exchange_rate.base_currency and left.currency == exchange_rate.quote_currency:
+        converted_right = right_major * Fraction(exchange_rate.numerator, exchange_rate.denominator)
+        delta = converted_right - left_major
+    else:
+        return MoneyComparison(comparable=False, uncertainty=("exchange_rate_pair_mismatch",))
+    if delta.denominator != 1:
+        return MoneyComparison(comparable=False, uncertainty=("exchange_rate_requires_rounding",))
+    return MoneyComparison(comparable=True, cost_score=delta.numerator)
 
 
 def format_money(value: Money) -> str:

@@ -13,6 +13,15 @@ def test_r1_migration_is_additive_and_has_guarded_rollback() -> None:
     assert "DROP COLUMN IF EXISTS" in rollback
     assert "DROP TABLE" not in forward.upper()
     assert "CREATE EXTENSION" not in forward.upper()
+    assert "CREATE TABLE IF NOT EXISTS subprojects" in forward
+    assert "campaigns_market_project_scope_fk" in forward
+    assert "campaigns_offer_project_scope_fk" in forward
+    assert "campaigns_source_scope_trigger" in forward
+    assert "propose_action_c1_with_scale" in forward
+    assert "project_policy_id" in forward and "policy_version_id" in forward
+    assert "subprojects_policy_immutable" in forward
+    assert "r1_migration_markers" in forward and "ownership marker is absent" in rollback
+    assert "subprojects contain data" in rollback
 
 
 def test_shared_currency_columns_are_widened_without_touching_future_tables() -> None:

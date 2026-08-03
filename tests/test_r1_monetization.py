@@ -4,53 +4,47 @@ from __future__ import annotations
 import pytest
 
 from ubt_os.api.money_contracts import Money
-from ubt_os.core.monetization import (
-    CalculationInput,
-    CalculationStatus,
-    MonetizationModelKey,
-    MonetizationRegistry,
-)
+from ubt_os.core.monetization import CalculationInput, CalculationStatus, MonetizationModelKey, MonetizationRegistry
 
 
 ALL_MODELS = tuple(item.value for item in MonetizationModelKey)
 
 
 @pytest.mark.parametrize("model_key", ALL_MODELS)
-def test_every_required_model_has_typed_calculation(model_key: str) -> None:
+def test_every_required_model_has_distinct_typed_spec(model_key: str) -> None:
     registry = MonetizationRegistry()
-    result = registry.calculate(
-        model_key,
-        CalculationInput(
-            quantity=2,
-            unit_amount=Money(amount=10, scale=0, currency="USD"),
-        ),
-        source_event_id="evt-1",
-    )
-    assert result.status is CalculationStatus.CALCULATED
-    assert result.revenue == Money(amount=20, scale=0, currency="USD")
+    spec = registry.resolve(model_key)
+    assert spec.version == 1
+    assert spec.calculation_kind
+    assert spec.attribution_requirements
 
 
-def test_unknown_and_partial_states_are_explicit() -> None:
+def test_unit_models_calculate_quantity_and_revenue_models_require_revenue() -> None:
     registry = MonetizationRegistry()
-    assert registry.calculate("NOT_REGISTERED", CalculationInput()).status is CalculationStatus.UNKNOWN
-    assert (
-        registry.calculate(
-            "CPL", CalculationInput(attribution_complete=False)
-        ).status
-        is CalculationStatus.PARTIAL
-    )
+    unit = registry.calculate("CPL", CalculationInput(quantity=2, unit_amount=Money(amount=10, scale=0, currency="USD")), source_event_id="evt-1")
+    assert unit.status is CalculationStatus.CALCULATED
+    assert unit.revenue == Money(amount=20, scale=0, currency="USD")
+    assert registry.calculate("SUBSCRIPTION", CalculationInput(unit_amount=Money(amount=10, scale=0, currency="USD")), source_event_id="evt-1").reason == "revenue_missing"
 
 
-def test_corrections_and_reversals_are_not_recomputed_as_new_revenue() -> None:
+def test_revenue_share_margin_and_cpm_have_model_specific_rules() -> None:
     registry = MonetizationRegistry()
-    correction = registry.calculate(
-        "CPS", CalculationInput(correction_of="evt-original")
-    )
-    reversal = registry.calculate(
-        "CPS", CalculationInput(reversal_of="evt-original")
-    )
-    assert correction.status is CalculationStatus.CORRECTION
-    assert reversal.status is CalculationStatus.REVERSAL
+    share = registry.calculate("REV_SHARE", CalculationInput(revenue=Money(amount=1000, scale=0, currency="USD"), share_bps=2500), source_event_id="evt-1")
+    assert share.revenue == Money(amount=250, scale=0, currency="USD")
+    margin = registry.calculate("MARGIN", CalculationInput(revenue=Money(amount=100, scale=0, currency="USD"), cost=Money(amount=40, scale=0, currency="USD")), source_event_id="evt-1")
+    assert margin.profit == Money(amount=60, scale=0, currency="USD")
+    cpm = registry.calculate("CPM", CalculationInput(quantity=2000, unit_amount=Money(amount=3, scale=0, currency="USD")), source_event_id="evt-1")
+    assert cpm.revenue == Money(amount=6, scale=0, currency="USD")
+
+
+def test_unknown_partial_correction_reversal_and_mixed_currency_are_explicit() -> None:
+    registry = MonetizationRegistry()
+    assert registry.calculate("NOT_REGISTERED", CalculationInput(), source_event_id="evt").status is CalculationStatus.UNKNOWN
+    assert registry.calculate("CPL", CalculationInput(attribution_complete=False), source_event_id="evt").status is CalculationStatus.PARTIAL
+    assert registry.calculate("CPS", CalculationInput(correction_of="evt-original"), source_event_id="evt").status is CalculationStatus.CORRECTION
+    assert registry.calculate("CPS", CalculationInput(reversal_of="evt-original"), source_event_id="evt").status is CalculationStatus.REVERSAL
+    mixed = registry.calculate("MARGIN", CalculationInput(revenue=Money(amount=100, scale=0, currency="USD"), cost=Money(amount=100, scale=0, currency="RUB")), source_event_id="evt")
+    assert mixed.reason == "mixed_currency_requires_exchange_rate"
 
 
 def test_registry_is_closed_and_provider_neutral() -> None:

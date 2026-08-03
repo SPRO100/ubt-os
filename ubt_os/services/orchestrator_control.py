@@ -134,7 +134,7 @@ class OrchestratorControlStore:
                     "select",
                     "id,workspace_id,project_id,thread_id,policy_version_id,"
                     "action_domain,action_type,intent,rationale,expected_effect,"
-                    "payload,estimated_cost_minor,currency,risk_score,"
+                    "payload,estimated_cost_minor,estimated_cost_scale,currency,risk_score,"
                     "autonomy_level,status,policy_decision,evidence,"
                     "rollback_plan,latest_result,latest_error_summary,"
                     "created_by_auth_user_id,created_at,updated_at",
@@ -264,6 +264,7 @@ class OrchestratorControlStore:
         expected_effect: str,
         payload: dict[str, Any],
         estimated_cost_minor: int,
+        estimated_cost_scale: int,
         currency: str | None,
         risk_score: int,
         evidence: dict[str, Any],
@@ -273,7 +274,7 @@ class OrchestratorControlStore:
         trace_id: str,
     ) -> dict[str, Any]:
         return await self._one(
-            "propose_action_c1",
+            "propose_action_c1_with_scale",
             {
                 "p_action_id": str(action_id),
                 "p_job_id": str(job_id),
@@ -287,6 +288,7 @@ class OrchestratorControlStore:
                 "p_expected_effect": expected_effect,
                 "p_payload": payload,
                 "p_estimated_cost_minor": estimated_cost_minor,
+                "p_estimated_cost_scale": estimated_cost_scale,
                 "p_currency": currency,
                 "p_risk_score": risk_score,
                 "p_evidence": evidence,
