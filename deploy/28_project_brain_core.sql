@@ -44,6 +44,7 @@ GRANT SELECT, INSERT ON r2_migration_28_ownership TO service_role;
 
 DO $preflight$
 BEGIN
+    EXECUTE 'ALTER TABLE r2_migration_28_ownership NO FORCE ROW LEVEL SECURITY';
     IF NOT EXISTS (SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = '28')
        AND (to_regclass('public.brain_documents') IS NOT NULL
             OR to_regclass('public.brain_candidates') IS NOT NULL
@@ -51,6 +52,7 @@ BEGIN
             OR to_regclass('public.brain_runs') IS NOT NULL) THEN
         RAISE EXCEPTION 'R2 migration 28 refused: pre-existing Project Brain Core schema requires reconciliation';
     END IF;
+    EXECUTE 'ALTER TABLE r2_migration_28_ownership FORCE ROW LEVEL SECURITY';
 END
 $preflight$;
 

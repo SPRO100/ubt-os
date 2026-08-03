@@ -522,8 +522,10 @@ class ProjectBrainCore:
                 item.content_hash, CandidateState.CONFLICTING, item.provenance,
                 0, item.data_gaps, group, item.error, item.policy_approved,
             )
+            index_result = self.index.upsert(updated)
+            if isinstance(index_result, NormalizedBrainError):
+                raise RuntimeError("knowledge index rejected conflict state")
             self._by_hash[key] = updated
-            self.index.upsert(updated)
             self._conflict_groups[(workspace_id, project_id, item.candidate_id)] = group
         return group
 
@@ -536,8 +538,6 @@ class ProjectBrainCore:
     ) -> ResearchCandidate:
         if context.workspace_id != candidate.workspace_id or context.project_id != candidate.project_id:
             raise PermissionError("approval crosses workspace or project boundary")
-        if candidate.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
-            raise ValueError("only accepted knowledge can become policy-critical")
         actual = next(
             (item for item in self._by_hash.values()
              if item.workspace_id == candidate.workspace_id
@@ -547,13 +547,15 @@ class ProjectBrainCore:
         )
         if actual is None or actual.content_hash != candidate.content_hash:
             raise PermissionError("approval candidate is not owned by this project")
+        if actual.state not in {CandidateState.ACCEPTED, CandidateState.CHANGED}:
+            raise ValueError("only accepted knowledge can become policy-critical")
         if not approved:
             return candidate
         self._policy_approvals[(candidate.workspace_id, candidate.project_id, candidate.candidate_id)] = True
         return ResearchCandidate(
-            candidate.candidate_id, candidate.workspace_id, candidate.project_id, candidate.content,
-            candidate.content_hash, candidate.state, candidate.provenance, candidate.confidence,
-            candidate.data_gaps, candidate.conflict_group, candidate.error, True,
+            actual.candidate_id, actual.workspace_id, actual.project_id, actual.content,
+            actual.content_hash, actual.state, actual.provenance, actual.confidence,
+            actual.data_gaps, actual.conflict_group, actual.error, True,
         )
 
     def activate_policy(self, candidate: ResearchCandidate) -> str:

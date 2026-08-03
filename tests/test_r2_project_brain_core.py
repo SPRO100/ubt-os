@@ -160,11 +160,28 @@ def test_supersession_conflict_and_metrics_are_deterministic() -> None:
     second = core.ingest(document("second insight"))
     group = core.mark_conflict(workspace_id=WORKSPACE, project_id=PROJECT, candidate_ids=(first.candidate_id, second.candidate_id))
     assert len(group) == 16
+    assert core.answer(ResearchRequest(WORKSPACE, PROJECT, "insight")).knowledge_ids == ()
     link = core.supersede(workspace_id=WORKSPACE, project_id=PROJECT, candidate_id=second.candidate_id, supersedes_id=first.candidate_id)
     assert link.supersedes_id == first.candidate_id
     metrics = DeterministicMetricsProvider(core).snapshot(workspace_id=WORKSPACE, project_id=PROJECT)
     assert metrics.documents == 2 and metrics.superseded == 1
     assert first.candidate_id not in core.answer(ResearchRequest(WORKSPACE, PROJECT, "insight")).knowledge_ids
+
+
+def test_approval_rejects_stale_or_forged_candidate_after_conflict() -> None:
+    core = ProjectBrainCore()
+    first = core.ingest(document("approval conflict"))
+    second = core.ingest(document("approval conflict other"))
+    core.mark_conflict(workspace_id=WORKSPACE, project_id=PROJECT, candidate_ids=(first.candidate_id, second.candidate_id))
+    forged = type(first)(
+        first.candidate_id, first.workspace_id, first.project_id, first.content,
+        first.content_hash, CandidateState.CHANGED, first.provenance, first.confidence,
+    )
+    with pytest.raises(PermissionError):
+        core.approve_policy_critical(
+            forged, approved=True,
+            context=ApprovalContext("owner", "owner", WORKSPACE, PROJECT, "review", "owner"),
+        )
 
 
 def test_answer_exposes_ids_provenance_confidence_and_honest_data_gaps() -> None:
@@ -257,6 +274,7 @@ def test_migration_28_has_pg16_idempotency_rls_and_guarded_rollback() -> None:
     assert "ownership markers are absent or foreign" in rollback
     assert "NO FORCE ROW LEVEL SECURITY" in migration
     assert "ownership ledger marker is absent or foreign" in migration
+    assert migration.count("NO FORCE ROW LEVEL SECURITY") >= 2
     assert "ownership ledger marker is absent or foreign" in rollback
 
 
