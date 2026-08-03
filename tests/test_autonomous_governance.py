@@ -253,6 +253,8 @@ def test_fail_closed_gate_validator_declares_all_required_contexts() -> None:
     assert module.EXPECTED_REPOSITORY == "SPRO100/ubt-os"
     assert module.EXPECTED_CI_NAME == "CI"
     assert module.EXPECTED_CI_PATH == ".github/workflows/ci.yml"
+    assert module.GITHUB_ACTIONS_APP_ID == 15368
+    assert module.GITHUB_ACTIONS_APP_SLUG == "github-actions"
     assert module.R01_BOOTSTRAP_PR == 63
     assert module.R01_BOOTSTRAP_BRANCH == "codex/r00-spec-traceability"
     assert module.R01_BOOTSTRAP_BASE == (
@@ -282,13 +284,39 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         )
 
     requested = "a" * 40
+    base_sha_for_ci = "c" * 40
+    branch_for_ci = "codex/r00-spec-traceability"
+    pr_link = {
+        "number": 63,
+        "url": "https://api.github.com/repos/SPRO100/ubt-os/pulls/63",
+        "head": {
+            "ref": branch_for_ci,
+            "sha": requested,
+            "repo": {"url": "https://api.github.com/repos/SPRO100/ubt-os"},
+        },
+        "base": {
+            "ref": "codex/repository-first-core",
+            "sha": base_sha_for_ci,
+            "repo": {"url": "https://api.github.com/repos/SPRO100/ubt-os"},
+        },
+    }
+    ci_identity = {
+        "repo": "SPRO100/ubt-os",
+        "branch": branch_for_ci,
+        "pr_number": 63,
+        "pr_base_ref": "codex/repository-first-core",
+        "pr_base_sha": base_sha_for_ci,
+        "trusted_run_ids": {101, 102},
+    }
     actions_runs = [
         {
             "id": 101,
+            "check_suite_id": 1001,
             "event": "push",
             "status": "completed",
             "conclusion": "success",
             "head_sha": requested,
+            "head_branch": branch_for_ci,
             "name": "CI",
             "path": ".github/workflows/ci.yml",
             "run_attempt": 1,
@@ -296,10 +324,13 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         },
         {
             "id": 102,
+            "check_suite_id": 1002,
             "event": "pull_request",
             "status": "completed",
             "conclusion": "success",
             "head_sha": requested,
+            "head_branch": branch_for_ci,
+            "pull_requests": [pr_link],
             "name": "CI",
             "path": ".github/workflows/ci.yml",
             "run_attempt": 1,
@@ -318,7 +349,9 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         ]
         for run in actions_runs
     }
-    assert module.ci_matrix_from_actions_payload(actions_runs, jobs, requested) == {
+    assert module.ci_matrix_from_actions_payload(
+        actions_runs, jobs, requested, **ci_identity
+    ) == {
         "push": complete,
         "pull_request": complete,
     }
@@ -335,13 +368,48 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         ],
         jobs,
         requested,
+        **{**ci_identity, "trusted_run_ids": {99, 101, 102}},
     ) == {"pull_request": complete}
+
+    wrong_branch = json.loads(json.dumps(actions_runs))
+    wrong_branch[0]["head_branch"] = "other-branch"
+    assert module.ci_matrix_from_actions_payload(
+        wrong_branch, jobs, requested, **ci_identity
+    ) == {"pull_request": complete}
+
+    wrong_pr = json.loads(json.dumps(actions_runs))
+    wrong_pr[1]["pull_requests"][0]["number"] = 999
+    assert module.ci_matrix_from_actions_payload(
+        wrong_pr, jobs, requested, **ci_identity
+    ) == {"push": complete}
+
+    wrong_base = json.loads(json.dumps(actions_runs))
+    wrong_base[1]["pull_requests"][0]["base"]["sha"] = "d" * 40
+    assert module.ci_matrix_from_actions_payload(
+        wrong_base, jobs, requested, **ci_identity
+    ) == {"push": complete}
+
+    untrusted_app = {**ci_identity, "trusted_run_ids": {101}}
+    assert module.ci_matrix_from_actions_payload(
+        actions_runs, jobs, requested, **untrusted_app
+    ) == {"push": complete}
 
     audit_comments: dict[int, dict] = {}
 
     def fake_gh_json(endpoint: str) -> dict:
         if endpoint.startswith("repos/SPRO100/ubt-os/actions/runs?"):
             return {"workflow_runs": actions_runs}
+        if "/check-suites/" in endpoint:
+            suite_id = int(endpoint.rsplit("/", 1)[1])
+            return {
+                "id": suite_id,
+                "head_sha": requested,
+                "app": {
+                    "id": 15368,
+                    "slug": "github-actions",
+                    "owner": {"login": "github"},
+                },
+            }
         if "/issues/comments/" in endpoint:
             comment_id = int(endpoint.rsplit("/", 1)[1])
             if comment_id not in audit_comments:
@@ -353,7 +421,15 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         return {"jobs": jobs[(run_id, attempt)]}
 
     monkeypatch.setattr(module, "_gh_json", fake_gh_json)
-    assert module.exact_head_ci_matrix("SPRO100/ubt-os", requested) == {
+    assert module.exact_head_ci_matrix(
+        "SPRO100/ubt-os",
+        requested,
+        **{
+            key: value
+            for key, value in ci_identity.items()
+            if key not in {"repo", "trusted_run_ids"}
+        },
+    ) == {
         "push": complete,
         "pull_request": complete,
     }
@@ -654,7 +730,13 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         )
     audit_comments[first_comment_id] = json.loads(json.dumps(valid_first_comment))
 
-    state = {"branch": "codex/r00-spec-traceability"}
+    state = {
+        "branch": "codex/r00-spec-traceability",
+        "pullRequest": {
+            "base": "codex/repository-first-core",
+            "head": "codex/r00-spec-traceability",
+        },
+    }
     pr = {
         "state": "open",
         "draft": False,
@@ -680,6 +762,14 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_identity(
             pr, remote, {"object": {"sha": "d" * 40}}, state, requested
         )
+    wrong_state_base = json.loads(json.dumps(state))
+    wrong_state_base["pullRequest"]["base"] = "main"
+    with pytest.raises(RuntimeError, match="base ref differs from state"):
+        module.validate_identity(pr, remote, base_remote, wrong_state_base, requested)
+    wrong_state_head = json.loads(json.dumps(state))
+    wrong_state_head["pullRequest"]["head"] = "codex/other"
+    with pytest.raises(RuntimeError, match="head ref differs from state"):
+        module.validate_identity(pr, remote, base_remote, wrong_state_head, requested)
     binding_state = {
         "pullRequest": {
             "number": 63,
@@ -779,6 +869,19 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     assert module.validate_platform_control_state(procedural_state) == (
         "procedural_fail_closed"
     )
+    server_state = json.loads(json.dumps(procedural_state))
+    server_state["repositoryPlatformControl"]["mode"] = "server_enforced"
+    server_state["branchProtection"]["required"] = True
+    server_state["branchProtection"]["verified"] = True
+    assert module.validate_platform_control_state(server_state) == "server_enforced"
+    unsafe_server_state = json.loads(json.dumps(server_state))
+    unsafe_server_state["repositoryPlatformControl"]["directPushesProhibited"] = False
+    with pytest.raises(RuntimeError, match="does not prohibit direct/force pushes"):
+        module.validate_platform_control_state(unsafe_server_state)
+    main_merge_server_state = json.loads(json.dumps(server_state))
+    main_merge_server_state["repositoryPlatformControl"]["mainMergeAuthorized"] = True
+    with pytest.raises(RuntimeError, match="over-authorizes main merge"):
+        module.validate_platform_control_state(main_merge_server_state)
     lying_procedural_state = json.loads(json.dumps(procedural_state))
     lying_procedural_state["branchProtection"]["verified"] = True
     with pytest.raises(RuntimeError, match="must not claim"):
@@ -822,6 +925,7 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         "commit_sha": requested,
         "owner_accepted": False,
         "evidence_boundary": {
+            "level": "E1",
             "production_readiness": "no_go",
             "runtime_evidence_claimed": False,
         },
@@ -829,15 +933,19 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
             {
                 "id": f"R01-AC-{number:02d}",
                 "status": (
-                    "blocked" if number in {7, 8} else "pass"
+                    "blocked" if number in {7, 8, 10} else "pass"
                 ),
                 "disposition": (
                     "pending_exact_head_reaudit"
                     if number == 7
                     else "pending_external_exact_head_attestation"
-                    if number == 8
+                    if number in {8, 10}
                     else None
                 ),
+                "required_level": "E1",
+                "evidence_type": "automated",
+                "artifact": f"evidence-{number}.md",
+                "notes": f"Criterion {number} evidence.",
             }
             for number in range(1, 11)
         ],
@@ -845,6 +953,20 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
     expected_criteria = {f"R01-AC-{number:02d}" for number in range(1, 11)}
     manifest["phase"] = "R0.1"
     module.validate_manifest(manifest, requested, expected_criteria, "R0.1")
+    all_blocked_manifest = json.loads(json.dumps(manifest))
+    for criterion in all_blocked_manifest["criteria"]:
+        criterion["status"] = "blocked"
+        criterion["disposition"] = "pending_external_exact_head_attestation"
+    with pytest.raises(RuntimeError, match="R01-AC-01: unresolved"):
+        module.validate_manifest(
+            all_blocked_manifest, requested, expected_criteria, "R0.1"
+        )
+    missing_metadata = json.loads(json.dumps(manifest))
+    missing_metadata["criteria"][0]["required_level"] = "E2"
+    with pytest.raises(RuntimeError, match="required evidence level mismatch"):
+        module.validate_manifest(
+            missing_metadata, requested, expected_criteria, "R0.1"
+        )
     failed_manifest = json.loads(json.dumps(manifest))
     failed_manifest["criteria"][0]["status"] = "fail"
     with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
@@ -872,6 +994,29 @@ def test_gate_validator_rejects_missing_event_audit_identity_ancestry_and_protec
         module.validate_manifest(
             wrong_phase_manifest, requested, expected_criteria, "R0.1"
         )
+
+    r1_criteria = {f"R1-AC-{number:02d}" for number in range(1, 9)}
+    r1_manifest = json.loads(json.dumps(manifest))
+    r1_manifest["phase"] = "R1"
+    r1_manifest["criteria"] = [
+        {
+            "id": criterion_id,
+            "required_level": "E1",
+            "status": "pass",
+            "evidence_type": "automated",
+            "artifact": "repository-test",
+            "notes": "Repository criterion passed.",
+        }
+        for criterion_id in sorted(r1_criteria)
+    ]
+    module.validate_manifest(r1_manifest, requested, r1_criteria, "R1")
+    blocked_r1 = json.loads(json.dumps(r1_manifest))
+    blocked_r1["criteria"][0]["status"] = "blocked"
+    blocked_r1["criteria"][0]["disposition"] = (
+        "pending_external_exact_head_attestation"
+    )
+    with pytest.raises(RuntimeError, match="unresolved or invalid criterion status"):
+        module.validate_manifest(blocked_r1, requested, r1_criteria, "R1")
 
     registry = json.loads(
         (

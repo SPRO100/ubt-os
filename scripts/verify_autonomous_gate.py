@@ -29,9 +29,16 @@ PLATFORM_MODES = {"server_enforced", "procedural_fail_closed"}
 EXPECTED_REPOSITORY = "SPRO100/ubt-os"
 EXPECTED_CI_NAME = "CI"
 EXPECTED_CI_PATH = ".github/workflows/ci.yml"
+GITHUB_ACTIONS_APP_ID = 15368
+GITHUB_ACTIONS_APP_SLUG = "github-actions"
 R01_BOOTSTRAP_PR = 63
 R01_BOOTSTRAP_BRANCH = "codex/r00-spec-traceability"
 R01_BOOTSTRAP_BASE = "4807f3ef304fdf9d66534fa9d55426042465eef6"
+R01_TERMINAL_PENDING = {
+    "R01-AC-07": "pending_exact_head_reaudit",
+    "R01-AC-08": "pending_external_exact_head_attestation",
+    "R01-AC-10": "pending_external_exact_head_attestation",
+}
 MILESTONE_REGISTRY_PATH = (
     "docs/governance/autonomous-milestone-evidence-registry.json"
 )
@@ -193,6 +200,14 @@ def validate_identity(
     _require(pr["base"]["ref"] == "codex/repository-first-core", "unexpected PR base")
     _require(pr["head"]["sha"] == requested, "PR head differs from requested SHA")
     _require(pr["head"]["ref"] == state["branch"], "PR branch differs from state")
+    _require(
+        state["pullRequest"].get("base") == pr["base"]["ref"],
+        "PR base ref differs from state",
+    )
+    _require(
+        state["pullRequest"].get("head") == pr["head"]["ref"],
+        "PR head ref differs from state",
+    )
     _require(remote["object"]["sha"] == requested, "remote branch head differs")
     _require(
         pr["base"]["sha"] == base_remote["object"]["sha"],
@@ -391,6 +406,15 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
         PROTECTED_BRANCHES,
         "branch-protection branches",
     )
+    _require(
+        control.get("directPushesProhibited") is True
+        and control.get("forcePushesProhibited") is True,
+        "platform control does not prohibit direct/force pushes",
+    )
+    _require(
+        control.get("mainMergeAuthorized") is False,
+        "platform control over-authorizes main merge",
+    )
     if mode == "server_enforced":
         _require(
             branch_protection.get("required") is True
@@ -406,15 +430,6 @@ def validate_platform_control_state(state: dict[str, Any]) -> str:
         _require(
             control.get("exactHeadGateRequired") is True,
             "procedural mode does not require the exact-head gate",
-        )
-        _require(
-            control.get("directPushesProhibited") is True
-            and control.get("forcePushesProhibited") is True,
-            "procedural mode does not prohibit direct/force pushes",
-        )
-        _require(
-            control.get("mainMergeAuthorized") is False,
-            "procedural mode over-authorizes main merge",
         )
     return mode
 
@@ -471,6 +486,13 @@ def ci_matrix_from_actions_payload(
     runs: list[dict[str, Any]],
     jobs_by_attempt: dict[tuple[int, int], list[dict[str, Any]]],
     requested: str,
+    *,
+    repo: str,
+    branch: str,
+    pr_number: int,
+    pr_base_ref: str,
+    pr_base_sha: str,
+    trusted_run_ids: set[int],
 ) -> dict[str, set[str]]:
     latest: dict[str, dict[str, Any]] = {}
     for run in runs:
@@ -479,8 +501,32 @@ def ci_matrix_from_actions_payload(
             continue
         if run.get("head_sha") != requested:
             continue
+        if run.get("head_branch") != branch:
+            continue
         if run.get("name") != EXPECTED_CI_NAME or run.get("path") != EXPECTED_CI_PATH:
             continue
+        if run.get("id") not in trusted_run_ids:
+            continue
+        if event == "pull_request":
+            pull_requests = run.get("pull_requests")
+            if not isinstance(pull_requests, list) or len(pull_requests) != 1:
+                continue
+            linked_pr = pull_requests[0]
+            head = linked_pr.get("head") or {}
+            base = linked_pr.get("base") or {}
+            expected_repo_url = f"https://api.github.com/repos/{repo}"
+            if not (
+                linked_pr.get("number") == pr_number
+                and linked_pr.get("url")
+                == f"https://api.github.com/repos/{repo}/pulls/{pr_number}"
+                and head.get("ref") == branch
+                and head.get("sha") == requested
+                and (head.get("repo") or {}).get("url") == expected_repo_url
+                and base.get("ref") == pr_base_ref
+                and base.get("sha") == pr_base_sha
+                and (base.get("repo") or {}).get("url") == expected_repo_url
+            ):
+                continue
         current = latest.get(event)
         run_key = (
             run.get("updated_at") or run.get("run_started_at") or run.get("created_at") or "",
@@ -514,11 +560,41 @@ def ci_matrix_from_actions_payload(
     return matrix
 
 
-def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
+def exact_head_ci_matrix(
+    repo: str,
+    requested: str,
+    *,
+    branch: str,
+    pr_number: int,
+    pr_base_ref: str,
+    pr_base_sha: str,
+) -> dict[str, set[str]]:
     payload = _gh_json(
         f"repos/{repo}/actions/runs?head_sha={requested}&per_page=100"
     )
     runs = payload.get("workflow_runs", [])
+    trusted_run_ids: set[int] = set()
+    for run in runs:
+        if (
+            run.get("event") not in {"push", "pull_request"}
+            or run.get("head_sha") != requested
+            or run.get("name") != EXPECTED_CI_NAME
+            or run.get("path") != EXPECTED_CI_PATH
+        ):
+            continue
+        suite_id = run.get("check_suite_id")
+        if type(suite_id) is not int or suite_id <= 0:
+            continue
+        suite = _gh_json(f"repos/{repo}/check-suites/{suite_id}")
+        app = suite.get("app") or {}
+        if (
+            suite.get("id") == suite_id
+            and suite.get("head_sha") == requested
+            and app.get("id") == GITHUB_ACTIONS_APP_ID
+            and app.get("slug") == GITHUB_ACTIONS_APP_SLUG
+            and (app.get("owner") or {}).get("login") == "github"
+        ):
+            trusted_run_ids.add(int(run["id"]))
     relevant_attempts = {
         (int(run["id"]), int(run.get("run_attempt", 1)))
         for run in runs
@@ -526,6 +602,7 @@ def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
         and run.get("head_sha") == requested
         and run.get("name") == EXPECTED_CI_NAME
         and run.get("path") == EXPECTED_CI_PATH
+        and run.get("id") in trusted_run_ids
     }
     jobs_by_attempt = {
         (run_id, attempt): _gh_json(
@@ -533,7 +610,17 @@ def exact_head_ci_matrix(repo: str, requested: str) -> dict[str, set[str]]:
         ).get("jobs", [])
         for run_id, attempt in relevant_attempts
     }
-    return ci_matrix_from_actions_payload(runs, jobs_by_attempt, requested)
+    return ci_matrix_from_actions_payload(
+        runs,
+        jobs_by_attempt,
+        requested,
+        repo=repo,
+        branch=branch,
+        pr_number=pr_number,
+        pr_base_ref=pr_base_ref,
+        pr_base_sha=pr_base_sha,
+        trusted_run_ids=trusted_run_ids,
+    )
 
 
 def validate_manifest(
@@ -546,6 +633,7 @@ def validate_manifest(
     _require(manifest.get("commit_sha") == implementation_sha, "manifest SHA mismatch")
     _require(manifest.get("owner_accepted") is False, "owner acceptance is overclaimed")
     boundary = manifest.get("evidence_boundary") or {}
+    _require(boundary.get("level") == "E1", "manifest evidence level mismatch")
     _require(boundary.get("production_readiness") == "no_go", "manifest readiness overclaim")
     _require(boundary.get("runtime_evidence_claimed") is False, "runtime evidence overclaim")
 
@@ -554,17 +642,33 @@ def validate_manifest(
     ids = [criterion.get("id") for criterion in criteria]
     _require(len(ids) == len(set(ids)), "manifest criterion IDs are duplicated")
     _require(set(ids) == expected_criteria, "manifest criterion set is incomplete")
-    allowed_pending = {
-        "pending_external_exact_head_attestation",
-        "pending_exact_head_reaudit",
-    }
+    allowed_pending = R01_TERMINAL_PENDING if milestone == "R0.1" else {}
     for criterion in criteria:
+        _require(isinstance(criterion, dict), "manifest criterion is not an object")
+        criterion_id = criterion.get("id")
+        _require(
+            criterion.get("required_level") == "E1",
+            f"{criterion_id}: required evidence level mismatch",
+        )
+        for field in ("evidence_type", "artifact", "notes"):
+            value = criterion.get(field)
+            _require(
+                isinstance(value, str) and bool(value.strip()),
+                f"{criterion_id}: {field} is missing",
+            )
         status = criterion.get("status")
-        if status == "pass":
-            continue
-        if status == "blocked" and criterion.get("disposition") in allowed_pending:
-            continue
-        raise RuntimeError(f"{criterion.get('id')}: unresolved or invalid criterion status")
+        pending_disposition = allowed_pending.get(criterion_id)
+        if pending_disposition is not None:
+            _require(
+                status == "blocked"
+                and criterion.get("disposition") == pending_disposition,
+                f"{criterion_id}: terminal pending disposition mismatch",
+            )
+        else:
+            _require(
+                status == "pass" and criterion.get("disposition") is None,
+                f"{criterion_id}: unresolved or invalid criterion status",
+            )
 
 
 def _criterion_prefix(milestone: str) -> str:
@@ -734,7 +838,16 @@ def validate(args: argparse.Namespace) -> None:
         base_sha=state["baseSha"],
         require_distinct_publishers=mode == "server_enforced",
     )
-    validate_ci_matrix(exact_head_ci_matrix(args.repo, requested))
+    validate_ci_matrix(
+        exact_head_ci_matrix(
+            args.repo,
+            requested,
+            branch=state["branch"],
+            pr_number=args.pr,
+            pr_base_ref=pr["base"]["ref"],
+            pr_base_sha=pr["base"]["sha"],
+        )
+    )
 
     if mode == "server_enforced":
         for branch in PROTECTED_BRANCHES:
