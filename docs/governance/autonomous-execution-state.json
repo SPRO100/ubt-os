@@ -2,7 +2,7 @@
   "schemaVersion": "1.1",
   "updatedAtUtc": "2026-08-04T00:00:00Z",
   "currentMilestone": "R2",
-  "ralphPhase": "independent_audit",
+  "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r02-project-brain-core",
   "baseSha": "23d20482c7d7ed569d1370253dfa254e268572ad",
   "implementationSha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",

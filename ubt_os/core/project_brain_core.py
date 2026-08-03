@@ -145,7 +145,7 @@ class BrainRun:
             raise ValueError("run identifiers are required")
         if not 1 <= self.time_cap_seconds <= 3600 or not 1 <= self.cost_cap_minor <= 100_000_000:
             raise ValueError("run caps are invalid")
-        if not 0 <= self.spent_minor <= self.cost_cap_minor or self.attempt < 1:
+        if self.spent_minor < 0 or self.attempt < 1:
             raise ValueError("run budget or attempt is invalid")
 
 

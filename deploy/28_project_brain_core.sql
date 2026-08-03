@@ -11,12 +11,14 @@ END
 $role_preflight$;
 
 DO $ledger_guard$
+DECLARE known_marker BOOLEAN;
 BEGIN
-    IF to_regclass('public.r2_migration_28_ownership') IS NOT NULL
-       AND NOT EXISTS (
-           SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = '28'
-       ) THEN
-        RAISE EXCEPTION 'R2 migration 28 refused: foreign or unrecognized ownership ledger';
+    IF to_regclass('public.r2_migration_28_ownership') IS NOT NULL THEN
+        EXECUTE 'SELECT EXISTS (SELECT 1 FROM r2_migration_28_ownership WHERE migration_id = ''28'')'
+            INTO known_marker;
+        IF NOT known_marker THEN
+            RAISE EXCEPTION 'R2 migration 28 refused: foreign or unrecognized ownership ledger';
+        END IF;
     END IF;
 END
 $ledger_guard$;
