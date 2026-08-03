@@ -5,8 +5,8 @@
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r00-spec-traceability",
   "baseSha": "4807f3ef304fdf9d66534fa9d55426042465eef6",
-  "implementationSha": "0085b2c499aafd78731dfe2025be206011629b38",
-  "lastVerifiedSha": "0085b2c499aafd78731dfe2025be206011629b38",
+  "implementationSha": "ea99072c4efc92d47caba290d7da49f8b4a378ac",
+  "lastVerifiedSha": "ea99072c4efc92d47caba290d7da49f8b4a378ac",
   "integrationSha": null,
   "pullRequest": {
     "number": 63,
@@ -33,7 +33,7 @@
       "R01-AC-10"
     ]
   },
-  "iteration": 24,
+  "iteration": 25,
   "milestoneRequirements": [
     "immutable canonical v3/v4 baseline",
     "91 unique traceability requirements",
@@ -55,15 +55,15 @@
     "previousHead": "pass",
     "previousPushCiRun": 30477502902,
     "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "targeted pass: 31 governance tests; ruff and git diff checks passed. Previous full backend/Dashboard/security checks remain recorded below; exact-head CI is required for this remediation.",
+    "remediationLocal": "targeted pass: 32 governance tests; ruff and git diff checks passed. Previous full backend/Dashboard/security checks remain recorded below; exact-head CI is required for this remediation.",
     "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
     "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
     "failedRemediationPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821006624; clean-runner ignored-artifact test assumption",
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pending after GitHub status response-shape remediation",
-    "currentHeadPullRequestCi": "pending after GitHub status response-shape remediation"
+    "currentHeadPushCi": "pending after omitted status SHA regression coverage",
+    "currentHeadPullRequestCi": "pending after omitted status SHA regression coverage"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
