@@ -1,48 +1,48 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T00:00:00Z",
-  "currentMilestone": "R2",
+  "updatedAtUtc": "2026-08-04T06:10:00Z",
+  "currentMilestone": "R3",
   "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r02-project-brain-core",
-  "baseSha": "d55550d808a5e3981809da09fe7b88b70ca2de63",
-  "implementationSha": "8e2a132103bc20b77e785d55b86a7ec9d5422c67",
-  "componentImplementationShas": ["8e2a132103bc20b77e785d55b86a7ec9d5422c67", "0e5dd0222b88f96fac636fea24ac9279161640ee", "a884aac3b9bf89daa87a2c02090102a68f0c3ed4", "ccfa699ca0b112aff22176af8ea3fa9fb2c7ef47", "94ea527da47c5df0839c2384b7625cc63cadf4d0", "f3dc935f6987103a38afcb76632429df5519d509", "0b749b3cd43d0680b10281fe481827ee78be437a", "b7146e2e44979a06155af9949b96c89f58cbd55a", "a689cb719fe202ea506b054fabffaea59cbf4d14", "7a9051d6211a9906b36eaf0596fa96617e7ff000"],
-  "lastVerifiedSha": "7a9051d6211a9906b36eaf0596fa96617e7ff000",
+  "branch": "codex/r03-content-production-core",
+  "baseSha": "441c9089a9fb2921309ad349ffbf54706bae4ba7",
+  "implementationSha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
+  "componentImplementationShas": ["33d80a94a489d4952f0e2fb6336a08cb71ff7133"],
+  "lastVerifiedSha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
   "integrationSha": null,
   "pullRequest": {
-    "number": 67,
-    "url": "https://github.com/SPRO100/ubt-os/pull/67",
+    "number": 70,
+    "url": "https://github.com/SPRO100/ubt-os/pull/70",
     "base": "codex/repository-first-core",
-    "head": "codex/r02-project-brain-core",
+    "head": "codex/r03-content-production-core",
     "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R2-completion-report.md",
-    "manifest": "docs/completion/evidence/R2/manifest.json",
+    "completionReport": "docs/completion/R3-completion-report.md",
+    "manifest": "docs/completion/evidence/R3/manifest.json",
     "criterionIds": [
-      "R2-AC-01",
-      "R2-AC-02",
-      "R2-AC-03",
-      "R2-AC-04",
-      "R2-AC-05",
-      "R2-AC-06",
-      "R2-AC-07"
+      "R3-AC-01",
+      "R3-AC-02",
+      "R3-AC-03",
+      "R3-AC-04",
+      "R3-AC-05",
+      "R3-AC-06",
+      "R3-AC-07"
     ]
   },
   "iteration": 1,
   "milestoneRequirements": [
-    "provider-neutral research, extraction, embedding and index ports",
-    "immutable document, candidate, provenance, confidence and data-gap contracts",
-    "deterministic ingestion outcomes and honest retrieval",
-    "project/workspace isolation with no cross-tenant sharing",
-    "idempotent nightly run state machine with restart/repeat safety",
-    "explicit approval boundary for policy-critical knowledge",
-    "additive PostgreSQL 16 migration and guarded rollback contract"
+    "immutable Blueprint to Master, Revision, Platform Variant and Account Edition lineage",
+    "fail-closed claims, compliance policy and evidence boundaries",
+    "provider-neutral typed text/media/video/storage and experiment ports",
+    "workspace/project/subproject isolation and substantive account uniqueness",
+    "idempotent jobs, duplicate-safe artifacts/cost events and retryable failures",
+    "normalized VideoGenerationProvider quality/speed/cost/moderation observations",
+    "repository-only evidence with no real provider, credentials, deploy or runtime claim"
   ],
   "e1Exclusions": [
-    "R3 and later milestones",
+    "R4 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -59,9 +59,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30862541888",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30862543786",
-    "localR1Targeted": "ruff, compileall and git diff --check pass; pytest blocked by unavailable local pydantic wheel on Python 3.15 beta"
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30885971316",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30885971316",
+    "localR3Targeted": "Python 3.11 targeted R3 tests 12 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
@@ -116,7 +116,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Collect three independent R2 reviews on exact HEAD, remediate any critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core.",
+  "nextStep": "Collect three independent R3 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R4.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

@@ -1,0 +1,24 @@
+{
+  "phase": "R3",
+  "commit_sha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
+  "evidence_head_sha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-04T06:10:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {
+    "level": "E1",
+    "production_readiness": "no_go",
+    "runtime_evidence_claimed": false
+  },
+  "criteria": [
+    {"id": "R3-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Deterministic immutable lineage and workspace/project isolation are tested."},
+    {"id": "R3-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Unsupported claims and prohibited policy fail closed before provider calls."},
+    {"id": "R3-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Closed registry, duplicate idempotency, retry and one cost event are covered."},
+    {"id": "R3-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../ubt_os/core/content_production_core.py", "notes": "Typed provider-neutral ports and allowlisted fake registry reject free-text provider selection."},
+    {"id": "R3-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Video observations normalize duration, format, moderation, quality, speed and money."},
+    {"id": "R3-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Partial provider failures are visible and retryable; fake artifacts are not runtime evidence."},
+    {"id": "R3-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../docs/completion/R3-completion-report.md", "notes": "Report explicitly excludes real providers, runtime, credentials and E2/E3/E4."}
+  ],
+  "blocked_items": ["E2/E3/E4 runtime provider, storage and publication evidence remains deferred by owner."],
+  "owner_accepted": false
+}
