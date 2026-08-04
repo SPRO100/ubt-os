@@ -4,7 +4,7 @@
 
 - implementation SHA: `6eefa73cd8c7da5b40d9ee96b802a71129e64ad9`;
 - branch: `codex/r03-content-production-core`;
-- Draft PR: [#70](https://github.com/SPRO100/ubt-os/pull/70), base `codex/repository-first-core`;
+- PR: [#70](https://github.com/SPRO100/ubt-os/pull/70), ready for review, base `codex/repository-first-core`;
 - E1: PASS at repository level after targeted and exact-head CI;
 - E2/E3/E4: not claimed; real providers, storage, workers, publication and runtime remain deferred;
 - production readiness: **NO-GO**.
