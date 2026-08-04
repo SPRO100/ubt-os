@@ -14,7 +14,7 @@
     "url": "https://github.com/SPRO100/ubt-os/pull/72",
     "base": "codex/repository-first-core",
     "head": "codex/r04-account-fleet-core",
-    "lifecycle": "draft"
+    "lifecycle": "ready"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",

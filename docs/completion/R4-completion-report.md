@@ -4,8 +4,8 @@
 
 - implementation SHA: `c808b0d19e973673f196d1df54058a87cad7ae1e`;
 - branch: `codex/r04-account-fleet-core`;
-- Draft PR: [#72](https://github.com/SPRO100/ubt-os/pull/72), base `codex/repository-first-core`;
-- E1: PASS at repository level after targeted tests, exact-head CI and independent audits;
+- PR: [#72](https://github.com/SPRO100/ubt-os/pull/72), ready for review, base `codex/repository-first-core`;
+- E1: PASS at repository level after targeted tests and exact-head CI; terminal audit attestations remain tracked as pending until the exact-head merge gate;
 - E2/E3/E4: not claimed; real accounts, providers, publication, workers and runtime remain deferred;
 - production readiness: **NO-GO**.
 
