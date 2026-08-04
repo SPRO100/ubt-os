@@ -26,8 +26,9 @@ asset may be selected, replaced, or implemented as a design source.
 | R6-AC-08…10 | V3-DSH-001; V4-GAP-011, V4-C10-001 | R6/C10 | RG-18 | DIR-029 |
 | R6-AC-11 | V3-PHS-008, V3-DEC-005; V4-DEC-005 | R6/C6/C10 | RG-12, RG-18, RG-22 | DIR-007, DIR-022, DIR-029, DIR-031 |
 | R6-AC-14 | V3-API-001, V3-DAT-001; V4-DEC-005 | R1/R6 | RG-02, RG-05, RG-06, RG-12 | DIR-002, DIR-006, DIR-007, DIR-024 |
+| R6-AC-15 | V3-DSH-001; V4-C10-001 | R6/C10 | RG-18 | DIR-029 |
 
-The complete authoritative set is `R6-AC-01` through `R6-AC-14` in
+The complete authoritative set is `R6-AC-01` through `R6-AC-15` in
 `docs/governance/autonomous-milestone-evidence-registry.json`. Criteria may
 not be removed, narrowed, or satisfied by fixtures, mocks, documentation, or
 manual evidence. Any requirement change requires owner approval and a new
