@@ -126,3 +126,13 @@ history. Machine-readable current state is in
 - initial exact-head CI caught mypy boundary errors; subsequent hardening added scope isolation, HMAC signatures, lead tests, deterministic source states and immutable snapshots;
 - E1 only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
 - next: run final targeted/full CI and independent R5 reviews, then merge only into integration and stop before R6.
+
+## ARL-0074 — R5 merged into repository-first integration
+
+- final audited PR head: `b2eb0a8fc321a571b61efbb3fad90729ab6e89eb`;
+- implementation: `06980cd47889ab9e1e6b8ad7488e87ceaa37d71b`;
+- independent specification, architecture/security and testing/evidence audits: PASS; autonomous exact-head gate: PASS;
+- PR #74 merged into `codex/repository-first-core` as `d4f03c4c8975b7adf729ae7c376b080582e07637`;
+- integration CI: `30910088231` PASS;
+- E1 repository-only milestone complete; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
+- next: R6 pending separate owner authorization; do not start R6.

@@ -1,20 +1,20 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T12:20:00Z",
+  "updatedAtUtc": "2026-08-04T12:45:00Z",
   "currentMilestone": "R5",
-  "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r05-attribution-economics-core",
+  "ralphPhase": "milestone_merged",
+  "branch": "codex/repository-first-core",
   "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
   "implementationSha": "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b",
   "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89", "de4b79b149f098cf7da8d5feffa9e8f4021e2695", "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b"],
-  "lastVerifiedSha": "0c33b80311556b12c46b066eabf259b7f5353aa3",
-  "integrationSha": null,
+  "lastVerifiedSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
+  "integrationSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
   "pullRequest": {
     "number": 74,
     "url": "https://github.com/SPRO100/ubt-os/pull/74",
     "base": "codex/repository-first-core",
     "head": "codex/r05-attribution-economics-core",
-    "lifecycle": "draft"
+    "lifecycle": "merged"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
@@ -53,8 +53,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908980850",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908983956",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909363954",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909368217",
+    "integrationCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30910088231",
     "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
@@ -110,7 +111,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Collect independent R5 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R6.",
+  "nextStep": "R5 merged into codex/repository-first-core; R6 is pending and requires a separate owner authorization. Stop before R6.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
