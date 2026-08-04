@@ -194,6 +194,13 @@ def test_idempotency_namespace_isolated_and_video_scope_mismatch_fails() -> None
         run.generate_video(blueprint(), request, idempotency_key="video-2")
     assert exc.value.code is ContentErrorCode.INVALID_BLUEPRINT
 
+    request_a = VideoGenerationRequest("same-video", "ws-1", "project-1", "bp-1", "prompt", 16, 16, 100)
+    request_b = replace(request_a, project_id="project-2")
+    run.generate_video(blueprint(), request_a, idempotency_key="same-video")
+    run.generate_video(replace(blueprint(), project_id="project-2"), request_b, idempotency_key="same-video")
+    video_artifacts = [job.artifact_ids[0] for key, job in run.jobs.items() if key.startswith("video:") and job.state is ContentJobState.SUCCEEDED]
+    assert len(video_artifacts) == 2 and video_artifacts[0] != video_artifacts[1]
+
 
 def test_retry_rejects_changed_scope_fingerprint() -> None:
     run = pipeline(DeterministicTextProvider(fail_attempts=1))
@@ -210,7 +217,7 @@ def test_experiment_has_immutable_hypothesis_and_variants() -> None:
     assert run.create_experiment(experiment) == experiment
     started = run.start_experiment("exp-1", workspace_id="ws-1", project_id="project-1")
     assert started.state is ExperimentState.RUNNING
-    assert run.record_experiment_result(ExperimentResult("exp-1", "a", "ctr", 0.2, datetime(2026, 1, 1, tzinfo=UTC))).value == 0.2
+    assert run.record_experiment_result(ExperimentResult("exp-1", "a", "ctr", 0.2, datetime(2026, 1, 1, tzinfo=UTC), "ws-1", "project-1")).value == 0.2
     assert run.stop_experiment("exp-1", workspace_id="ws-1", project_id="project-1").state is ExperimentState.COMPLETED
     with pytest.raises(ContentProductionError):
         run.create_experiment(replace(experiment, hypothesis="changed"))

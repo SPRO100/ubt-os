@@ -192,6 +192,8 @@ class ExperimentResult:
     metric: str
     value: float
     observed_at: datetime
+    workspace_id: str = ""
+    project_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -551,6 +553,7 @@ class ContentProductionPipeline:
         self.video_results: dict[str, VideoGenerationResult] = {}
         self.video_fingerprints: dict[str, str] = {}
         self.experiment_fingerprints: dict[str, str] = {}
+        self.experiment_results: dict[str, ExperimentResult] = {}
         self.max_attempts = 3
 
     @staticmethod
@@ -681,8 +684,9 @@ class ContentProductionPipeline:
             result = provider.create_job(request, idempotency_key)
             if result.observation.moderation is not ModerationStatus.PASSED:
                 raise ContentProductionError(ContentErrorCode.MODERATION_REJECTED, "video moderation did not pass")
-            artifact_id = self._artifact_id(LineageStage.REVISION, blueprint.blueprint_id, "video:" + idempotency_key)
-            artifact = ContentArtifact(artifact_id, LineageStage.REVISION, self._ensure_blueprint_artifact(blueprint), blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, self._hash_payload(result.artifact_payload), result.artifact_payload, blueprint.claims, (blueprint.blueprint_id, provider.provider_key), platform=blueprint.platform, generation_provider=provider.provider_key, cost=result.observation.final_cost)
+            blueprint_artifact_id = self._ensure_blueprint_artifact(blueprint)
+            artifact_id = self._artifact_id(LineageStage.REVISION, blueprint_artifact_id, "video:" + idempotency_key)
+            artifact = ContentArtifact(artifact_id, LineageStage.REVISION, blueprint_artifact_id, blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, self._hash_payload(result.artifact_payload), result.artifact_payload, blueprint.claims, (blueprint.blueprint_id, provider.provider_key), platform=blueprint.platform, generation_provider=provider.provider_key, cost=result.observation.final_cost)
             self.artifacts[artifact_id] = artifact
             cost_events = tuple(ContentCostEvent(hashlib.sha256(f"{key}:video".encode()).hexdigest(), key, "video", item) for item in (result.observation.final_cost,) if item is not None)
             self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.SUCCEEDED, attempts=1, artifact_ids=(artifact_id,), cost_events=cost_events, scope_key=key, request_fingerprint=video_fingerprint)
@@ -720,8 +724,15 @@ class ContentProductionPipeline:
         return updated
 
     def record_experiment_result(self, result: ExperimentResult) -> ExperimentResult:
-        if result.value != result.value or not result.metric.strip() or result.variant_id.strip() == "":
+        if result.value != result.value or result.value in {float("inf"), float("-inf")} or not result.metric.strip() or result.variant_id.strip() == "":
             raise ValueError("experiment result is invalid")
+        matching = [item for item in self.experiments.values() if item.experiment_id == result.experiment_id and item.workspace_id == result.workspace_id and item.project_id == result.project_id]
+        if not matching or result.variant_id not in matching[0].variant_ids:
+            raise ContentProductionError(ContentErrorCode.INVALID_BLUEPRINT, "experiment result is not bound to a registered variant")
+        key = hashlib.sha256(json.dumps([result.workspace_id, result.project_id, result.experiment_id, result.variant_id, result.metric, result.observed_at.isoformat()], separators=(",", ":")).encode()).hexdigest()
+        if key in self.experiment_results and self.experiment_results[key] != result:
+            raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "experiment result is immutable")
+        self.experiment_results[key] = result
         return result
 
     def stop_experiment(self, experiment_id: str, *, workspace_id: str, project_id: str) -> ContentExperiment:
@@ -766,6 +777,9 @@ class ContentProductionPipeline:
         except ContentProductionError:
             self.jobs[scope_key] = ContentJob(scope_key, idempotency_key, ContentJobState.FAILED_RETRYABLE, attempts=1, error_code=ContentErrorCode.PROVIDER_UNAVAILABLE, error_message="provider execution failed", scope_key=scope_key, request_fingerprint=fingerprint)
             raise
+        except Exception:
+            self.jobs[scope_key] = ContentJob(scope_key, idempotency_key, ContentJobState.FAILED_RETRYABLE, attempts=1, error_code=ContentErrorCode.PROVIDER_UNAVAILABLE, error_message="provider execution failed", scope_key=scope_key, request_fingerprint=fingerprint)
+            raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "provider execution failed", retryable=True) from None
 
     def generate_image(self, blueprint: ContentBlueprint, *, prompt: str, idempotency_key: str, image_provider: str = "test.image") -> str:
         return self._generate_string_artifact(blueprint, prompt, idempotency_key=idempotency_key, kind="image", provider_key=image_provider)
