@@ -1,0 +1,121 @@
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from ubt_os.api.money_contracts import Money
+from ubt_os.core.attribution_economics_core import (
+    AttributionDisposition,
+    AttributionEvent,
+    AttributionEventType,
+    AttributionLedger,
+    BoundedRedirector,
+    EconomicsEvent,
+    EconomicsLedger,
+    EconomicsStatus,
+    OpexCategory,
+    RedirectRequest,
+    SourceCatalog,
+)
+from ubt_os.core.monetization import MonetizationRegistry
+from ubt_os.core.source_adapters import SourceCapability, SourceKind
+
+
+NOW = datetime(2026, 8, 4, tzinfo=UTC)
+
+
+def _event(event_id: str, event_type: AttributionEventType = AttributionEventType.CLICK, **kwargs):
+    return AttributionEvent(
+        event_id=event_id,
+        event_type=event_type,
+        occurred_at=kwargs.pop("occurred_at", NOW),
+        workspace_id="w1",
+        project_id=kwargs.pop("project_id", "p1"),
+        campaign_id=kwargs.pop("campaign_id", "c1"),
+        source_id=kwargs.pop("source_id", "s1"),
+        offer_id=kwargs.pop("offer_id", "o1"),
+        **kwargs,
+    )
+
+
+def test_attribution_lineage_window_and_last_qualified_click() -> None:
+    ledger = AttributionLedger()
+    old = _event("click-old", occurred_at=NOW - timedelta(days=31))
+    recent = _event("click-new", occurred_at=NOW - timedelta(hours=2), click_id="cid")
+    assert ledger.append(old).accepted
+    assert ledger.append(recent).accepted
+    assert ledger.resolve_attribution(
+        project_id="p1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+    ) == recent
+    assert recent.disposition is AttributionDisposition.UNKNOWN
+
+
+def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
+    ledger = AttributionLedger()
+    paid = _event("paid", AttributionEventType.PAID, amount=Money(amount=10, scale=0, currency="USD"))
+    assert ledger.append(paid).accepted
+    assert ledger.append(paid).duplicate
+    reversal = _event("reverse", AttributionEventType.REVERSAL, reversal_of="paid")
+    assert ledger.append(reversal).accepted
+    cross = _event("cross", AttributionEventType.REVERSAL, project_id="p2", reversal_of="paid")
+    assert ledger.append(cross).reason == "project_scope_mismatch"
+
+
+def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
+    ledger = AttributionLedger()
+    redirector = BoundedRedirector(ledger)
+    request = RedirectRequest(
+        event_id="click-1",
+        target_url="https://example.test/offer",
+        allowed_hosts=frozenset({"example.test"}),
+        occurred_at=NOW,
+        workspace_id="w1",
+        project_id="p1",
+        campaign_id="c1",
+        source_id="s1",
+        offer_id="o1",
+        click_id="cid",
+        utm=(("utm_source", "source"), ("ignored", "x")),
+    )
+    result = redirector.capture(request)
+    assert result.accepted and result.location == "https://example.test/offer?utm_source=source"
+    denied = redirector.capture(replace(request, target_url="https://evil.test"))
+    assert denied.reason == "target_host_not_allowlisted"
+
+
+@pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
+def test_currency_storage_and_profit_totals_are_explicit(currency: str) -> None:
+    ledger = EconomicsLedger()
+    assert ledger.append(EconomicsEvent("rev-" + currency, "p1", NOW, Money(amount=500, scale=0, currency=currency), "revenue")).accepted
+    assert ledger.append(EconomicsEvent("cost-" + currency, "p1", NOW, Money(amount=2, scale=0, currency=currency), "cost")).accepted
+    totals = ledger.totals("p1")[currency]
+    assert totals.profit == Money(amount=498, scale=0, currency=currency)
+
+
+def test_owner_time_and_global_opex_are_not_allocated_by_default() -> None:
+    ledger = EconomicsLedger()
+    assert ledger.append(EconomicsEvent("owner", "p1", NOW, Money(amount=100, scale=0, currency="USD"), "cost", opex_category=OpexCategory.OWNER_TIME)).accepted
+    assert ledger.append(EconomicsEvent("server", "p1", NOW, Money(amount=25, scale=0, currency="USD"), "cost", opex_category=OpexCategory.SERVER_RUNTIME, allocate_to_project=False)).accepted
+    assert ledger.totals("p1") == {}
+    assert ledger.totals("p1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
+
+
+def test_source_catalog_fallback_and_all_kinds() -> None:
+    assert SourceCatalog.choose_capability(frozenset({SourceCapability.API, SourceCapability.CSV})) is SourceCapability.API
+    assert SourceCatalog.choose_capability(frozenset({SourceCapability.S2S_POSTBACK, SourceCapability.WEBHOOK})) is SourceCapability.S2S_POSTBACK
+    assert SourceCatalog.all_source_kinds() == frozenset(SourceKind)
+
+
+def test_monetization_registry_is_provider_neutral_and_versioned() -> None:
+    registry = MonetizationRegistry()
+    assert len(registry.model_keys) == 11
+    assert registry.resolve("CPL").version == 1
+    with pytest.raises(LookupError):
+        registry.resolve("whop")
+
+
+def test_unknown_partial_correction_reversal_are_honest() -> None:
+    ledger = EconomicsLedger()
+    assert ledger.append(EconomicsEvent("e1", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue")).accepted
+    assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1")).accepted
+    assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue")).reason == "event_id_conflict"
