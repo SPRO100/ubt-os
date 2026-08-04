@@ -56,7 +56,7 @@ def test_attribution_lineage_window_and_last_qualified_click() -> None:
     assert ledger.append(old).accepted
     assert ledger.append(recent).accepted
     assert ledger.resolve_attribution(
-        project_id="p1", workspace_id="w1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+        project_id="p1", workspace_id="w1", market_id="unknown", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
     ) == recent
     assert recent.disposition is AttributionDisposition.LAST_QUALIFIED_CLICK
 
@@ -66,7 +66,7 @@ def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
     paid = _event("paid", AttributionEventType.PAID, amount=Money(amount=10, scale=0, currency="USD"))
     assert ledger.append(paid).accepted
     assert ledger.append(paid).duplicate
-    reversal = _event("reverse", AttributionEventType.REVERSAL, reversal_of="paid")
+    reversal = _event("reverse", AttributionEventType.REVERSAL, reversal_of="paid", amount=Money(amount=10, scale=0, currency="USD"))
     assert ledger.append(reversal).accepted
     cross = _event("cross", AttributionEventType.REVERSAL, project_id="p2", reversal_of="paid")
     assert ledger.append(cross).reason == "project_scope_mismatch"
@@ -77,8 +77,11 @@ def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
     cross_correction = _event("cross-correction", AttributionEventType.CONVERSION, market_id="m2", correction_of="paid")
     assert ledger.append(cross_correction).reason == "project_scope_mismatch"
     assert ledger.resolve_attribution_result(
-        project_id="p1", workspace_id="w1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+        project_id="p1", workspace_id="w1", market_id="unknown", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
     ).disposition is AttributionDisposition.UNKNOWN
+    non_paid = _event("non-paid", AttributionEventType.CONVERSION)
+    assert ledger.append(non_paid).accepted
+    assert ledger.append(_event("bad-reverse", AttributionEventType.REVERSAL, reversal_of="non-paid", amount=None)).reason == "reversal_target_not_paid"
 
 
 @pytest.mark.parametrize(
@@ -129,7 +132,9 @@ def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
     )
     request = replace(request, signature=redirector.sign(request))
     result = redirector.capture(request)
-    assert result.accepted and result.location == "https://example.test/offer?utm_source=source"
+    assert result.accepted and result.location == "https://example.test/offer?utm_source=source" and result.event_id is None
+    assert redirector.capture(replace(request, utm=(("utm_source", "tampered"),))).reason == "signed_input_required"
+    assert redirector.capture(replace(request, expires_at=NOW + timedelta(minutes=1))).reason == "signed_input_required"
     denied = redirector.capture(replace(request, target_url="https://evil.test"))
     assert denied.reason == "target_host_not_allowlisted"
     assert redirector.capture(replace(request, signed=False)).reason == "signed_input_required"
@@ -142,6 +147,27 @@ def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
     expired = replace(request, event_id="expired", expires_at=NOW - timedelta(seconds=1))
     expired = replace(expired, signature=redirector.sign(expired))
     assert redirector.capture(expired).reason == "signature_expired"
+
+
+def test_r5_signing_keys_and_bounded_lead_inputs() -> None:
+    with pytest.raises(ValueError, match="32 bytes"):
+        AttributionLedger(signing_key=b"short")
+    with pytest.raises(ValueError, match="32 bytes"):
+        BoundedRedirector(AttributionLedger(signing_key=KEY), allowed_hosts=frozenset({"example.test"}), signing_key=b"short")
+    with pytest.raises(ValueError, match="metadata"):
+        LeadCapture(
+            capture_id="lead",
+            capture_type=AttributionEventType.INBOUND_MESSAGE_RECEIVED,
+            occurred_at=NOW,
+            workspace_id="w1",
+            project_id="p1",
+            market_id="m1",
+            campaign_id="c1",
+            source_id="s1",
+            offer_id="o1",
+            contact_reference="contact",
+            metadata=(("k", "x" * 257),),
+        )
 
 
 @pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
@@ -210,3 +236,4 @@ def test_unknown_partial_correction_reversal_are_honest() -> None:
     assert ledger.append(EconomicsEvent("bad", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "other", **fields)).reason == "unknown_economics_kind"
     assert ledger.append(EconomicsEvent("unknown", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.UNKNOWN, **fields)).reason == "unknown_economics_status"
     assert ledger.append(EconomicsEvent("bad-reversal", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1", **fields)).reason == "reversal_amount_mismatch"
+    assert ledger.append(EconomicsEvent("bad-correction", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.CORRECTION, correction_of="e1", **fields)).reason == "correction_amount_mismatch"

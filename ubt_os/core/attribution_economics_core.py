@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -83,8 +84,13 @@ class LeadCapture:
             AttributionEventType.APPLICATION_RECEIVED,
         }:
             raise ValueError("unsupported lead capture type")
-        if not all(value.strip() for value in (self.capture_id, self.workspace_id, self.project_id, self.market_id, self.contact_reference)):
+        required = (self.capture_id, self.workspace_id, self.project_id, self.market_id, self.campaign_id, self.source_id, self.offer_id, self.contact_reference)
+        if not all(value.strip() for value in required):
             raise ValueError("lead capture lineage is required")
+        if any(len(value) > 256 for value in required) or (self.nonce is not None and len(self.nonce) > 128) or (self.rate_key is not None and len(self.rate_key) > 256):
+            raise ValueError("lead capture field too long")
+        if len(self.metadata) > 32 or any(len(key) > 64 or len(value) > 256 for key, value in self.metadata):
+            raise ValueError("lead capture metadata too large")
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,8 +186,13 @@ class AttributionLedger:
         if event.is_bot or event.is_internal or event.is_test:
             return IngestResult(accepted=False, reason="excluded_traffic", event=event)
         if event.event_type is AttributionEventType.REVERSAL:
-            if not event.reversal_of or event.reversal_of not in self._events:
+            if event.correction_of or not event.reversal_of or event.reversal_of not in self._events:
                 return IngestResult(accepted=False, reason="reversal_target_missing", event=event)
+            original = self._events[event.reversal_of]
+            if original.event_type not in {AttributionEventType.PAID, AttributionEventType.PAYOUT}:
+                return IngestResult(accepted=False, reason="reversal_target_not_paid", event=event)
+        elif event.reversal_of:
+            return IngestResult(accepted=False, reason="reversal_type_mismatch", event=event)
         if event.correction_of and event.correction_of not in self._events:
             return IngestResult(accepted=False, reason="correction_target_missing", event=event)
         target_id = event.reversal_of or event.correction_of
@@ -197,6 +208,10 @@ class AttributionLedger:
                 or original.offer_id != event.offer_id
             ):
                 return IngestResult(accepted=False, reason="project_scope_mismatch", event=event)
+            if event.event_type is AttributionEventType.REVERSAL and (
+                original.amount is None or event.amount is None or original.amount != event.amount
+            ):
+                return IngestResult(accepted=False, reason="reversal_amount_mismatch", event=event)
         self._events[event.event_id] = event
         return IngestResult(accepted=True, event=event)
 
@@ -272,7 +287,7 @@ class AttributionLedger:
         project_id: str,
         *,
         workspace_id: str,
-        market_id: str | None = None,
+        market_id: str,
         subproject_id: str | None = None,
     ) -> tuple[AttributionEvent, ...]:
         return tuple(
@@ -280,7 +295,7 @@ class AttributionLedger:
             for item in self.events
             if item.project_id == project_id
             and (workspace_id is None or item.workspace_id == workspace_id)
-            and (market_id is None or item.market_id == market_id)
+            and item.market_id == market_id
             and (subproject_id is None or item.subproject_id == subproject_id)
         )
 
@@ -289,7 +304,7 @@ class AttributionLedger:
         *,
         project_id: str,
         workspace_id: str,
-        market_id: str | None = None,
+        market_id: str,
         subproject_id: str | None = None,
         occurred_at: datetime,
         campaign_id: str,
@@ -304,7 +319,7 @@ class AttributionLedger:
             if item.event_type is AttributionEventType.CLICK
             and item.project_id == project_id
             and (workspace_id is None or item.workspace_id == workspace_id)
-            and (market_id is None or item.market_id == market_id)
+            and item.market_id == market_id
             and (subproject_id is None or item.subproject_id == subproject_id)
             and item.campaign_id == campaign_id
             and item.source_id == source_id
@@ -336,7 +351,7 @@ class AttributionLedger:
                     for item in self.events
                     if item.project_id == project_id
                     and (workspace_id is None or item.workspace_id == workspace_id)
-                    and (market_id is None or item.market_id == market_id)
+                    and item.market_id == market_id
                     and (subproject_id is None or item.subproject_id == subproject_id)
                     and item.campaign_id == campaign_id
                     and item.source_id == source_id
@@ -414,6 +429,8 @@ class BoundedRedirector:
     ) -> None:
         self._ledger = ledger
         self._allowed_hosts = frozenset(item.lower() for item in allowed_hosts)
+        if len(signing_key) < 32:
+            raise ValueError("signing key must be at least 32 bytes")
         self._signing_key = signing_key
         self._max_signature_age_seconds = max_signature_age_seconds
         self._max_url_length = max_url_length
@@ -490,11 +507,11 @@ class BoundedRedirector:
         )
         result = self._ledger.append(event)
         if not result.accepted:
-            return RedirectResult(False, reason=result.reason, event_id=event.event_id)
+            return RedirectResult(False, reason=result.reason)
         if request.nonce:
             self._nonces.add(request.nonce)
         self._rate_counts[rate_key] = self._rate_counts.get(rate_key, 0) + 1
-        return RedirectResult(True, location=location, event_id=event.event_id)
+        return RedirectResult(True, location=location)
 
     def sign(self, request: RedirectRequest) -> str:
         return hmac.new(self._signing_key, self._signature_material(request), hashlib.sha256).hexdigest()
@@ -505,20 +522,33 @@ class BoundedRedirector:
 
     @staticmethod
     def _signature_material(request: RedirectRequest) -> bytes:
-        return "|".join(
-            (
-                request.event_id,
-                request.target_url,
-                request.click_id or "",
-                request.nonce or "",
-                request.workspace_id,
-                request.project_id,
-                request.market_id,
-                request.campaign_id,
-                request.source_id,
-                request.offer_id,
-            )
-        ).encode("utf-8")
+        payload = {
+            "event_id": request.event_id,
+            "target_url": request.target_url,
+            "allowed_hosts": sorted(request.allowed_hosts),
+            "occurred_at": _as_utc(request.occurred_at).isoformat(),
+            "workspace_id": request.workspace_id,
+            "project_id": request.project_id,
+            "market_id": request.market_id,
+            "campaign_id": request.campaign_id,
+            "source_id": request.source_id,
+            "offer_id": request.offer_id,
+            "click_id": request.click_id,
+            "utm": sorted(request.utm),
+            "creative_revision_id": request.creative_revision_id,
+            "platform_variant_id": request.platform_variant_id,
+            "account_edition_id": request.account_edition_id,
+            "is_bot": request.is_bot,
+            "is_internal": request.is_internal,
+            "is_test": request.is_test,
+            "signed": request.signed,
+            "link_active": request.link_active,
+            "target_status": request.target_status,
+            "nonce": request.nonce,
+            "rate_key": request.rate_key,
+            "expires_at": _as_utc(request.expires_at).isoformat() if request.expires_at else None,
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 class SourceAdapterPort(Protocol):
@@ -684,6 +714,10 @@ class EconomicsLedger:
             return IngestResult(False, reason="unknown_economics_kind")
         if event.status is EconomicsStatus.UNKNOWN:
             return IngestResult(False, reason="unknown_economics_status")
+        if event.status is EconomicsStatus.CORRECTION and (not event.correction_of or event.reversal_of):
+            return IngestResult(False, reason="correction_reference_required")
+        if event.status is EconomicsStatus.REVERSAL and (not event.reversal_of or event.correction_of):
+            return IngestResult(False, reason="reversal_reference_required")
         existing = self._events.get(event.event_id)
         if existing is not None:
             return IngestResult(existing == event, duplicate=existing == event, reason=None if existing == event else "event_id_conflict")
@@ -708,6 +742,13 @@ class EconomicsLedger:
                 or original.amount != event.amount
             ):
                 return IngestResult(False, reason="reversal_amount_mismatch")
+            if event.status is EconomicsStatus.CORRECTION and (
+                original.kind != event.kind
+                or original.amount.currency != event.amount.currency
+                or original.amount.scale != event.amount.scale
+                or original.amount != event.amount
+            ):
+                return IngestResult(False, reason="correction_amount_mismatch")
             if event.status is EconomicsStatus.CORRECTION:
                 self._superseded.add(target)
         if event.opex_category is OpexCategory.OWNER_TIME:
