@@ -44,11 +44,11 @@ def account(account_id: str = "account-1", **kwargs: object) -> AccountRecord:
     )
 
 
-def setup_core(*, asynchronous: bool = True, fail_once: bool = False) -> tuple[AccountFleet, CalendarCore, PublicationCore, FakePublicationAdapter]:
+def setup_core(*, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout") -> tuple[AccountFleet, CalendarCore, PublicationCore, FakePublicationAdapter]:
     fleet = AccountFleet()
     fleet.register(account())
     registry = PublicationAdapterRegistry()
-    adapter = FakePublicationAdapter(asynchronous=asynchronous, fail_once=fail_once)
+    adapter = FakePublicationAdapter(asynchronous=asynchronous, fail_once=fail_once, failure_message=failure_message)
     registry.register(adapter)
     calendar = CalendarCore()
     return fleet, calendar, PublicationCore(fleet=fleet, calendar=calendar, adapters=registry), adapter
@@ -108,6 +108,14 @@ def test_idempotency_replay_is_safe_and_fingerprint_mismatch_fails_closed() -> N
         core.create_draft(request("different", key="same-key"))
 
 
+def test_publication_id_cannot_be_reused_across_scopes_or_idempotency_keys() -> None:
+    _fleet, _calendar, core, _adapter = setup_core()
+    core.create_draft(request("same-publication", key="first"))
+    with pytest.raises(DuplicatePublicationError):
+        core.create_draft(request("same-publication", key="second"))
+    assert core.get("same-publication", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).request.idempotency_key == "first"
+
+
 def test_sync_adapter_confirms_once_and_cannot_be_reprocessed() -> None:
     _fleet, _calendar, core, adapter = setup_core(asynchronous=False)
     draft = core.create_draft(request())
@@ -150,6 +158,16 @@ def test_calendar_caps_conflicts_pause_and_stagger_are_deterministic() -> None:
         core.schedule(third.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=policy)
 
 
+def test_calendar_reschedule_replaces_slot_deterministically() -> None:
+    _fleet, calendar, core, _adapter = setup_core()
+    draft = core.create_draft(request("reschedule"))
+    first = core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
+    second = core.reschedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW + timedelta(hours=2), policy=CalendarPolicy(daily_cap=3))
+    assert second.state is PublicationState.SCHEDULED
+    assert second.scheduled_for == NOW + timedelta(hours=2)
+    assert calendar.slot(draft.request.publication_id).scheduled_for != first.scheduled_for  # type: ignore[union-attr]
+
+
 @pytest.mark.parametrize("size", [1, 10, 100, 1_000])
 def test_fleet_scale_is_configurable_with_pagination_batching_and_isolation(size: int) -> None:
     fleet = AccountFleet()
@@ -171,9 +189,20 @@ def test_health_safety_and_quota_states_bound_publication() -> None:
     fleet.register(limited)
     fleet.register(warmup)
     assert not limited.publishable
-    assert warmup.publishable
+    assert not warmup.publishable
     fleet.update(replace_account(warmup, safety=AccountSafetyState.MANUAL_REVIEW))
     assert not fleet.get("warmup", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).publishable
+
+
+def test_rate_limited_accounts_fail_closed() -> None:
+    fleet, _calendar, core, adapter = setup_core()
+    fleet.update(replace_account(account(), safety=AccountSafetyState.RATE_LIMITED))
+    draft = core.create_draft(request())
+    core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
+    core.queue_due(now=NOW)
+    with pytest.raises(CapabilityViolation):
+        core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+    assert adapter.create_calls == 0
 
 
 def replace_account(account_value: AccountRecord, **changes: object) -> AccountRecord:
@@ -183,7 +212,7 @@ def replace_account(account_value: AccountRecord, **changes: object) -> AccountR
 
 
 def test_retryable_provider_failure_is_visible_and_retry_does_not_duplicate() -> None:
-    fleet, _calendar, core, adapter = setup_core(asynchronous=False, fail_once=True)
+    fleet, _calendar, core, adapter = setup_core(asynchronous=False, fail_once=True, failure_message="token=secret-value")
     draft = core.create_draft(request())
     core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
     core.queue_due(now=NOW)
@@ -194,6 +223,32 @@ def test_retryable_provider_failure_is_visible_and_retry_does_not_duplicate() ->
     assert confirmed.state is PublicationState.CONFIRMED
     assert adapter.create_calls == 2
     assert fleet.get("account-1", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).used_today == 1
+
+
+def test_retry_limit_is_bounded_and_provider_error_is_scrubbed() -> None:
+    fleet, _calendar, core, adapter = setup_core(asynchronous=False, fail_once=True, failure_message="token=secret-value")
+    draft = core.create_draft(request())
+    core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
+    core.queue_due(now=NOW)
+    failed = core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+    assert failed.error_message and "secret-value" not in failed.error_message and "[REDACTED]" in failed.error_message
+    assert failed.attempts == 1
+    assert core.retry(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.QUEUED
+    assert core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.CONFIRMED
+    assert adapter.create_calls == 2 and fleet.get("account-1", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).used_today == 1
+
+
+def test_snapshot_restore_preserves_pending_lifecycle_and_idempotency() -> None:
+    _fleet, _calendar, core, adapter = setup_core()
+    draft = core.create_draft(request("restart"))
+    core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
+    core.queue_due(now=NOW)
+    pending = core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+    restored = PublicationCore.from_snapshot(core.snapshot(), adapters=core.adapters)
+    assert restored.create_draft(request("restart")) == pending
+    confirmed = restored.process("restart", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+    assert confirmed.state is PublicationState.CONFIRMED
+    assert adapter.create_calls == 1 and adapter.poll_calls == 1
 
 
 def test_pending_publication_can_be_canceled_only_through_capable_adapter() -> None:

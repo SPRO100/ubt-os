@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator, Mapping
+import re
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 
 class PublicationCoreError(ValueError):
@@ -78,8 +79,35 @@ class AccountRecord:
     def publishable(self) -> bool:
         return (
             self.health in {AccountHealth.HEALTHY, AccountHealth.DEGRADED}
-            and self.safety not in {AccountSafetyState.PAUSED, AccountSafetyState.MANUAL_REVIEW}
+            and self.safety is AccountSafetyState.NORMAL
             and (self.daily_quota is None or self.used_today < self.daily_quota)
+        )
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "account_id": self.account_id,
+            "workspace_id": self.workspace_id,
+            "project_id": self.project_id,
+            "subproject_id": self.subproject_id,
+            "capabilities": sorted(self.capabilities),
+            "health": self.health.value,
+            "safety": self.safety.value,
+            "daily_quota": self.daily_quota,
+            "used_today": self.used_today,
+        }
+
+    @classmethod
+    def from_snapshot(cls, value: Mapping[str, object]) -> AccountRecord:
+        return cls(
+            account_id=str(value["account_id"]),
+            workspace_id=str(value["workspace_id"]),
+            project_id=str(value["project_id"]),
+            subproject_id=str(value["subproject_id"]) if value.get("subproject_id") is not None else None,
+            capabilities=frozenset(str(item) for item in cast(Iterable[object], value["capabilities"])),
+            health=AccountHealth(str(value["health"])),
+            safety=AccountSafetyState(str(value["safety"])),
+            daily_quota=int(str(value["daily_quota"])) if value.get("daily_quota") is not None else None,
+            used_today=int(str(value["used_today"])),
         )
 
 
@@ -120,8 +148,15 @@ class AccountFleet:
         return account
 
     def update(self, account: AccountRecord) -> AccountRecord:
-        if account.account_id not in self._accounts:
+        existing = self._accounts.get(account.account_id)
+        if existing is None:
             raise BoundaryViolation("account is not registered")
+        if (existing.workspace_id, existing.project_id, existing.subproject_id) != (
+            account.workspace_id,
+            account.project_id,
+            account.subproject_id,
+        ):
+            raise BoundaryViolation("account boundary is immutable")
         self._accounts[account.account_id] = account
         return account
 
@@ -199,8 +234,18 @@ class AccountFleet:
     def _check_scope(account: AccountRecord, workspace_id: str, project_id: str, subproject_id: str | None) -> None:
         if account.workspace_id != workspace_id or account.project_id != project_id:
             raise BoundaryViolation("account scope mismatch")
-        if subproject_id is not None and account.subproject_id != subproject_id:
+        if account.subproject_id != subproject_id:
             raise BoundaryViolation("account subproject mismatch")
+
+    def snapshot(self) -> tuple[dict[str, object], ...]:
+        return tuple(account.snapshot() for account in sorted(self._accounts.values(), key=lambda item: item.account_id))
+
+    @classmethod
+    def from_snapshot(cls, values: Iterable[Mapping[str, object]]) -> AccountFleet:
+        fleet = cls()
+        for value in values:
+            fleet.register(AccountRecord.from_snapshot(value))
+        return fleet
 
 
 class PublicationState(StrEnum):
@@ -313,6 +358,20 @@ class PublicationAdapter(Protocol):
 
     def cancel(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool: ...
 
+    def validate_connection(self, connection: Mapping[str, object]) -> bool: ...
+
+    def fetch_capabilities(self, connection: Mapping[str, object]) -> PublicationCapabilities: ...
+
+    def fetch_status(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation: ...
+
+    def fetch_post_id(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> str | None: ...
+
+    def fetch_metrics(self, request: PublicationRequest, account: AccountRecord) -> Mapping[str, object]: ...
+
+    def refresh_credentials(self, connection: Mapping[str, object]) -> bool: ...
+
+    def normalize_error(self, error: Exception) -> tuple[str, bool]: ...
+
 
 class PublicationAdapterRegistry:
     def __init__(self) -> None:
@@ -395,6 +454,15 @@ class CalendarCore:
             candidate += timedelta(minutes=policy.interval_minutes)
         raise PublicationCoreError("calendar conflict search exceeded bounded attempts")
 
+    def reschedule(self, request: PublicationRequest, *, desired_for: datetime, policy: CalendarPolicy, account_ordinal: int = 0) -> datetime:
+        previous = self._slots.pop(request.publication_id, None)
+        try:
+            return self.plan(request, desired_for=desired_for, policy=policy, account_ordinal=account_ordinal)
+        except Exception:
+            if previous is not None:
+                self._slots[request.publication_id] = previous
+            raise
+
     def slot(self, publication_id: str) -> CalendarSlot | None:
         return self._slots.get(publication_id)
 
@@ -404,23 +472,71 @@ class CalendarCore:
             for slot in self._slots.values()
             if slot.workspace_id == request.workspace_id
             and slot.project_id == request.project_id
-            and slot.subproject_id == request.subproject_id
             and slot.scheduled_for.date() == day
         )
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "paused": [list(item) for item in sorted(self._paused, key=str)],
+            "slots": [
+                {
+                    "slot_id": slot.slot_id,
+                    "workspace_id": slot.workspace_id,
+                    "project_id": slot.project_id,
+                    "subproject_id": slot.subproject_id,
+                    "account_id": slot.account_id,
+                    "publication_id": slot.publication_id,
+                    "scheduled_for": slot.scheduled_for.isoformat(),
+                }
+                for slot in sorted(self._slots.values(), key=lambda item: item.publication_id)
+            ],
+        }
+
+    @classmethod
+    def from_snapshot(cls, value: Mapping[str, object]) -> CalendarCore:
+        calendar = cls()
+        for paused in cast(Iterable[Iterable[object]], value.get("paused", [])):
+            scope = tuple(paused)
+            if len(scope) != 3:
+                raise ValueError("calendar paused scope is invalid")
+            calendar._paused.add((str(scope[0]), str(scope[1]), str(scope[2]) if scope[2] is not None else None))
+        for raw in cast(Iterable[Mapping[str, object]], value.get("slots", [])):
+            item = dict(raw)
+            slot = CalendarSlot(
+                slot_id=str(item["slot_id"]),
+                workspace_id=str(item["workspace_id"]),
+                project_id=str(item["project_id"]),
+                subproject_id=str(item["subproject_id"]) if item.get("subproject_id") is not None else None,
+                account_id=str(item["account_id"]),
+                publication_id=str(item["publication_id"]),
+                scheduled_for=datetime.fromisoformat(str(item["scheduled_for"])),
+            )
+            if slot.publication_id in calendar._slots:
+                raise DuplicatePublicationError("calendar snapshot contains duplicate publication")
+            calendar._slots[slot.publication_id] = slot
+        return calendar
 
 
 class PublicationCore:
     """Lifecycle orchestrator with replay-safe in-memory repository semantics."""
 
-    def __init__(self, *, fleet: AccountFleet, calendar: CalendarCore, adapters: PublicationAdapterRegistry) -> None:
+    def __init__(self, *, fleet: AccountFleet, calendar: CalendarCore, adapters: PublicationAdapterRegistry, max_attempts: int = 3) -> None:
+        if not 1 <= max_attempts <= 10:
+            raise ValueError("max_attempts is outside the bounded range")
         self.fleet = fleet
         self.calendar = calendar
         self.adapters = adapters
+        self.max_attempts = max_attempts
         self._publications: dict[str, PublicationRecord] = {}
         self._idempotency: dict[str, tuple[str, str]] = {}
 
     def create_draft(self, request: PublicationRequest) -> PublicationRecord:
         fingerprint = self._fingerprint(request)
+        existing_publication = self._publications.get(request.publication_id)
+        if existing_publication is not None:
+            if existing_publication.request.idempotency_key == request.idempotency_key and self._fingerprint(existing_publication.request) == fingerprint:
+                return existing_publication
+            raise DuplicatePublicationError("publication_id is already registered")
         existing = self._idempotency.get(request.idempotency_key)
         if existing is not None:
             existing_id, existing_fingerprint = existing
@@ -461,6 +577,15 @@ class PublicationCore:
         self._publications[publication_id] = updated
         return updated
 
+    def reschedule(self, publication_id: str, *, workspace_id: str, project_id: str, subproject_id: str | None, desired_for: datetime, policy: CalendarPolicy, account_ordinal: int = 0) -> PublicationRecord:
+        record = self.get(publication_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
+        if record.state is not PublicationState.SCHEDULED:
+            raise InvalidPublicationTransition("only scheduled publications can be rescheduled")
+        scheduled_for = self.calendar.reschedule(record.request, desired_for=desired_for, policy=policy, account_ordinal=account_ordinal)
+        updated = replace(record, scheduled_for=scheduled_for)
+        self._publications[publication_id] = updated
+        return updated
+
     def queue_due(self, *, now: datetime) -> tuple[PublicationRecord, ...]:
         if now.tzinfo is None:
             raise ValueError("now must be timezone-aware")
@@ -476,7 +601,7 @@ class PublicationCore:
 
     def process(self, publication_id: str, *, workspace_id: str, project_id: str, subproject_id: str | None) -> PublicationRecord:
         record = self.get(publication_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
-        if record.state not in {PublicationState.QUEUED, PublicationState.PENDING_CONFIRMATION}:
+        if record.state not in {PublicationState.QUEUED, PublicationState.PENDING_CONFIRMATION, PublicationState.PROCESSING}:
             raise InvalidPublicationTransition("publication is not ready for processing")
         account = self.fleet.get(record.request.account_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
         if not account.publishable:
@@ -484,6 +609,8 @@ class PublicationCore:
         adapter = self.adapters.resolve(record.request.adapter_key)
         if not adapter.capabilities.idempotent_publish:
             raise CapabilityViolation("adapter must guarantee idempotent publication")
+        processing = replace(record, state=PublicationState.PROCESSING, attempts=record.attempts + 1)
+        self._publications[publication_id] = processing
         try:
             adapter.validate(record.request, account)
             if record.state is PublicationState.PENDING_CONFIRMATION:
@@ -492,21 +619,23 @@ class PublicationCore:
                 observation = adapter.poll(record.request, account, record.remote_request_id)
             else:
                 observation = adapter.create(record.request, account)
-            return self._apply_observation(record, observation)
+            return self._apply_observation(processing, observation)
         except Exception as exc:
-            return self._fail(record, exc)
+            return self._fail(processing, exc)
 
     def retry(self, publication_id: str, *, workspace_id: str, project_id: str, subproject_id: str | None) -> PublicationRecord:
         record = self.get(publication_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
         if record.state is not PublicationState.FAILED or not record.retryable:
             raise InvalidPublicationTransition("only retryable failures can be retried")
+        if record.attempts >= self.max_attempts:
+            raise InvalidPublicationTransition("publication retry limit reached")
         updated = replace(record, state=PublicationState.QUEUED, error_code=None, error_message=None, retryable=False)
         self._publications[publication_id] = updated
         return updated
 
     def cancel(self, publication_id: str, *, workspace_id: str, project_id: str, subproject_id: str | None) -> PublicationRecord:
         record = self.get(publication_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
-        if record.state in {PublicationState.CONFIRMED, PublicationState.CANCELED}:
+        if record.state in {PublicationState.CONFIRMED, PublicationState.CANCELED, PublicationState.PROCESSING}:
             raise InvalidPublicationTransition("publication cannot be canceled from current state")
         adapter = self.adapters.resolve(record.request.adapter_key)
         if record.state is PublicationState.PENDING_CONFIRMATION and not adapter.capabilities.supports_cancel:
@@ -529,12 +658,12 @@ class PublicationCore:
         return values, (str(offset + limit) if offset + limit < len(rows) else None)
 
     def _apply_observation(self, record: PublicationRecord, observation: PublicationObservation) -> PublicationRecord:
-        attempts = record.attempts + 1
+        attempts = record.attempts
         if observation.status is ObservationStatus.PENDING:
             updated = replace(record, state=PublicationState.PENDING_CONFIRMATION, remote_request_id=observation.remote_request_id, attempts=attempts)
         elif observation.status is ObservationStatus.CONFIRMED:
-            updated = replace(record, state=PublicationState.CONFIRMED, confirmed_platform_post_id=observation.platform_post_id, post_url=observation.post_url, attempts=attempts)
             self.fleet.record_publication(record.request.account_id, workspace_id=record.request.workspace_id, project_id=record.request.project_id, subproject_id=record.request.subproject_id)
+            updated = replace(record, state=PublicationState.CONFIRMED, confirmed_platform_post_id=observation.platform_post_id, post_url=observation.post_url, attempts=attempts)
         elif observation.status is ObservationStatus.FAILED:
             if not observation.error_code or not observation.error_message:
                 raise ValueError("failed observation is missing normalized error")
@@ -551,9 +680,86 @@ class PublicationCore:
         else:
             code = "provider_error"
             retryable = True
-        updated = replace(record, state=PublicationState.FAILED, attempts=record.attempts + 1, error_code=code, error_message=str(error)[:1_000], retryable=retryable)
+        updated = replace(record, state=PublicationState.FAILED, attempts=record.attempts, error_code=code, error_message=_safe_error_message(error), retryable=retryable)
         self._publications[record.request.publication_id] = updated
         return updated
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "max_attempts": self.max_attempts,
+            "fleet": list(self.fleet.snapshot()),
+            "calendar": self.calendar.snapshot(),
+            "publications": [self._record_snapshot(record) for record in sorted(self._publications.values(), key=lambda item: item.request.publication_id)],
+            "idempotency": [list(item) for item in sorted(self._idempotency.items())],
+        }
+
+    @classmethod
+    def from_snapshot(cls, value: Mapping[str, object], *, adapters: PublicationAdapterRegistry) -> PublicationCore:
+        fleet = AccountFleet.from_snapshot(cast(Iterable[Mapping[str, object]], value.get("fleet", [])))
+        calendar = CalendarCore.from_snapshot(cast(Mapping[str, object], value.get("calendar", {})))
+        core = cls(fleet=fleet, calendar=calendar, adapters=adapters, max_attempts=int(str(value.get("max_attempts", 3))))
+        for raw in cast(Iterable[Mapping[str, object]], value.get("publications", [])):
+            item = dict(raw)
+            request = PublicationRequest(
+                publication_id=str(item["publication_id"]),
+                workspace_id=str(item["workspace_id"]),
+                project_id=str(item["project_id"]),
+                subproject_id=str(item["subproject_id"]) if item.get("subproject_id") is not None else None,
+                account_id=str(item["account_id"]),
+                content_ref=str(item["content_ref"]),
+                adapter_key=str(item["adapter_key"]),
+                idempotency_key=str(item["idempotency_key"]),
+                scheduled_for=datetime.fromisoformat(str(item["request_scheduled_for"])) if item.get("request_scheduled_for") is not None else None,
+            )
+            state = PublicationState(str(item["state"]))
+            if state is PublicationState.PROCESSING:
+                state = PublicationState.QUEUED
+            record = PublicationRecord(
+                request=request,
+                state=state,
+                remote_request_id=str(item["remote_request_id"]) if item.get("remote_request_id") is not None else None,
+                confirmed_platform_post_id=str(item["confirmed_platform_post_id"]) if item.get("confirmed_platform_post_id") is not None else None,
+                post_url=str(item["post_url"]) if item.get("post_url") is not None else None,
+                attempts=int(str(item["attempts"])),
+                error_code=str(item["error_code"]) if item.get("error_code") is not None else None,
+                error_message=str(item["error_message"]) if item.get("error_message") is not None else None,
+                retryable=bool(item["retryable"]),
+                scheduled_for=datetime.fromisoformat(str(item["scheduled_for"])) if item.get("scheduled_for") is not None else None,
+            )
+            if request.publication_id in core._publications:
+                raise DuplicatePublicationError("publication snapshot contains duplicate ID")
+            core._publications[request.publication_id] = record
+        for pair in cast(Iterable[Iterable[Any]], value.get("idempotency", [])):
+            key, fingerprint = pair
+            values = list(fingerprint)
+            if len(values) != 2:
+                raise ValueError("idempotency snapshot is invalid")
+            core._idempotency[str(key)] = (str(values[0]), str(values[1]))
+        return core
+
+    @staticmethod
+    def _record_snapshot(record: PublicationRecord) -> dict[str, object]:
+        request = record.request
+        return {
+            "publication_id": request.publication_id,
+            "workspace_id": request.workspace_id,
+            "project_id": request.project_id,
+            "subproject_id": request.subproject_id,
+            "account_id": request.account_id,
+            "content_ref": request.content_ref,
+            "adapter_key": request.adapter_key,
+            "idempotency_key": request.idempotency_key,
+            "request_scheduled_for": request.scheduled_for.isoformat() if request.scheduled_for else None,
+            "state": record.state.value,
+            "remote_request_id": record.remote_request_id,
+            "confirmed_platform_post_id": record.confirmed_platform_post_id,
+            "post_url": record.post_url,
+            "attempts": record.attempts,
+            "error_code": record.error_code,
+            "error_message": record.error_message,
+            "retryable": record.retryable,
+            "scheduled_for": record.scheduled_for.isoformat() if record.scheduled_for else None,
+        }
 
     @staticmethod
     def _fingerprint(request: PublicationRequest) -> str:
@@ -580,9 +786,10 @@ class FakePublicationAdapter:
         idempotent_publish=True,
     )
 
-    def __init__(self, *, asynchronous: bool = True, fail_once: bool = False) -> None:
+    def __init__(self, *, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout") -> None:
         self.asynchronous = asynchronous
         self.fail_once = fail_once
+        self.failure_message = failure_message
         self.create_calls = 0
         self.poll_calls = 0
         self.cancel_calls = 0
@@ -597,7 +804,7 @@ class FakePublicationAdapter:
         self.create_calls += 1
         self.validate(request, account)
         if self.fail_once and self.create_calls == 1:
-            raise TimeoutError("deterministic provider timeout")
+            raise TimeoutError(self.failure_message)
         if self.asynchronous:
             return PublicationObservation(status=ObservationStatus.PENDING, remote_request_id=f"remote:{request.publication_id}", response={"state": "accepted"})
         return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=f"post:{request.publication_id}", post_url=f"https://fake.invalid/{request.publication_id}", response={"state": "published"})
@@ -612,3 +819,35 @@ class FakePublicationAdapter:
     def cancel(self, _request: PublicationRequest, _account: AccountRecord, _remote_request_id: str | None) -> bool:
         self.cancel_calls += 1
         return True
+
+    def validate_connection(self, _connection: Mapping[str, object]) -> bool:
+        return True
+
+    def fetch_capabilities(self, _connection: Mapping[str, object]) -> PublicationCapabilities:
+        return self.capabilities
+
+    def fetch_status(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation:
+        return self.poll(request, account, remote_request_id)
+
+    def fetch_post_id(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> str | None:
+        observation = self.poll(request, account, remote_request_id)
+        return observation.platform_post_id
+
+    def fetch_metrics(self, _request: PublicationRequest, _account: AccountRecord) -> Mapping[str, object]:
+        return {"observed": False}
+
+    def refresh_credentials(self, _connection: Mapping[str, object]) -> bool:
+        return False
+
+    def normalize_error(self, error: Exception) -> tuple[str, bool]:
+        return type(error).__name__.lower(), not isinstance(error, (ValueError, CapabilityViolation))
+
+
+_SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorization)\s*[=:]\s*[^\s,;]+")
+
+
+def _safe_error_message(error: Exception) -> str:
+    """Expose only an exception class and scrubbed bounded context."""
+    raw = f"{type(error).__name__}: {error}"
+    scrubbed = _SECRET_PATTERN.sub(r"\1=[REDACTED]", raw)
+    return scrubbed[:1_000]
