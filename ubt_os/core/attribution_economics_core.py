@@ -68,6 +68,7 @@ class LeadCapture:
     offer_id: str
     contact_reference: str
     signed: bool = False
+    signature: str | None = None
     metadata: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
@@ -152,8 +153,9 @@ class AttributionResolution:
 class AttributionLedger:
     """Append-only, idempotent event store scoped by project."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, signing_key: bytes = b"r5-repository-contract-key") -> None:
         self._events: dict[str, AttributionEvent] = {}
+        self._signing_key = signing_key
 
     @property
     def events(self) -> tuple[AttributionEvent, ...]:
@@ -180,7 +182,7 @@ class AttributionLedger:
         return IngestResult(accepted=True, event=event)
 
     def capture_lead(self, capture: LeadCapture) -> LeadCaptureResult:
-        if not capture.signed:
+        if not capture.signed or not capture.signature or not hmac.compare_digest(capture.signature, self.sign_lead(capture)):
             return LeadCaptureResult(CaptureState.UNKNOWN, reason="signed_capture_required")
         event = AttributionEvent(
             event_id=capture.capture_id,
@@ -203,11 +205,17 @@ class AttributionLedger:
             return LeadCaptureResult(CaptureState.UNKNOWN, reason=result.reason)
         return LeadCaptureResult(CaptureState.UNAVAILABLE, reason=result.reason)
 
+    def sign_lead(self, capture: LeadCapture) -> str:
+        material = "|".join(
+            (capture.capture_id, capture.workspace_id, capture.project_id, capture.market_id, capture.contact_reference)
+        ).encode("utf-8")
+        return hmac.new(self._signing_key, material, hashlib.sha256).hexdigest()
+
     def by_project(
         self,
         project_id: str,
         *,
-        workspace_id: str | None = "w1",
+        workspace_id: str,
         market_id: str | None = None,
         subproject_id: str | None = None,
     ) -> tuple[AttributionEvent, ...]:
@@ -224,7 +232,7 @@ class AttributionLedger:
         self,
         *,
         project_id: str,
-        workspace_id: str | None = "w1",
+        workspace_id: str,
         market_id: str | None = None,
         subproject_id: str | None = None,
         occurred_at: datetime,
@@ -311,6 +319,7 @@ class RedirectRequest:
     nonce: str | None = None
     rate_key: str | None = None
     signature: str | None = None
+    expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,6 +367,11 @@ class BoundedRedirector:
             return RedirectResult(False, reason="target_host_not_allowlisted")
         if not request.signed or not request.signature or not self.verify_signature(request):
             return RedirectResult(False, reason="signed_input_required")
+        now = datetime.now(UTC)
+        if request.expires_at is not None and _as_utc(request.expires_at) <= now:
+            return RedirectResult(False, reason="signature_expired")
+        if _as_utc(request.occurred_at) > now + timedelta(seconds=30):
+            return RedirectResult(False, reason="future_timestamp")
         if (datetime.now(UTC) - _as_utc(request.occurred_at)).total_seconds() > self._max_signature_age_seconds:
             return RedirectResult(False, reason="signature_expired")
         if not request.link_active or request.target_status != "active":
@@ -623,7 +637,7 @@ class EconomicsLedger:
         self,
         project_id: str,
         *,
-        workspace_id: str | None = "w1",
+        workspace_id: str,
         market_id: str | None = None,
         subproject_id: str | None = None,
         include_global_opex: bool = False,

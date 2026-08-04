@@ -38,6 +38,7 @@ class SourceHealth(StrEnum):
 class NormalizationState(StrEnum):
     COMPLETE = "complete"
     PARTIAL = "partial"
+    UNKNOWN = "unknown"
     CORRECTION = "correction"
     REVERSAL = "reversal"
     UNAVAILABLE = "unavailable"

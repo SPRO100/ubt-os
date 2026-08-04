@@ -9,10 +9,12 @@ from ubt_os.core.attribution_economics_core import (
     AttributionEvent,
     AttributionEventType,
     AttributionLedger,
+    CaptureState,
     BoundedRedirector,
     EconomicsEvent,
     EconomicsLedger,
     EconomicsStatus,
+    LeadCapture,
     OpexCategory,
     RedirectRequest,
     SourceCatalog,
@@ -52,7 +54,7 @@ def test_attribution_lineage_window_and_last_qualified_click() -> None:
     assert ledger.append(old).accepted
     assert ledger.append(recent).accepted
     assert ledger.resolve_attribution(
-        project_id="p1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+        project_id="p1", workspace_id="w1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
     ) == recent
     assert recent.disposition is AttributionDisposition.LAST_QUALIFIED_CLICK
 
@@ -67,8 +69,34 @@ def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
     cross = _event("cross", AttributionEventType.REVERSAL, project_id="p2", reversal_of="paid")
     assert ledger.append(cross).reason == "project_scope_mismatch"
     assert ledger.resolve_attribution_result(
-        project_id="p1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+        project_id="p1", workspace_id="w1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
     ).disposition is AttributionDisposition.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "capture_type",
+    [AttributionEventType.INBOUND_MESSAGE_RECEIVED, AttributionEventType.APPLICATION_RECEIVED],
+)
+def test_typed_lead_capture_requires_verified_signature(capture_type: AttributionEventType) -> None:
+    ledger = AttributionLedger()
+    capture = LeadCapture(
+        capture_id=capture_type.value,
+        capture_type=capture_type,
+        occurred_at=NOW,
+        workspace_id="w1",
+        project_id="p1",
+        market_id="m1",
+        campaign_id="c1",
+        source_id="s1",
+        offer_id="o1",
+        contact_reference="contact-hash",
+        signed=True,
+    )
+    assert ledger.capture_lead(capture).state is CaptureState.UNKNOWN
+    signed = replace(capture, signature=ledger.sign_lead(capture))
+    result = ledger.capture_lead(signed)
+    assert result.state is CaptureState.ACCEPTED
+    assert result.event is not None and result.event.disposition is AttributionDisposition.DIRECT
 
 
 def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
@@ -101,6 +129,9 @@ def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
     replay_again = replace(replay_request, event_id="click-2")
     replay_again = replace(replay_again, signature=redirector.sign(replay_again))
     assert redirector.capture(replay_again).reason == "replay_detected"
+    expired = replace(request, event_id="expired", expires_at=NOW - timedelta(seconds=1))
+    expired = replace(expired, signature=redirector.sign(expired))
+    assert redirector.capture(expired).reason == "signature_expired"
 
 
 @pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
@@ -108,7 +139,7 @@ def test_currency_storage_and_profit_totals_are_explicit(currency: str) -> None:
     ledger = EconomicsLedger()
     assert ledger.append(EconomicsEvent("rev-" + currency, "p1", NOW, Money(amount=500, scale=0, currency=currency), "revenue")).accepted
     assert ledger.append(EconomicsEvent("cost-" + currency, "p1", NOW, Money(amount=2, scale=0, currency=currency), "cost")).accepted
-    totals = ledger.totals("p1")[currency]
+    totals = ledger.totals("p1", workspace_id="w1")[currency]
     assert totals.profit == Money(amount=498, scale=0, currency=currency)
 
 
@@ -116,15 +147,15 @@ def test_owner_time_and_global_opex_are_not_allocated_by_default() -> None:
     ledger = EconomicsLedger()
     assert ledger.append(EconomicsEvent("owner", "p1", NOW, Money(amount=100, scale=0, currency="USD"), "cost", opex_category=OpexCategory.OWNER_TIME)).accepted
     assert ledger.append(EconomicsEvent("server", "p1", NOW, Money(amount=25, scale=0, currency="USD"), "cost", opex_category=OpexCategory.SERVER_RUNTIME, allocate_to_project=False)).accepted
-    assert ledger.totals("p1") == {}
-    assert ledger.totals("p1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
+    assert ledger.totals("p1", workspace_id="w1") == {}
+    assert ledger.totals("p1", workspace_id="w1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
 
 
 def test_same_project_ids_are_isolated_by_workspace_and_market() -> None:
     ledger = EconomicsLedger()
     ledger.append(EconomicsEvent("w1", "p1", NOW, Money(amount=10, scale=0, currency="USD"), "revenue", workspace_id="w1", market_id="m1"))
     ledger.append(EconomicsEvent("w2", "p1", NOW, Money(amount=99, scale=0, currency="USD"), "revenue", workspace_id="w2", market_id="m2"))
-    assert ledger.totals("p1")["USD"].revenue == Money(amount=10, scale=0, currency="USD")
+    assert ledger.totals("p1", workspace_id="w1")["USD"].revenue == Money(amount=10, scale=0, currency="USD")
     assert ledger.totals("p1", workspace_id="w2", market_id="m2")["USD"].revenue == Money(amount=99, scale=0, currency="USD")
 
 
@@ -136,6 +167,7 @@ def test_source_catalog_fallback_and_all_kinds() -> None:
     assert adapter.health().value == "healthy"
     assert adapter.normalize_event({"external_id": "u", "state": "unavailable"}).state.value == "unavailable"
     assert adapter.normalize_event({"external_id": "p", "state": "partial"}).state.value == "partial"
+    assert adapter.normalize_event({"external_id": "u", "state": "unknown", "error_code": "source_unknown"}).state.value == "unknown"
     record = SourceRecord(
         state=NormalizationState.COMPLETE,
         external_id="offer",
@@ -159,5 +191,5 @@ def test_unknown_partial_correction_reversal_are_honest() -> None:
     assert ledger.append(EconomicsEvent("e1", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue")).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1")).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue")).reason == "event_id_conflict"
-    assert ledger.totals("p1")["RUB"].revenue == Money(amount=0, scale=0, currency="RUB")
+    assert ledger.totals("p1", workspace_id="w1")["RUB"].revenue == Money(amount=0, scale=0, currency="RUB")
     assert ledger.append(EconomicsEvent("bad", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "other")).reason == "unknown_economics_kind"
