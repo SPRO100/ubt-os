@@ -165,11 +165,14 @@ class AttributionResolution:
 class AttributionLedger:
     """Append-only, idempotent event store scoped by project."""
 
-    def __init__(self, *, signing_key: bytes) -> None:
+    def __init__(self, *, signing_key: bytes, max_events: int = 100_000) -> None:
         if len(signing_key) < 32:
             raise ValueError("signing key must be at least 32 bytes")
+        if max_events <= 0:
+            raise ValueError("max_events must be positive")
         self._events: dict[str, AttributionEvent] = {}
         self._signing_key = signing_key
+        self._max_events = max_events
         self._lead_nonces: set[str] = set()
         self._lead_rates: dict[str, int] = {}
 
@@ -183,6 +186,8 @@ class AttributionLedger:
             if existing == event:
                 return IngestResult(accepted=True, duplicate=True, event=existing)
             return IngestResult(accepted=False, reason="event_id_conflict", event=existing)
+        if len(self._events) >= self._max_events:
+            return IngestResult(accepted=False, reason="event_store_full", event=event)
         if event.is_bot or event.is_internal or event.is_test:
             return IngestResult(accepted=False, reason="excluded_traffic", event=event)
         if event.event_type is AttributionEventType.REVERSAL:
@@ -259,27 +264,26 @@ class AttributionLedger:
         return LeadCaptureResult(CaptureState.UNAVAILABLE, reason=result.reason)
 
     def sign_lead(self, capture: LeadCapture) -> str:
-        material = "|".join(
-            (
-                capture.capture_id,
-                capture.capture_type.value,
-                capture.occurred_at.isoformat(),
-                capture.expires_at.isoformat() if capture.expires_at else "",
-                capture.nonce or "",
-                capture.workspace_id,
-                capture.project_id,
-                capture.market_id,
-                capture.campaign_id,
-                capture.source_id,
-                capture.offer_id,
-                capture.contact_reference,
-                capture.rate_key or "",
-                str(capture.is_bot),
-                str(capture.is_internal),
-                str(capture.is_test),
-                "&".join(f"{key}={value}" for key, value in capture.metadata),
-            )
-        ).encode("utf-8")
+        payload = {
+            "capture_id": capture.capture_id,
+            "capture_type": capture.capture_type.value,
+            "occurred_at": _as_utc(capture.occurred_at).isoformat(),
+            "expires_at": _as_utc(capture.expires_at).isoformat() if capture.expires_at else None,
+            "nonce": capture.nonce,
+            "workspace_id": capture.workspace_id,
+            "project_id": capture.project_id,
+            "market_id": capture.market_id,
+            "campaign_id": capture.campaign_id,
+            "source_id": capture.source_id,
+            "offer_id": capture.offer_id,
+            "contact_reference": capture.contact_reference,
+            "rate_key": capture.rate_key,
+            "is_bot": capture.is_bot,
+            "is_internal": capture.is_internal,
+            "is_test": capture.is_test,
+            "metadata": list(capture.metadata),
+        }
+        material = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return hmac.new(self._signing_key, material, hashlib.sha256).hexdigest()
 
     def by_project(
@@ -289,7 +293,11 @@ class AttributionLedger:
         workspace_id: str,
         market_id: str,
         subproject_id: str | None = None,
+        offset: int = 0,
+        limit: int = 1000,
     ) -> tuple[AttributionEvent, ...]:
+        if offset < 0 or limit <= 0 or limit > 1000:
+            raise ValueError("invalid attribution page")
         return tuple(
             item
             for item in self.events
@@ -297,7 +305,7 @@ class AttributionLedger:
             and (workspace_id is None or item.workspace_id == workspace_id)
             and item.market_id == market_id
             and (subproject_id is None or item.subproject_id == subproject_id)
-        )
+        )[offset : offset + limit]
 
     def resolve_attribution(
         self,
@@ -400,6 +408,20 @@ class RedirectRequest:
     rate_key: str | None = None
     signature: str | None = None
     expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        required = (self.event_id, self.workspace_id, self.project_id, self.market_id, self.campaign_id, self.source_id, self.offer_id)
+        if not all(value.strip() for value in required):
+            raise ValueError("redirect lineage is required")
+        if any(len(value) > 256 for value in required) or len(self.target_url) > 2048:
+            raise ValueError("redirect request field too long")
+        if len(self.allowed_hosts) > 32 or any(not host or len(host) > 253 for host in self.allowed_hosts):
+            raise ValueError("redirect allowlist too large")
+        if len(self.utm) > 32 or any(len(key) > 64 or len(value) > 256 for key, value in self.utm):
+            raise ValueError("redirect UTM too large")
+        for value in (self.click_id, self.creative_revision_id, self.platform_variant_id, self.account_edition_id, self.nonce, self.rate_key, self.signature):
+            if value is not None and len(value) > 256:
+                raise ValueError("redirect request field too long")
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,9 +721,12 @@ class ProfitTotals:
 class EconomicsLedger:
     """Append-only economics with honest, per-currency totals."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_events: int = 100_000) -> None:
+        if max_events <= 0:
+            raise ValueError("max_events must be positive")
         self._events: dict[str, EconomicsEvent] = {}
         self._superseded: set[str] = set()
+        self._max_events = max_events
 
     @property
     def events(self) -> tuple[EconomicsEvent, ...]:
@@ -721,6 +746,8 @@ class EconomicsLedger:
         existing = self._events.get(event.event_id)
         if existing is not None:
             return IngestResult(existing == event, duplicate=existing == event, reason=None if existing == event else "event_id_conflict")
+        if len(self._events) >= self._max_events:
+            return IngestResult(False, reason="event_store_full")
         if event.status in {EconomicsStatus.CORRECTION, EconomicsStatus.REVERSAL}:
             target = event.correction_of or event.reversal_of
             if not target or target not in self._events:
@@ -746,7 +773,6 @@ class EconomicsLedger:
                 original.kind != event.kind
                 or original.amount.currency != event.amount.currency
                 or original.amount.scale != event.amount.scale
-                or original.amount != event.amount
             ):
                 return IngestResult(False, reason="correction_amount_mismatch")
             if event.status is EconomicsStatus.CORRECTION:
@@ -761,7 +787,7 @@ class EconomicsLedger:
         project_id: str,
         *,
         workspace_id: str,
-        market_id: str | None = None,
+        market_id: str,
         subproject_id: str | None = None,
         include_global_opex: bool = False,
     ) -> dict[str, ProfitTotals]:
@@ -771,7 +797,7 @@ class EconomicsLedger:
                 continue
             if workspace_id is not None and event.workspace_id != workspace_id:
                 continue
-            if market_id is not None and event.market_id != market_id:
+            if event.market_id != market_id:
                 continue
             if subproject_id is not None and event.subproject_id != subproject_id:
                 continue

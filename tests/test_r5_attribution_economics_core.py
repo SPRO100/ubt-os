@@ -170,13 +170,23 @@ def test_r5_signing_keys_and_bounded_lead_inputs() -> None:
         )
 
 
+def test_r5_ledgers_have_bounded_storage_and_pagination() -> None:
+    attribution = AttributionLedger(signing_key=KEY, max_events=1)
+    assert attribution.append(_event("one")).accepted
+    assert attribution.append(_event("two")).reason == "event_store_full"
+    economics = EconomicsLedger(max_events=1)
+    fields = {"workspace_id": "w1", "market_id": "m1", "campaign_id": "c1", "source_id": "s1", "offer_id": "o1"}
+    assert economics.append(EconomicsEvent("one", "p1", NOW, Money(amount=1, scale=0, currency="USD"), "revenue", **fields)).accepted
+    assert economics.append(EconomicsEvent("two", "p1", NOW, Money(amount=1, scale=0, currency="USD"), "revenue", **fields)).reason == "event_store_full"
+
+
 @pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
 def test_currency_storage_and_profit_totals_are_explicit(currency: str) -> None:
     ledger = EconomicsLedger()
     fields = {"workspace_id": "w1", "market_id": "m1", "campaign_id": "c1", "source_id": "s1", "offer_id": "o1"}
     assert ledger.append(EconomicsEvent("rev-" + currency, "p1", NOW, Money(amount=500, scale=0, currency=currency), "revenue", **fields)).accepted
     assert ledger.append(EconomicsEvent("cost-" + currency, "p1", NOW, Money(amount=2, scale=0, currency=currency), "cost", **fields)).accepted
-    totals = ledger.totals("p1", workspace_id="w1")[currency]
+    totals = ledger.totals("p1", workspace_id="w1", market_id="m1")[currency]
     assert totals.profit == Money(amount=498, scale=0, currency=currency)
 
 
@@ -185,15 +195,15 @@ def test_owner_time_and_global_opex_are_not_allocated_by_default() -> None:
     fields = {"workspace_id": "w1", "market_id": "m1", "campaign_id": "c1", "source_id": "s1", "offer_id": "o1"}
     assert ledger.append(EconomicsEvent("owner", "p1", NOW, Money(amount=100, scale=0, currency="USD"), "cost", opex_category=OpexCategory.OWNER_TIME, **fields)).accepted
     assert ledger.append(EconomicsEvent("server", "p1", NOW, Money(amount=25, scale=0, currency="USD"), "cost", opex_category=OpexCategory.SERVER_RUNTIME, allocate_to_project=False, **fields)).accepted
-    assert ledger.totals("p1", workspace_id="w1") == {}
-    assert ledger.totals("p1", workspace_id="w1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
+    assert ledger.totals("p1", workspace_id="w1", market_id="m1") == {}
+    assert ledger.totals("p1", workspace_id="w1", market_id="m1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
 
 
 def test_same_project_ids_are_isolated_by_workspace_and_market() -> None:
     ledger = EconomicsLedger()
     ledger.append(EconomicsEvent("w1", "p1", NOW, Money(amount=10, scale=0, currency="USD"), "revenue", workspace_id="w1", market_id="m1", campaign_id="c1", source_id="s1", offer_id="o1"))
     ledger.append(EconomicsEvent("w2", "p1", NOW, Money(amount=99, scale=0, currency="USD"), "revenue", workspace_id="w2", market_id="m2", campaign_id="c1", source_id="s1", offer_id="o1"))
-    assert ledger.totals("p1", workspace_id="w1")["USD"].revenue == Money(amount=10, scale=0, currency="USD")
+    assert ledger.totals("p1", workspace_id="w1", market_id="m1")["USD"].revenue == Money(amount=10, scale=0, currency="USD")
     assert ledger.totals("p1", workspace_id="w2", market_id="m2")["USD"].revenue == Money(amount=99, scale=0, currency="USD")
 
 
@@ -232,8 +242,9 @@ def test_unknown_partial_correction_reversal_are_honest() -> None:
     assert ledger.append(EconomicsEvent("e1", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", **fields)).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1", **fields)).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", **fields)).reason == "event_id_conflict"
-    assert ledger.totals("p1", workspace_id="w1")["RUB"].revenue == Money(amount=0, scale=0, currency="RUB")
+    assert ledger.totals("p1", workspace_id="w1", market_id="m1")["RUB"].revenue == Money(amount=0, scale=0, currency="RUB")
     assert ledger.append(EconomicsEvent("bad", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "other", **fields)).reason == "unknown_economics_kind"
     assert ledger.append(EconomicsEvent("unknown", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.UNKNOWN, **fields)).reason == "unknown_economics_status"
     assert ledger.append(EconomicsEvent("bad-reversal", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1", **fields)).reason == "reversal_amount_mismatch"
-    assert ledger.append(EconomicsEvent("bad-correction", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.CORRECTION, correction_of="e1", **fields)).reason == "correction_amount_mismatch"
+    assert ledger.append(EconomicsEvent("bad-correction", "p1", NOW, Money(amount=2, scale=0, currency="USD"), "revenue", status=EconomicsStatus.CORRECTION, correction_of="e1", **fields)).reason == "correction_amount_mismatch"
+    assert ledger.append(EconomicsEvent("good-correction", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.CORRECTION, correction_of="e1", **fields)).accepted
