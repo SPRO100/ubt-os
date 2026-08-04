@@ -66,6 +66,15 @@ R01_ALLOWED_BLOCKED_ITEMS = [
     "Exact-head push and pull-request CI remain pending.",
     "PR #63 must not merge and R1 must not start until the procedural fail-closed gate passes.",
 ]
+R6_TERMINAL_PENDING = {
+    "R6-AC-08": "pending_owner_dashboard_source_approval",
+    "R6-AC-09": "pending_owner_dashboard_source_approval",
+    "R6-AC-10": "pending_owner_dashboard_source_approval",
+    "R6-AC-15": "pending_owner_dashboard_source_approval",
+}
+R6_ALLOWED_BLOCKED_ITEMS = [
+    "Dashboard V4 owner-selected visual source approval remains pending.",
+]
 MILESTONE_REGISTRY_PATH = (
     "docs/governance/autonomous-milestone-evidence-registry.json"
 )
@@ -973,7 +982,13 @@ def validate_manifest(
     ids = [criterion.get("id") for criterion in criteria]
     _require(len(ids) == len(set(ids)), "manifest criterion IDs are duplicated")
     _require(set(ids) == expected_criteria, "manifest criterion set is incomplete")
-    allowed_pending = R01_TERMINAL_PENDING if milestone == "R0.1" else {}
+    allowed_pending = (
+        R01_TERMINAL_PENDING
+        if milestone == "R0.1"
+        else R6_TERMINAL_PENDING
+        if milestone == "R6"
+        else {}
+    )
     for criterion in criteria:
         _require(isinstance(criterion, dict), "manifest criterion is not an object")
         criterion_id = criterion.get("id")
@@ -1058,6 +1073,11 @@ def validate_manifest(
         _require(
             blocked_items == R01_ALLOWED_BLOCKED_ITEMS,
             "R0.1 manifest blockers differ from the terminal overlay",
+        )
+    elif milestone == "R6":
+        _require(
+            blocked_items == R6_ALLOWED_BLOCKED_ITEMS,
+            "R6 manifest blockers differ from the owner-source gate",
         )
     else:
         _require(blocked_items == [], "manifest contains unresolved blockers")
