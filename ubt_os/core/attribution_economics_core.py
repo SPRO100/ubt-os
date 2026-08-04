@@ -430,7 +430,7 @@ class BoundedRedirector:
 
     def verify_signature(self, request: RedirectRequest) -> bool:
         expected = self.sign(request)
-        return bool(request.signature) and hmac.compare_digest(request.signature, expected)
+        return bool(request.signature) and hmac.compare_digest(request.signature or "", expected)
 
     @staticmethod
     def _signature_material(request: RedirectRequest) -> bytes:
@@ -538,7 +538,7 @@ class DeterministicSourceAdapter:
 
 def deterministic_source_catalog() -> SourceCatalog:
     catalog = SourceCatalog(test_only=True)
-    catalog.register(DeterministicSourceAdapter())
+    catalog.register(cast(SourceAdapterPort, DeterministicSourceAdapter()))
     return catalog
 
 
