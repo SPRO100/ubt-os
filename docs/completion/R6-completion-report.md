@@ -1,7 +1,7 @@
 # R6 Completion Report — Control Surfaces Core
 
 Status: **E1 PARTIAL / BLOCKED**
-Implementation SHA: `4414baba26576eca3254dd03e957aa045ebfdb48`
+Implementation SHA: `8a701511a044a334f461165f0fe24658a3e17654` (component implementation; final evidence HEAD is recorded in the autonomous state)
 Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
 Branch: `codex/r06-control-surfaces-core`
 PR: Draft #76
@@ -18,15 +18,19 @@ provider, runtime delivery or feature flag was enabled.
 
 ## Acceptance
 
-R6-AC-01..07, R6-AC-11, R6-AC-12, R6-AC-13 and R6-AC-14 are repository-tested.
+R6-AC-01..07, R6-AC-11, R6-AC-12 and R6-AC-13 are repository-tested.
 R6-AC-08, R6-AC-09, R6-AC-10 and R6-AC-15 remain **BLOCKED** because the
 checksummed Dashboard V4 inventory is still `PENDING_OWNER_SOURCE_APPROVAL`.
 No visual source was selected and no `dashboard/src/v4` implementation was
-created. This is a fail-closed product decision, not an E1 pass.
+created. This is a fail-closed product decision, not an E1 pass. R6-AC-14
+remains BLOCKED until a durable server-owned persistence adapter and resolver
+are supplied; the repository contract is present, but in-memory state is not
+runtime durability evidence.
 
 ## Verification boundary
 
-Targeted tests: 20 passed. Telegram V2 regression: 10 passed. Ruff and
+Targeted R6 tests are covered by the green push/PR CI runs. Telegram V2
+regression remains green. Ruff and
 `git diff --check` pass. E2 remains `DEFERRED BY OWNER`, E3/E4 remain pending,
 and production readiness remains `NO-GO`. Real Telegram, server, external
 providers, credentials, staging, deploy and paid resources are untouched.
