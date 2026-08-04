@@ -52,6 +52,19 @@
         {"id": "R2-AC-06", "summary": "Policy-critical knowledge cannot activate without explicit approval and project boundaries prevent cross-project retrieval.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
         {"id": "R2-AC-07", "summary": "Core evidence remains repository-only and does not claim real research, scheduler, provider or runtime acceptance.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R2-completion-report.md"]}}
       ]
+    },
+    "R3": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R3 E1 acceptance and v3/v4 Canonical Content Production requirements",
+      "criteria": [
+        {"id": "R3-AC-01", "summary": "Deterministic Blueprint to Master, Revision, Platform Variant and Account Edition lineage is immutable, traceable and project/workspace isolated.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-02", "summary": "Unsupported claims and policy-prohibited claims fail closed before provider work.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-03", "summary": "Closed typed provider registries, idempotency and retry prevent duplicate jobs, assets and cost events.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-04", "summary": "Text, media, video, storage and experiment ports remain provider-neutral; no free-text provider selection is permitted.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py", "ubt_os/core/content_production_core.py"]}},
+        {"id": "R3-AC-05", "summary": "VideoGenerationProvider observations normalize formats, duration, model, moderation, quality, speed, cost/currency and retryable errors.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py", "docs/architecture/video-generation-provider-contract.md"]}},
+        {"id": "R3-AC-06", "summary": "Partial provider failures are visible and retryable, while generated artifacts remain bounded and fake artifacts are never represented as external evidence.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-07", "summary": "R3 remains repository-only: no real provider, credential, storage, publication, feature flag, deploy or E2/E3/E4 claim.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R3-completion-report.md"]}}
+      ]
     }
   }
 }
