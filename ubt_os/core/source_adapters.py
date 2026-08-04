@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from ubt_os.api.money_contracts import CurrencyCode, Money, normalize_currency_code
@@ -79,6 +80,15 @@ class SourceRecord:
     def __post_init__(self) -> None:
         if self.currency is not None:
             object.__setattr__(self, "currency", normalize_currency_code(self.currency))
+        for field_name in ("mapping", "terms_snapshot", "link_rules"):
+            value = getattr(self, field_name)
+            if value is not None:
+                object.__setattr__(self, field_name, MappingProxyType(dict(value)))
+        object.__setattr__(
+            self,
+            "assets",
+            tuple(MappingProxyType(dict(asset)) for asset in self.assets),
+        )
 
 
 class SourceAdapter(Protocol):

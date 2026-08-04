@@ -19,6 +19,7 @@ from ubt_os.core.attribution_economics_core import (
 )
 from ubt_os.core.monetization import MonetizationRegistry
 from ubt_os.core.source_adapters import SourceCapability, SourceKind
+from ubt_os.core.source_adapters import NormalizationState, SourceRecord
 
 
 NOW = datetime(2026, 8, 4, tzinfo=UTC)
@@ -41,13 +42,18 @@ def _event(event_id: str, event_type: AttributionEventType = AttributionEventTyp
 def test_attribution_lineage_window_and_last_qualified_click() -> None:
     ledger = AttributionLedger()
     old = _event("click-old", occurred_at=NOW - timedelta(days=31))
-    recent = _event("click-new", occurred_at=NOW - timedelta(hours=2), click_id="cid")
+    recent = _event(
+        "click-new",
+        occurred_at=NOW - timedelta(hours=2),
+        click_id="cid",
+        disposition=AttributionDisposition.LAST_QUALIFIED_CLICK,
+    )
     assert ledger.append(old).accepted
     assert ledger.append(recent).accepted
     assert ledger.resolve_attribution(
         project_id="p1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
     ) == recent
-    assert recent.disposition is AttributionDisposition.UNKNOWN
+    assert recent.disposition is AttributionDisposition.LAST_QUALIFIED_CLICK
 
 
 def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
@@ -59,11 +65,14 @@ def test_duplicate_replay_paid_reversal_and_project_isolation() -> None:
     assert ledger.append(reversal).accepted
     cross = _event("cross", AttributionEventType.REVERSAL, project_id="p2", reversal_of="paid")
     assert ledger.append(cross).reason == "project_scope_mismatch"
+    assert ledger.resolve_attribution_result(
+        project_id="p1", occurred_at=NOW, campaign_id="c1", source_id="s1", offer_id="o1", window_days=30
+    ).disposition is AttributionDisposition.UNKNOWN
 
 
 def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
     ledger = AttributionLedger()
-    redirector = BoundedRedirector(ledger)
+    redirector = BoundedRedirector(ledger, allowed_hosts=frozenset({"example.test"}))
     request = RedirectRequest(
         event_id="click-1",
         target_url="https://example.test/offer",
@@ -71,16 +80,22 @@ def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
         occurred_at=NOW,
         workspace_id="w1",
         project_id="p1",
+        market_id="m1",
         campaign_id="c1",
         source_id="s1",
         offer_id="o1",
         click_id="cid",
         utm=(("utm_source", "source"), ("ignored", "x")),
+        signed=True,
     )
     result = redirector.capture(request)
     assert result.accepted and result.location == "https://example.test/offer?utm_source=source"
     denied = redirector.capture(replace(request, target_url="https://evil.test"))
     assert denied.reason == "target_host_not_allowlisted"
+    assert redirector.capture(replace(request, signed=False)).reason == "signed_input_required"
+    replay = redirector.capture(replace(request, nonce="n1"))
+    assert replay.accepted
+    assert redirector.capture(replace(request, nonce="n1", event_id="click-2")).reason == "replay_detected"
 
 
 @pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
@@ -104,6 +119,14 @@ def test_source_catalog_fallback_and_all_kinds() -> None:
     assert SourceCatalog.choose_capability(frozenset({SourceCapability.API, SourceCapability.CSV})) is SourceCapability.API
     assert SourceCatalog.choose_capability(frozenset({SourceCapability.S2S_POSTBACK, SourceCapability.WEBHOOK})) is SourceCapability.S2S_POSTBACK
     assert SourceCatalog.all_source_kinds() == frozenset(SourceKind)
+    record = SourceRecord(
+        state=NormalizationState.COMPLETE,
+        external_id="offer",
+        terms_snapshot={"version": 1},
+        assets=({"url": "https://example.test/a"},),
+    )
+    with pytest.raises(TypeError):
+        record.terms_snapshot["version"] = 2
 
 
 def test_monetization_registry_is_provider_neutral_and_versioned() -> None:
@@ -119,3 +142,5 @@ def test_unknown_partial_correction_reversal_are_honest() -> None:
     assert ledger.append(EconomicsEvent("e1", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue")).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "revenue", status=EconomicsStatus.REVERSAL, reversal_of="e1")).accepted
     assert ledger.append(EconomicsEvent("e2", "p1", NOW, Money(amount=2, scale=0, currency="RUB"), "revenue")).reason == "event_id_conflict"
+    assert ledger.totals("p1")["RUB"].revenue == Money(amount=0, scale=0, currency="RUB")
+    assert ledger.append(EconomicsEvent("bad", "p1", NOW, Money(amount=1, scale=0, currency="RUB"), "other")).reason == "unknown_economics_kind"

@@ -56,6 +56,7 @@ class AttributionEvent:
     campaign_id: str
     source_id: str
     offer_id: str
+    market_id: str = "unknown"
     subproject_id: str | None = None
     publication_id: str | None = None
     creative_revision_id: str | None = None
@@ -74,8 +75,19 @@ class AttributionEvent:
     metadata: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.event_id.strip() or not self.project_id.strip():
-            raise ValueError("event_id and project_id are required")
+        if not all(
+            value.strip()
+            for value in (
+                self.event_id,
+                self.workspace_id,
+                self.project_id,
+                self.market_id,
+                self.campaign_id,
+                self.source_id,
+                self.offer_id,
+            )
+        ):
+            raise ValueError("event and scope lineage fields are required")
         if self.attribution_window_days < 0:
             raise ValueError("attribution window cannot be negative")
         object.__setattr__(self, "occurred_at", _as_utc(self.occurred_at))
@@ -87,6 +99,13 @@ class IngestResult:
     duplicate: bool = False
     reason: str | None = None
     event: AttributionEvent | EconomicsEvent | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AttributionResolution:
+    disposition: AttributionDisposition
+    event: AttributionEvent | None = None
+    reason: str | None = None
 
 
 class AttributionLedger:
@@ -141,12 +160,20 @@ class AttributionLedger:
             and item.campaign_id == campaign_id
             and item.source_id == source_id
             and item.offer_id == offer_id
+            and item.click_id
+            and item.disposition is AttributionDisposition.LAST_QUALIFIED_CLICK
             and not item.is_bot
             and not item.is_internal
             and not item.is_test
             and cutoff <= item.occurred_at <= _as_utc(occurred_at)
         ]
         return max(candidates, key=lambda item: item.occurred_at) if candidates else None
+
+    def resolve_attribution_result(self, **kwargs: Any) -> AttributionResolution:
+        event = self.resolve_attribution(**kwargs)
+        if event is None:
+            return AttributionResolution(AttributionDisposition.UNKNOWN, reason="no_qualified_click")
+        return AttributionResolution(AttributionDisposition.LAST_QUALIFIED_CLICK, event=event)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +184,7 @@ class RedirectRequest:
     occurred_at: datetime
     workspace_id: str
     project_id: str
+    market_id: str
     campaign_id: str
     source_id: str
     offer_id: str
@@ -168,6 +196,11 @@ class RedirectRequest:
     is_bot: bool = False
     is_internal: bool = False
     is_test: bool = False
+    signed: bool = False
+    link_active: bool = True
+    target_status: str = "active"
+    nonce: str | None = None
+    rate_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,36 +208,67 @@ class RedirectResult:
     accepted: bool
     location: str | None = None
     event: AttributionEvent | None = None
+    event_id: str | None = None
+    status_code: int = 307
+    no_store: bool = True
+    referrer_policy: str = "no-referrer"
     reason: str | None = None
 
 
 class BoundedRedirector:
     """Builds an allowlisted redirect result without performing I/O."""
 
-    def __init__(self, ledger: AttributionLedger, *, max_url_length: int = 2048) -> None:
+    def __init__(
+        self,
+        ledger: AttributionLedger,
+        *,
+        allowed_hosts: frozenset[str],
+        max_url_length: int = 2048,
+        max_requests_per_key: int = 100,
+    ) -> None:
         self._ledger = ledger
+        self._allowed_hosts = frozenset(item.lower() for item in allowed_hosts)
         self._max_url_length = max_url_length
+        self._max_requests_per_key = max_requests_per_key
+        self._nonces: set[str] = set()
+        self._rate_counts: dict[str, int] = {}
 
     def capture(self, request: RedirectRequest) -> RedirectResult:
         parsed = urlsplit(request.target_url)
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in {"http", "https"} or not host:
             return RedirectResult(False, reason="target_url_invalid")
-        if host not in {item.lower() for item in request.allowed_hosts}:
+        if host not in self._allowed_hosts:
             return RedirectResult(False, reason="target_host_not_allowlisted")
+        if not request.signed:
+            return RedirectResult(False, reason="signed_input_required")
+        if not request.link_active or request.target_status != "active":
+            return RedirectResult(False, reason="link_inactive")
+        if not request.click_id:
+            return RedirectResult(False, reason="click_id_required")
+        if request.nonce and request.nonce in self._nonces:
+            return RedirectResult(False, reason="replay_detected")
+        rate_key = request.rate_key or request.click_id
+        if self._rate_counts.get(rate_key, 0) >= self._max_requests_per_key:
+            return RedirectResult(False, reason="rate_limited")
         if len(request.target_url) > self._max_url_length:
             return RedirectResult(False, reason="target_url_too_long")
         if request.is_bot or request.is_internal or request.is_test:
             return RedirectResult(False, reason="excluded_traffic")
         query = list(parse_qsl(parsed.query, keep_blank_values=True))
         query.extend((key, value) for key, value in request.utm if key.lower().startswith("utm_"))
-        location = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
+        if len(query) > 32:
+            return RedirectResult(False, reason="query_too_large")
+        location = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+        if len(location) > self._max_url_length:
+            return RedirectResult(False, reason="redirect_location_too_long")
         event = AttributionEvent(
             event_id=request.event_id,
             event_type=AttributionEventType.CLICK,
             occurred_at=request.occurred_at,
             workspace_id=request.workspace_id,
             project_id=request.project_id,
+            market_id=request.market_id,
             campaign_id=request.campaign_id,
             source_id=request.source_id,
             offer_id=request.offer_id,
@@ -213,12 +277,16 @@ class BoundedRedirector:
             creative_revision_id=request.creative_revision_id,
             platform_variant_id=request.platform_variant_id,
             account_edition_id=request.account_edition_id,
+            source_explanation="captured_signed_click",
             metadata=tuple(sorted((key.strip().lower(), value.strip()) for key, value in request.utm)),
         )
         result = self._ledger.append(event)
         if not result.accepted:
-            return RedirectResult(False, reason=result.reason, event=event)
-        return RedirectResult(True, location=location, event=event)
+            return RedirectResult(False, reason=result.reason, event_id=event.event_id)
+        if request.nonce:
+            self._nonces.add(request.nonce)
+        self._rate_counts[rate_key] = self._rate_counts.get(rate_key, 0) + 1
+        return RedirectResult(True, location=location, event_id=event.event_id)
 
 
 class SourceAdapterPort(Protocol):
@@ -230,6 +298,12 @@ class SourceAdapterPort(Protocol):
 
     def normalize_event(self, payload: dict[str, Any]) -> SourceRecord: ...
 
+    def map_record(self, payload: dict[str, Any]) -> SourceRecord: ...
+
+    def map_offer(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def map_campaign(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
     def health(self) -> SourceHealth: ...
 
 
@@ -240,6 +314,9 @@ class SourceCatalog:
         self._registry = SourceAdapterRegistry(test_only=test_only)
 
     def register(self, adapter: SourceAdapterPort) -> None:
+        required = ("import_offers", "sync", "normalize_event", "map_record", "map_offer", "map_campaign", "health")
+        if any(not callable(getattr(adapter, name, None)) for name in required):
+            raise TypeError("source adapter does not conform to canonical contract")
         self._registry.register(cast(SourceAdapter, adapter))
 
     def resolve(self, key: str) -> SourceAdapterPort:
@@ -276,6 +353,11 @@ class EconomicsEvent:
     occurred_at: datetime
     amount: Money
     kind: str
+    workspace_id: str = "w1"
+    subproject_id: str | None = None
+    campaign_id: str | None = None
+    source_id: str | None = None
+    offer_id: str | None = None
     status: EconomicsStatus = EconomicsStatus.POSTED
     source_event_id: str | None = None
     correction_of: str | None = None
@@ -303,6 +385,10 @@ class EconomicsLedger:
         return tuple(self._events.values())
 
     def append(self, event: EconomicsEvent) -> IngestResult:
+        if not event.project_id.strip() or not event.workspace_id.strip():
+            return IngestResult(False, reason="scope_required")
+        if event.kind not in {"revenue", "payout", "cost"}:
+            return IngestResult(False, reason="unknown_economics_kind")
         existing = self._events.get(event.event_id)
         if existing is not None:
             return IngestResult(existing == event, duplicate=existing == event, reason=None if existing == event else "event_id_conflict")
@@ -310,6 +396,9 @@ class EconomicsLedger:
             target = event.correction_of or event.reversal_of
             if not target or target not in self._events:
                 return IngestResult(False, reason="economics_target_missing")
+            original = self._events[target]
+            if original.project_id != event.project_id or original.workspace_id != event.workspace_id:
+                return IngestResult(False, reason="project_scope_mismatch")
         if event.opex_category is OpexCategory.OWNER_TIME:
             object.__setattr__(event, "allocate_to_project", False)
         self._events[event.event_id] = event
@@ -328,8 +417,11 @@ class EconomicsLedger:
         result: dict[str, ProfitTotals] = {}
         for currency, events in grouped.items():
             scale = max(item.amount.scale for item in events)
-            revenue = sum(_scaled(item.amount, scale) for item in events if item.kind in {"revenue", "payout"})
-            cost = sum(_scaled(item.amount, scale) for item in events if item.kind == "cost")
+            def signed(item: EconomicsEvent) -> int:
+                return -1 if item.status is EconomicsStatus.REVERSAL else 1
+
+            revenue = sum(signed(item) * _scaled(item.amount, scale) for item in events if item.kind in {"revenue", "payout"})
+            cost = sum(signed(item) * _scaled(item.amount, scale) for item in events if item.kind == "cost")
             result[currency] = ProfitTotals(
                 currency=currency,
                 revenue=Money(amount=revenue, scale=scale, currency=currency),
@@ -354,6 +446,7 @@ __all__ = [
     "AttributionEvent",
     "AttributionEventType",
     "AttributionLedger",
+    "AttributionResolution",
     "BoundedRedirector",
     "EconomicsEvent",
     "EconomicsLedger",
