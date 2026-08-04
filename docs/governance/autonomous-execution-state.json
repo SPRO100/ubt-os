@@ -1,42 +1,43 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T12:45:00Z",
-  "currentMilestone": "R5",
+  "updatedAtUtc": "2026-08-04T13:30:00Z",
+  "currentMilestone": "R6",
   "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/repository-first-core",
-  "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
-  "implementationSha": "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b",
-  "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89", "de4b79b149f098cf7da8d5feffa9e8f4021e2695", "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b"],
-  "lastVerifiedSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
-  "integrationSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
+  "branch": "codex/r06-control-surfaces-core",
+  "baseSha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "implementationSha": "b57ef5832567f0346a34b74a444e5b8771beb7d8",
+  "componentImplementationShas": ["b57ef5832567f0346a34b74a444e5b8771beb7d8"],
+  "lastVerifiedSha": "b57ef5832567f0346a34b74a444e5b8771beb7d8",
+  "integrationSha": "cf348f2956c1057c65e9353457454cd5a862e572",
   "pullRequest": {
-    "number": 74,
-    "url": "https://github.com/SPRO100/ubt-os/pull/74",
+    "number": 76,
+    "url": "https://github.com/SPRO100/ubt-os/pull/76",
     "base": "codex/repository-first-core",
-    "head": "codex/r05-attribution-economics-core",
-    "lifecycle": "merged"
+    "head": "codex/r06-control-surfaces-core",
+    "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R5-completion-report.md",
-    "manifest": "docs/completion/evidence/R5/manifest.json",
+    "completionReport": "docs/completion/R6-completion-report.md",
+    "manifest": "docs/completion/evidence/R6/manifest.json",
     "criterionIds": [
-      "R5-AC-01", "R5-AC-02", "R5-AC-03", "R5-AC-04", "R5-AC-05", "R5-AC-06", "R5-AC-07", "R5-AC-08", "R5-AC-09", "R5-AC-10", "R5-AC-11"
+      "R6-AC-01", "R6-AC-02", "R6-AC-03", "R6-AC-04", "R6-AC-05", "R6-AC-06", "R6-AC-07", "R6-AC-08", "R6-AC-09", "R6-AC-10", "R6-AC-11", "R6-AC-12", "R6-AC-13", "R6-AC-14", "R6-AC-15"
     ]
   },
   "iteration": 1,
   "milestoneRequirements": [
-    "typed workspace/project/market/campaign/source/offer/publication attribution lineage with configurable windows and qualified/direct/unknown states",
-    "append-only click/lead/conversion/paid/payout/reversal/cost events with deterministic idempotency and scoped corrections",
-    "signed bounded redirect and typed Tourism/Korea lead capture contracts with replay/rate/privacy controls",
-    "USDT/USD/RUB explicit amount-scale economics and separated per-currency profit totals",
-    "provider-neutral versioned monetization registry and complete Source Adapter capability/fallback conformance",
-    "deterministic source fake, partial/unknown/unavailable handling and immutable terms/assets snapshots",
-    "repository-only evidence with no DNS, providers, credentials, payouts, rates, deploy or runtime claim"
+    "typed provider-neutral control-surface message, identity, context, confirmation and delivery contracts",
+    "one canonical browser/fake-Telegram thread/action/approval/report lifecycle with atomic context fencing",
+    "deterministic replay, stale-token, authorization, project isolation and responder outage handling",
+    "daily/weekly/on-demand repository reports with confidence, no-data, partial, stale and mixed-currency states",
+    "one-bot menu sections, pause/stop controls, operational alerts, dashboard links and command sanitization",
+    "server-owned typed mutation contracts with trace/idempotency, bounded cursor pages and capability permissions",
+    "Dashboard V4 remains fail-closed until inventory hash and explicit owner visual-source approval",
+    "repository-only evidence with no Telegram credentials, runtime delivery, providers, deploy or feature flags"
   ],
   "e1Exclusions": [
-    "R6 and later milestones",
+    "R7 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -56,7 +57,8 @@
     "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909363954",
     "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909368217",
     "integrationCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30910088231",
-    "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
+    "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass",
+    "localR6Targeted": "Python 3.11 R6 control-surface and dashboard gate tests: 14 passed; Telegram regression: 10 passed; Ruff and git diff --check pass"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
@@ -111,7 +113,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "R5 merged into codex/repository-first-core; R6 is pending and requires a separate owner authorization. Stop before R6.",
+  "nextStep": "Run full CI and independent R6 audits; Dashboard V4 remains blocked by pending owner-selected visual sources. Stop before R7.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
