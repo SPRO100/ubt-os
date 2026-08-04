@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import asyncio
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -18,6 +18,7 @@ from typing import Any, Protocol, cast
 from ubt_os.services.publication_adapters import (
     NormalizedPublicationError,
     PublicationAdapter as CanonicalPublicationAdapter,
+    PublicationResult as CanonicalPublicationResult,
 )
 
 
@@ -388,12 +389,74 @@ class CorePublicationPort(Protocol):
     def normalize_error(self, error: Exception) -> NormalizedPublicationError: ...
 
 
-class CanonicalAdapterBridge(Protocol):
-    """Boundary for adapters that bridge the canonical async service contract."""
+class CanonicalAdapterBridge:
+    """Concrete sync bridge for the canonical async service adapter contract."""
 
-    canonical_adapter: CanonicalPublicationAdapter
+    def __init__(self, canonical_adapter: CanonicalPublicationAdapter, *, connection: Mapping[str, object] | None = None) -> None:
+        self.canonical_adapter = canonical_adapter
+        self.connection = dict(connection or {})
+        self.adapter_key = canonical_adapter.adapter_key
+        self.capabilities = self._capabilities()
 
-    def to_core_port(self) -> CorePublicationPort: ...
+    def _run(self, awaitable: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(awaitable)
+        raise RuntimeError("CanonicalAdapterBridge cannot block an active event loop")
+
+    def _delivery(self, request: PublicationRequest, account: AccountRecord, *, remote_request_id: str | None = None) -> dict[str, object]:
+        return {
+            "publication": {"id": request.publication_id, "remote_request_id": remote_request_id},
+            "account": {"id": account.account_id, "workspace_id": account.workspace_id, "project_id": account.project_id},
+            "connection": self.connection,
+            "content_ref": request.content_ref,
+        }
+
+    def _capabilities(self) -> PublicationCapabilities:
+        capabilities = self._run(self.canonical_adapter.fetch_capabilities(self.connection))
+        return PublicationCapabilities(
+            supports_schedule=capabilities.supports_schedule,
+            supports_cancel=capabilities.supports_cancel,
+            asynchronous_confirmation=capabilities.asynchronous_confirmation,
+            idempotent_publish=capabilities.idempotent_publish,
+        )
+
+    @staticmethod
+    def _observation(result: CanonicalPublicationResult) -> PublicationObservation:
+        if result.status == "pending":
+            return PublicationObservation(status=ObservationStatus.PENDING, remote_request_id=result.remote_request_id, response=result.response_snapshot)
+        if result.status == "confirmed":
+            return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=result.platform_post_id, post_url=result.post_url, response=result.response_snapshot)
+        return PublicationObservation(status=ObservationStatus.FAILED, error_code="provider_failed", error_message="provider operation failed", retryable=True, response=result.response_snapshot)
+
+    def validate(self, request: PublicationRequest, account: AccountRecord) -> None:
+        if not self._run(self.canonical_adapter.validate_connection(self.connection)):
+            raise CapabilityViolation("canonical adapter connection validation failed")
+
+    def create(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self._observation(self._run(self.canonical_adapter.publish(self._delivery(request, account))))
+
+    def create_draft(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self._observation(self._run(self.canonical_adapter.create_draft(self._delivery(request, account))))
+
+    def schedule(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self._observation(self._run(self.canonical_adapter.schedule(self._delivery(request, account))))
+
+    def publish(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self.create(request, account)
+
+    def poll(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation:
+        return self._observation(self._run(self.canonical_adapter.fetch_status(self._delivery(request, account, remote_request_id=remote_request_id), remote_request_id)))
+
+    def cancel(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool:
+        return bool(self._run(self.canonical_adapter.cancel(self._delivery(request, account, remote_request_id=remote_request_id))))
+
+    def delete(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool:
+        return self.cancel(request, account, remote_request_id)
+
+    def normalize_error(self, error: Exception) -> NormalizedPublicationError:
+        return self.canonical_adapter.normalize_error(error)
 
 
 class CorePublicationRegistry:
@@ -917,9 +980,6 @@ class FakePublicationAdapter:
             safe_to_retry=not isinstance(error, (ValueError, CapabilityViolation)),
             response_snapshot={"source": "repository_fake"},
         )
-
-
-_SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorization)\s*[=:]\s*[^\s,;]+|bearer\s+[A-Za-z0-9._~+/=-]+")
 
 
 def _safe_error_message(error: Exception) -> str:

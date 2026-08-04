@@ -11,6 +11,7 @@ from ubt_os.core.publication_core import (
     AccountRecord,
     AccountSafetyState,
     BoundaryViolation,
+    CanonicalAdapterBridge,
     CalendarCore,
     CalendarPolicy,
     CapabilityViolation,
@@ -26,6 +27,7 @@ from ubt_os.core.publication_core import (
     PublicationState,
     PublicationObservation,
 )
+from ubt_os.services.publication_adapters import AdapterCapabilities, NormalizedPublicationError, PublicationResult
 
 WORKSPACE = "workspace-r4"
 PROJECT = "project-r4"
@@ -65,6 +67,57 @@ def request(publication_id: str = "publication-1", *, key: str | None = None, ac
         adapter_key="fake",
         idempotency_key=key or f"idem:{publication_id}",
     )
+
+
+class CanonicalFake:
+    adapter_key = "canonical-fake"
+
+    async def validate_connection(self, _connection: dict[str, object]) -> bool:
+        return True
+
+    async def fetch_capabilities(self, _connection: dict[str, object]) -> AdapterCapabilities:
+        return AdapterCapabilities(True, True, True, True, False, True, False)
+
+    async def create_draft(self, _delivery: dict[str, object]) -> PublicationResult:
+        return PublicationResult(status="confirmed", response_snapshot={"state": "draft"}, platform_post_id="draft-post")
+
+    async def schedule(self, _delivery: dict[str, object]) -> PublicationResult:
+        return PublicationResult(status="confirmed", response_snapshot={"state": "scheduled"}, platform_post_id="scheduled-post")
+
+    async def publish(self, delivery: dict[str, object]) -> PublicationResult:
+        publication = delivery["publication"]
+        return PublicationResult(status="confirmed", response_snapshot={"state": "published"}, platform_post_id=f"canonical:{publication['id']}")
+
+    async def fetch_status(self, _delivery: dict[str, object], _remote_request_id: str) -> PublicationResult:
+        return PublicationResult(status="confirmed", response_snapshot={"state": "published"}, platform_post_id="canonical:polled")
+
+    async def fetch_post_id(self, _delivery: dict[str, object], _remote_request_id: str) -> str | None:
+        return "canonical:polled"
+
+    async def cancel(self, _delivery: dict[str, object]) -> bool:
+        return True
+
+    async def fetch_metrics(self, _delivery: dict[str, object]) -> dict[str, object]:
+        return {"observed": False}
+
+    async def refresh_credentials(self, _connection: dict[str, object]) -> bool:
+        return False
+
+    def normalize_error(self, _error: Exception) -> NormalizedPublicationError:
+        return NormalizedPublicationError(code="canonical_error", summary="provider operation failed", safe_to_retry=False, response_snapshot={})
+
+
+def test_canonical_async_adapter_runs_through_explicit_core_bridge() -> None:
+    fleet = AccountFleet()
+    fleet.register(account())
+    registry = CorePublicationRegistry()
+    registry.register(CanonicalAdapterBridge(CanonicalFake()))  # type: ignore[arg-type]
+    core = PublicationCore(fleet=fleet, calendar=CalendarCore(), adapters=registry)
+    bridge_request = PublicationRequest("canonical-publication", WORKSPACE, PROJECT, SUBPROJECT, "account-1", "artifact", "canonical-fake", "canonical-key")
+    draft = core.create_draft(bridge_request)
+    core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=2))
+    core.queue_due(now=NOW)
+    assert core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.CONFIRMED
 
 
 def test_async_lifecycle_requires_confirmation_post_id_and_separates_remote_request() -> None:
