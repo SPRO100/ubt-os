@@ -583,7 +583,7 @@ class ContentProductionPipeline:
         return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
     def _ensure_blueprint_artifact(self, blueprint: ContentBlueprint) -> str:
-        scope = f"{blueprint.workspace_id}:{blueprint.project_id}:{blueprint.subproject_id}:{blueprint.blueprint_id}"
+        scope = hashlib.sha256(json.dumps([blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, blueprint.blueprint_id], separators=(",", ":")).encode()).hexdigest()
         artifact_id = self._artifact_id(LineageStage.BLUEPRINT, scope)
         if artifact_id not in self.artifacts:
             self.artifacts[artifact_id] = ContentArtifact(artifact_id, LineageStage.BLUEPRINT, None, blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, self._hash_payload(blueprint.brief), blueprint.brief, blueprint.claims, (blueprint.blueprint_id,))
