@@ -1,48 +1,52 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T07:50:00Z",
-  "currentMilestone": "R3",
+  "updatedAtUtc": "2026-08-04T10:05:00Z",
+  "currentMilestone": "R4",
   "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r03-content-production-core",
-  "baseSha": "441c9089a9fb2921309ad349ffbf54706bae4ba7",
-  "implementationSha": "6eefa73cd8c7da5b40d9ee96b802a71129e64ad9",
-  "componentImplementationShas": ["33d80a94a489d4952f0e2fb6336a08cb71ff7133", "ae0432ded53d9822372cc086ebe640c2d35c307c", "108943438f5d1bea97417c1d9071bf68c8b16aee", "17396f5280a8f416f6ee784076726faa16e4fc26", "6eefa73cd8c7da5b40d9ee96b802a71129e64ad9"],
-  "lastVerifiedSha": "6eefa73cd8c7da5b40d9ee96b802a71129e64ad9",
+  "branch": "codex/r04-account-fleet-core",
+  "baseSha": "6cdbc24b302350705836499ad05b159eeab97a74",
+  "implementationSha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
+  "componentImplementationShas": ["897284f047160385808f986d7fb8202fce7865ca", "70b0be86b06aaff019d84dfbecf2dd4b0cef6d71", "a4b3bb740daec19361a112bf0310652b43bb028e", "938908f04d27962c8491d631fe6f54033f2631a3", "2889e44769c6cb912340a9f1cbf81d94b7121e7b", "c808b0d19e973673f196d1df54058a87cad7ae1e"],
+  "lastVerifiedSha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
   "integrationSha": null,
   "pullRequest": {
-    "number": 70,
-    "url": "https://github.com/SPRO100/ubt-os/pull/70",
+    "number": 72,
+    "url": "https://github.com/SPRO100/ubt-os/pull/72",
     "base": "codex/repository-first-core",
-    "head": "codex/r03-content-production-core",
-    "lifecycle": "ready"
+    "head": "codex/r04-account-fleet-core",
+    "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R3-completion-report.md",
-    "manifest": "docs/completion/evidence/R3/manifest.json",
+    "completionReport": "docs/completion/R4-completion-report.md",
+    "manifest": "docs/completion/evidence/R4/manifest.json",
     "criterionIds": [
-      "R3-AC-01",
-      "R3-AC-02",
-      "R3-AC-03",
-      "R3-AC-04",
-      "R3-AC-05",
-      "R3-AC-06",
-      "R3-AC-07"
+      "R4-AC-01",
+      "R4-AC-02",
+      "R4-AC-03",
+      "R4-AC-04",
+      "R4-AC-05",
+      "R4-AC-06",
+      "R4-AC-07",
+      "R4-AC-08",
+      "R4-AC-09",
+      "R4-AC-10",
+      "R4-AC-11"
     ]
   },
   "iteration": 1,
   "milestoneRequirements": [
-    "immutable Blueprint to Master, Revision, Platform Variant and Account Edition lineage",
-    "fail-closed claims, compliance policy and evidence boundaries",
-    "provider-neutral typed text/media/video/storage and experiment ports",
-    "workspace/project/subproject isolation and substantive account uniqueness",
-    "idempotent jobs, duplicate-safe artifacts/cost events and retryable failures",
-    "normalized VideoGenerationProvider quality/speed/cost/moderation observations",
-    "repository-only evidence with no real provider, credentials, deploy or runtime claim"
+    "provider-neutral canonical async PublicationAdapter bridge and normalized errors",
+    "draft/schedule/queue/process/confirm/cancel/fail lifecycle with processing and restart-safe snapshot/restore",
+    "confirmed post ID distinct from remote request ID with uniqueness and replay protection",
+    "Account Fleet project/subproject isolation, health, safety, quotas, pagination and batching",
+    "Calendar caps, intervals, stagger, conflicts, pause and deterministic reschedule",
+    "configurable logical fleets with deterministic 1/10/100/1000 evidence",
+    "repository-only evidence with no real accounts, providers, credentials, deploy or runtime claim"
   ],
   "e1Exclusions": [
-    "R4 and later milestones",
+    "R5 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -59,9 +63,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30889750231",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30889750608",
-    "localR3Targeted": "Python 3.11 targeted R3 tests 17 passed; Ruff, compileall and git diff --check pass"
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30896646140",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30896649845",
+    "localR4Targeted": "Python 3.11 targeted R4 tests 22 passed; Ruff, mypy, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
@@ -116,7 +120,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Collect three independent R3 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R4.",
+  "nextStep": "Collect three independent R4 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R5.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

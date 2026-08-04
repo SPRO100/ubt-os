@@ -106,3 +106,13 @@ history. Machine-readable current state is in
 - scope: provider-neutral lineage, claims/policy, idempotency/retry, media/video observations, storage and experiments;
 - E1 only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
 - next: independent R3 reviews and exact-head gate, then merge only to integration; stop before R4.
+
+## ARL-0072 — R4 Account Fleet, Calendar and Publication Core
+
+- branch: `codex/r04-account-fleet-core`;
+- base: `6cdbc24b302350705836499ad05b159eeab97a74` (integration after R4 criteria lock);
+- implementation: `c808b0d19e973673f196d1df54058a87cad7ae1e`;
+- targeted R4 tests: 22 passed; exact implementation-head CI `30896646140` (push) and `30896649845` (PR): PASS;
+- scope: provider-neutral canonical adapter bridge, publication lifecycle, Account Fleet, calendar caps/reschedule, restart-safe snapshots and 1/10/100/1,000 logical-account evidence;
+- E1 evidence is repository-only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
+- next: independent R4 reviews, exact-head evidence gate and merge only to integration; stop before R5.
