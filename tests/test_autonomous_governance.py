@@ -251,6 +251,17 @@ def test_autonomous_state_and_visual_inventory_are_restart_safe() -> None:
         assert set(state["milestoneEvidence"]["criterionIds"]) == {
             f"R5-AC-{number:02d}" for number in range(1, 12)
         }
+    elif state["currentMilestone"] == "R6":
+        assert state["pullRequest"]["head"] == "codex/r06-control-surfaces-core"
+        assert state["milestoneEvidence"]["completionReport"] == (
+            "docs/completion/R6-completion-report.md"
+        )
+        assert state["milestoneEvidence"]["manifest"] == (
+            "docs/completion/evidence/R6/manifest.json"
+        )
+        assert set(state["milestoneEvidence"]["criterionIds"]) == {
+            f"R6-AC-{number:02d}" for number in range(1, 16)
+        }
     else:
         assert state["currentMilestone"] == "R4"
         assert state["pullRequest"]["head"] == "codex/r04-account-fleet-core"
