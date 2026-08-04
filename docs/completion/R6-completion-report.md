@@ -1,10 +1,10 @@
 # R6 Completion Report — Control Surfaces Core
 
-Status: **E1 PARTIAL / BLOCKED**  
-Implementation SHA: `b57ef5832567f0346a34b74a444e5b8771beb7d8`  
-Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`  
-Branch: `codex/r06-control-surfaces-core`  
-PR: Draft #76  
+Status: **E1 PARTIAL / BLOCKED**
+Implementation SHA: `b57ef5832567f0346a34b74a444e5b8771beb7d8`
+Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
+Branch: `codex/r06-control-surfaces-core`
+PR: Draft #76
 
 ## Scope delivered
 
