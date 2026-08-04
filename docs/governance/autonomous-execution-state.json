@@ -1,52 +1,42 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T10:05:00Z",
-  "currentMilestone": "R4",
+  "updatedAtUtc": "2026-08-04T12:00:00Z",
+  "currentMilestone": "R5",
   "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/r04-account-fleet-core",
-  "baseSha": "6cdbc24b302350705836499ad05b159eeab97a74",
-  "implementationSha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
-  "componentImplementationShas": ["897284f047160385808f986d7fb8202fce7865ca", "70b0be86b06aaff019d84dfbecf2dd4b0cef6d71", "a4b3bb740daec19361a112bf0310652b43bb028e", "938908f04d27962c8491d631fe6f54033f2631a3", "2889e44769c6cb912340a9f1cbf81d94b7121e7b", "c808b0d19e973673f196d1df54058a87cad7ae1e"],
-  "lastVerifiedSha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
+  "branch": "codex/r05-attribution-economics-core",
+  "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
+  "implementationSha": "366a37186638c1ada0c956f5340c33a6018d2b71",
+  "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71"],
+  "lastVerifiedSha": "366a37186638c1ada0c956f5340c33a6018d2b71",
   "integrationSha": null,
   "pullRequest": {
-    "number": 72,
-    "url": "https://github.com/SPRO100/ubt-os/pull/72",
+    "number": 74,
+    "url": "https://github.com/SPRO100/ubt-os/pull/74",
     "base": "codex/repository-first-core",
-    "head": "codex/r04-account-fleet-core",
-    "lifecycle": "ready"
+    "head": "codex/r05-attribution-economics-core",
+    "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R4-completion-report.md",
-    "manifest": "docs/completion/evidence/R4/manifest.json",
+    "completionReport": "docs/completion/R5-completion-report.md",
+    "manifest": "docs/completion/evidence/R5/manifest.json",
     "criterionIds": [
-      "R4-AC-01",
-      "R4-AC-02",
-      "R4-AC-03",
-      "R4-AC-04",
-      "R4-AC-05",
-      "R4-AC-06",
-      "R4-AC-07",
-      "R4-AC-08",
-      "R4-AC-09",
-      "R4-AC-10",
-      "R4-AC-11"
+      "R5-AC-01", "R5-AC-02", "R5-AC-03", "R5-AC-04", "R5-AC-05", "R5-AC-06", "R5-AC-07", "R5-AC-08", "R5-AC-09", "R5-AC-10", "R5-AC-11"
     ]
   },
   "iteration": 1,
   "milestoneRequirements": [
-    "provider-neutral canonical async PublicationAdapter bridge and normalized errors",
-    "draft/schedule/queue/process/confirm/cancel/fail lifecycle with processing and restart-safe snapshot/restore",
-    "confirmed post ID distinct from remote request ID with uniqueness and replay protection",
-    "Account Fleet project/subproject isolation, health, safety, quotas, pagination and batching",
-    "Calendar caps, intervals, stagger, conflicts, pause and deterministic reschedule",
-    "configurable logical fleets with deterministic 1/10/100/1000 evidence",
-    "repository-only evidence with no real accounts, providers, credentials, deploy or runtime claim"
+    "typed workspace/project/market/campaign/source/offer/publication attribution lineage with configurable windows and qualified/direct/unknown states",
+    "append-only click/lead/conversion/paid/payout/reversal/cost events with deterministic idempotency and scoped corrections",
+    "signed bounded redirect and typed Tourism/Korea lead capture contracts with replay/rate/privacy controls",
+    "USDT/USD/RUB explicit amount-scale economics and separated per-currency profit totals",
+    "provider-neutral versioned monetization registry and complete Source Adapter capability/fallback conformance",
+    "deterministic source fake, partial/unknown/unavailable handling and immutable terms/assets snapshots",
+    "repository-only evidence with no DNS, providers, credentials, payouts, rates, deploy or runtime claim"
   ],
   "e1Exclusions": [
-    "R5 and later milestones",
+    "R6 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -63,9 +53,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30896646140",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30896649845",
-    "localR4Targeted": "Python 3.11 targeted R4 tests 22 passed; Ruff, mypy, compileall and git diff --check pass"
+    "currentHeadPushCi": "pending: exact 7333003 CI superseded by remediation",
+    "currentHeadPullRequestCi": "pending: exact 7333003 CI superseded by remediation",
+    "localR5Targeted": "Python 3.11 targeted R5/source tests pass; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
@@ -120,7 +110,7 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "Collect three independent R4 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R5.",
+  "nextStep": "Collect independent R5 reviews on exact HEAD, remediate critical/high findings, publish attestations, pass the autonomous gate and merge only into codex/repository-first-core; stop before R6.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }

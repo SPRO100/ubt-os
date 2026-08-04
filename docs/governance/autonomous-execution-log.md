@@ -116,3 +116,13 @@ history. Machine-readable current state is in
 - scope: provider-neutral canonical adapter bridge, publication lifecycle, Account Fleet, calendar caps/reschedule, restart-safe snapshots and 1/10/100/1,000 logical-account evidence;
 - E1 evidence is repository-only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
 - next: independent R4 reviews, exact-head evidence gate and merge only to integration; stop before R5.
+
+## ARL-0073 — R5 Attribution and Economics Core
+
+- branch: `codex/r05-attribution-economics-core`;
+- base: `7898d71d3502b75e213848addf73f10081a537be` (integration after R5 criteria lock);
+- implementation: `7333003fc17ac2ddd6fe99187a4e7a9c2fa180de` with remediation in progress;
+- scope: provider-neutral attribution lineage, signed bounded capture, typed leads, source capability/fallback contracts and per-currency economics;
+- initial exact-head CI caught mypy boundary errors; subsequent hardening added scope isolation, HMAC signatures, lead tests, deterministic source states and immutable snapshots;
+- E1 only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
+- next: run final targeted/full CI and independent R5 reviews, then merge only into integration and stop before R6.

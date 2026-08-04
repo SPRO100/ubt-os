@@ -1,0 +1,24 @@
+{
+  "phase": "R5",
+  "commit_sha": "366a37186638c1ada0c956f5340c33a6018d2b71",
+  "evidence_head_sha": "366a37186638c1ada0c956f5340c33a6018d2b71",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-04T00:00:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {"level": "E1", "production_readiness": "no_go", "runtime_evidence_claimed": false},
+  "criteria": [
+    {"id": "R5-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Typed lineage, window and qualified/direct/unknown attribution tests."},
+    {"id": "R5-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Append-only, duplicate, paid and reversal replay tests."},
+    {"id": "R5-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Signed bounded redirect and typed lead capture contracts."},
+    {"id": "R5-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Currency and explicit amount/scale behavior delegates to shared Money contracts."},
+    {"id": "R5-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Per-currency profit, OPEX categories and owner-time exclusion tests."},
+    {"id": "R5-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_monetization.py", "notes": "Provider-neutral typed registry covers all mandatory models."},
+    {"id": "R5-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r1_source_adapter.py", "notes": "Canonical Source Adapter mappings, snapshots and money/status fields."},
+    {"id": "R5-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "All source kinds, capability fallback and deterministic adapter health states."},
+    {"id": "R5-AC-09", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Workspace, market and project isolation tests."},
+    {"id": "R5-AC-10", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r5_attribution_economics_core.py", "notes": "Deterministic fake, unavailable/partial states and replay/currency boundaries."},
+    {"id": "R5-AC-11", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../docs/completion/R5-completion-report.md", "notes": "Repository-only boundary; no runtime or external evidence claimed."}
+  ],
+  "blocked_items": [],
+  "owner_accepted": false
+}
