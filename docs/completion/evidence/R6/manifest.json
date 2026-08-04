@@ -5,6 +5,7 @@
   "environment": "repository-only-test",
   "owner_accepted": false,
   "evidence_boundary": {
+    "level": "E1",
     "runtime_evidence_claimed": false,
     "e2": "deferred_by_owner",
     "e3": "pending",
