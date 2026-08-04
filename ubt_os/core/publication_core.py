@@ -15,10 +15,10 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
-from ubt_os.services.publication_adapters import PublicationAdapter as CanonicalPublicationAdapter
-
-# The canonical async provider contract remains the single public adapter name.
-PublicationAdapter = CanonicalPublicationAdapter
+from ubt_os.services.publication_adapters import (
+    NormalizedPublicationError,
+    PublicationAdapter as CanonicalPublicationAdapter,
+)
 
 
 class PublicationCoreError(ValueError):
@@ -352,7 +352,7 @@ class PublicationRecord:
 
 
 class CorePublicationPort(Protocol):
-    """Synchronous deterministic port used by the repository-only orchestrator."""
+    """Explicit sync bridge port; concrete bridges map the canonical async adapter."""
 
     adapter_key: str
     capabilities: PublicationCapabilities
@@ -385,7 +385,15 @@ class CorePublicationPort(Protocol):
 
     def refresh_credentials(self, connection: Mapping[str, object]) -> bool: ...
 
-    def normalize_error(self, error: Exception) -> tuple[str, bool]: ...
+    def normalize_error(self, error: Exception) -> NormalizedPublicationError: ...
+
+
+class CanonicalAdapterBridge(Protocol):
+    """Boundary for adapters that bridge the canonical async service contract."""
+
+    canonical_adapter: CanonicalPublicationAdapter
+
+    def to_core_port(self) -> CorePublicationPort: ...
 
 
 class CorePublicationRegistry:
@@ -714,7 +722,9 @@ class PublicationCore:
     def _fail(self, record: PublicationRecord, error: Exception) -> PublicationRecord:
         adapter = self.adapters.resolve(record.request.adapter_key)
         try:
-            code, retryable = adapter.normalize_error(error)
+            normalized = adapter.normalize_error(error)
+            code = normalized.code
+            retryable = normalized.safe_to_retry
         except Exception:
             code = "publication_core_error" if isinstance(error, PublicationCoreError) else "provider_error"
             retryable = not isinstance(error, PublicationCoreError)
@@ -900,8 +910,13 @@ class FakePublicationAdapter:
     def refresh_credentials(self, _connection: Mapping[str, object]) -> bool:
         return False
 
-    def normalize_error(self, error: Exception) -> tuple[str, bool]:
-        return type(error).__name__.lower(), not isinstance(error, (ValueError, CapabilityViolation))
+    def normalize_error(self, error: Exception) -> NormalizedPublicationError:
+        return NormalizedPublicationError(
+            code=type(error).__name__.lower(),
+            summary="provider operation failed",
+            safe_to_retry=not isinstance(error, (ValueError, CapabilityViolation)),
+            response_snapshot={"source": "repository_fake"},
+        )
 
 
 _SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorization)\s*[=:]\s*[^\s,;]+|bearer\s+[A-Za-z0-9._~+/=-]+")
