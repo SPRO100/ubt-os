@@ -102,7 +102,7 @@
     },
     "R6": {
       "status": "LOCKED",
-      "source": "repository-first-roadmap section 2 R6 / C6 Telegram Control Plane and Reports Core / C10 Dashboard V4; v3 §2.8, §18–§21 and v4 §13, §17",
+      "source": "repository-first-roadmap section 2 R6 / C6 Telegram Control Plane and Reports Core / C10 Dashboard V4; v3 §2.8, §18–§22 and v4 §13, §17",
       "criteria": [
         {"id": "R6-AC-01", "summary": "Transport-neutral typed message, identity, workspace/project context, confirmation, delivery and pagination contracts expose normalized errors and never use a provider-specific identifier as a domain authorization.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py", "ubt_os/core/control_surfaces_core.py"]}},
         {"id": "R6-AC-02", "summary": "Browser and deterministic Telegram transport fake use one canonical thread, action, approval and report lifecycle and return identical canonical states without a second business path.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
