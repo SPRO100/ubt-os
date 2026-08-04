@@ -69,6 +69,12 @@ class LeadCapture:
     contact_reference: str
     signed: bool = False
     signature: str | None = None
+    nonce: str | None = None
+    expires_at: datetime | None = None
+    rate_key: str | None = None
+    is_bot: bool = False
+    is_internal: bool = False
+    is_test: bool = False
     metadata: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
@@ -98,7 +104,7 @@ class AttributionEvent:
     campaign_id: str
     source_id: str
     offer_id: str
-    market_id: str = "unknown"
+    market_id: str
     subproject_id: str | None = None
     publication_id: str | None = None
     creative_revision_id: str | None = None
@@ -153,9 +159,13 @@ class AttributionResolution:
 class AttributionLedger:
     """Append-only, idempotent event store scoped by project."""
 
-    def __init__(self, *, signing_key: bytes = b"r5-repository-contract-key") -> None:
+    def __init__(self, *, signing_key: bytes) -> None:
+        if len(signing_key) < 32:
+            raise ValueError("signing key must be at least 32 bytes")
         self._events: dict[str, AttributionEvent] = {}
         self._signing_key = signing_key
+        self._lead_nonces: set[str] = set()
+        self._lead_rates: dict[str, int] = {}
 
     @property
     def events(self) -> tuple[AttributionEvent, ...]:
@@ -174,16 +184,41 @@ class AttributionLedger:
                 return IngestResult(accepted=False, reason="reversal_target_missing", event=event)
         if event.correction_of and event.correction_of not in self._events:
             return IngestResult(accepted=False, reason="correction_target_missing", event=event)
-        if event.reversal_of:
-            original = self._events[event.reversal_of]
-            if original.project_id != event.project_id:
+        target_id = event.reversal_of or event.correction_of
+        if target_id:
+            original = self._events[target_id]
+            if (
+                original.workspace_id != event.workspace_id
+                or original.project_id != event.project_id
+                or original.market_id != event.market_id
+                or original.subproject_id != event.subproject_id
+                or original.campaign_id != event.campaign_id
+                or original.source_id != event.source_id
+                or original.offer_id != event.offer_id
+            ):
                 return IngestResult(accepted=False, reason="project_scope_mismatch", event=event)
         self._events[event.event_id] = event
         return IngestResult(accepted=True, event=event)
 
     def capture_lead(self, capture: LeadCapture) -> LeadCaptureResult:
-        if not capture.signed or not capture.signature or not hmac.compare_digest(capture.signature, self.sign_lead(capture)):
+        if not capture.signed or not capture.signature or not capture.nonce or not hmac.compare_digest(capture.signature, self.sign_lead(capture)):
             return LeadCaptureResult(CaptureState.UNKNOWN, reason="signed_capture_required")
+        now = datetime.now(UTC)
+        if (now - _as_utc(capture.occurred_at)).total_seconds() > 300 or _as_utc(capture.occurred_at) > now + timedelta(seconds=30):
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason="capture_expired")
+        if capture.expires_at is not None and _as_utc(capture.expires_at) <= now:
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason="capture_expired")
+        if capture.nonce and capture.nonce in self._lead_nonces:
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason="capture_replay")
+        if len(self._lead_nonces) >= 10_000:
+            return LeadCaptureResult(CaptureState.UNAVAILABLE, reason="capture_replay_store_full")
+        rate_key = capture.rate_key or capture.project_id
+        if rate_key not in self._lead_rates and len(self._lead_rates) >= 10_000:
+            return LeadCaptureResult(CaptureState.UNAVAILABLE, reason="capture_rate_store_full")
+        if self._lead_rates.get(rate_key, 0) >= 100:
+            return LeadCaptureResult(CaptureState.UNAVAILABLE, reason="capture_rate_limited")
+        if capture.is_bot or capture.is_internal or capture.is_test:
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason="excluded_capture")
         event = AttributionEvent(
             event_id=capture.capture_id,
             event_type=capture.capture_type,
@@ -200,6 +235,9 @@ class AttributionLedger:
         )
         result = self.append(event)
         if result.accepted:
+            if capture.nonce:
+                self._lead_nonces.add(capture.nonce)
+            self._lead_rates[rate_key] = self._lead_rates.get(rate_key, 0) + 1
             return LeadCaptureResult(CaptureState.ACCEPTED, event=event)
         if result.reason in {"excluded_traffic", "event_id_conflict"}:
             return LeadCaptureResult(CaptureState.UNKNOWN, reason=result.reason)
@@ -207,7 +245,25 @@ class AttributionLedger:
 
     def sign_lead(self, capture: LeadCapture) -> str:
         material = "|".join(
-            (capture.capture_id, capture.workspace_id, capture.project_id, capture.market_id, capture.contact_reference)
+            (
+                capture.capture_id,
+                capture.capture_type.value,
+                capture.occurred_at.isoformat(),
+                capture.expires_at.isoformat() if capture.expires_at else "",
+                capture.nonce or "",
+                capture.workspace_id,
+                capture.project_id,
+                capture.market_id,
+                capture.campaign_id,
+                capture.source_id,
+                capture.offer_id,
+                capture.contact_reference,
+                capture.rate_key or "",
+                str(capture.is_bot),
+                str(capture.is_internal),
+                str(capture.is_test),
+                "&".join(f"{key}={value}" for key, value in capture.metadata),
+            )
         ).encode("utf-8")
         return hmac.new(self._signing_key, material, hashlib.sha256).hexdigest()
 
@@ -269,6 +325,11 @@ class AttributionLedger:
             workspace_id = kwargs.get("workspace_id", "w1")
             market_id = kwargs.get("market_id")
             subproject_id = kwargs.get("subproject_id")
+            campaign_id = kwargs.get("campaign_id")
+            source_id = kwargs.get("source_id")
+            offer_id = kwargs.get("offer_id")
+            occurred_at = _as_utc(kwargs["occurred_at"])
+            cutoff = occurred_at - timedelta(days=kwargs["window_days"])
             direct = next(
                 (
                     item
@@ -277,6 +338,10 @@ class AttributionLedger:
                     and (workspace_id is None or item.workspace_id == workspace_id)
                     and (market_id is None or item.market_id == market_id)
                     and (subproject_id is None or item.subproject_id == subproject_id)
+                    and item.campaign_id == campaign_id
+                    and item.source_id == source_id
+                    and item.offer_id == offer_id
+                    and cutoff <= item.occurred_at <= occurred_at
                     and item.disposition is AttributionDisposition.DIRECT
                     and item.event_type
                     in {
@@ -342,7 +407,7 @@ class BoundedRedirector:
         ledger: AttributionLedger,
         *,
         allowed_hosts: frozenset[str],
-        signing_key: bytes = b"r5-repository-contract-key",
+        signing_key: bytes,
         max_signature_age_seconds: int = 300,
         max_url_length: int = 2048,
         max_requests_per_key: int = 100,
@@ -361,6 +426,8 @@ class BoundedRedirector:
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in {"http", "https"} or not host:
             return RedirectResult(False, reason="target_url_invalid")
+        if parsed.username or parsed.password:
+            return RedirectResult(False, reason="target_url_credentials_forbidden")
         if any(item.lower() not in self._allowed_hosts for item in request.allowed_hosts):
             return RedirectResult(False, reason="request_allowlist_mismatch")
         if host not in self._allowed_hosts:
@@ -380,7 +447,11 @@ class BoundedRedirector:
             return RedirectResult(False, reason="click_id_required")
         if request.nonce and request.nonce in self._nonces:
             return RedirectResult(False, reason="replay_detected")
+        if len(self._nonces) >= 10_000:
+            return RedirectResult(False, reason="replay_store_full")
         rate_key = request.rate_key or request.click_id
+        if rate_key not in self._rate_counts and len(self._rate_counts) >= 10_000:
+            return RedirectResult(False, reason="rate_store_full")
         if self._rate_counts.get(rate_key, 0) >= self._max_requests_per_key:
             return RedirectResult(False, reason="rate_limited")
         if len(request.target_url) > self._max_url_length:
@@ -564,12 +635,12 @@ class EconomicsEvent:
     occurred_at: datetime
     amount: Money
     kind: str
-    workspace_id: str = "w1"
-    market_id: str = "unknown"
+    workspace_id: str
+    market_id: str
+    campaign_id: str
+    source_id: str
+    offer_id: str
     subproject_id: str | None = None
-    campaign_id: str | None = None
-    source_id: str | None = None
-    offer_id: str | None = None
     publication_id: str | None = None
     creative_revision_id: str | None = None
     platform_variant_id: str | None = None
@@ -582,7 +653,7 @@ class EconomicsEvent:
     allocate_to_project: bool = True
 
     def __post_init__(self) -> None:
-        if not all(value.strip() for value in (self.event_id, self.workspace_id, self.project_id, self.market_id, self.kind)):
+        if not all(value.strip() for value in (self.event_id, self.workspace_id, self.project_id, self.market_id, self.campaign_id, self.source_id, self.offer_id, self.kind)):
             raise ValueError("economics scope and kind are required")
         object.__setattr__(self, "occurred_at", _as_utc(self.occurred_at))
 
@@ -611,6 +682,8 @@ class EconomicsLedger:
             return IngestResult(False, reason="scope_required")
         if event.kind not in {"revenue", "payout", "cost"}:
             return IngestResult(False, reason="unknown_economics_kind")
+        if event.status is EconomicsStatus.UNKNOWN:
+            return IngestResult(False, reason="unknown_economics_status")
         existing = self._events.get(event.event_id)
         if existing is not None:
             return IngestResult(existing == event, duplicate=existing == event, reason=None if existing == event else "event_id_conflict")
@@ -624,8 +697,17 @@ class EconomicsLedger:
                 or original.workspace_id != event.workspace_id
                 or original.market_id != event.market_id
                 or original.subproject_id != event.subproject_id
+                or original.campaign_id != event.campaign_id
+                or original.source_id != event.source_id
+                or original.offer_id != event.offer_id
             ):
                 return IngestResult(False, reason="project_scope_mismatch")
+            if event.status is EconomicsStatus.REVERSAL and (
+                original.kind != event.kind
+                or original.amount.currency != event.amount.currency
+                or original.amount != event.amount
+            ):
+                return IngestResult(False, reason="reversal_amount_mismatch")
             if event.status is EconomicsStatus.CORRECTION:
                 self._superseded.add(target)
         if event.opex_category is OpexCategory.OWNER_TIME:
