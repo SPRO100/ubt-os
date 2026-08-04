@@ -1,37 +1,40 @@
 """Typed server-owned contracts for repository-only control-surface mutations."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-@dataclass(frozen=True, slots=True)
-class ControlSurfaceMutationRequest:
+class ControlSurfaceMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     workspace_id: str
     project_id: str
-    command: str
-    idempotency_key: str
-    trace_id: str
-    payload: dict[str, Any]
+    command: str = Field(min_length=1, max_length=100)
+    idempotency_key: str = Field(min_length=8, max_length=200)
+    trace_id: str = Field(min_length=1, max_length=200)
+    payload: dict[str, Any] = Field(default_factory=dict, max_length=32)
 
-    def __post_init__(self) -> None:
-        required = (self.workspace_id, self.project_id, self.command, self.idempotency_key, self.trace_id)
-        if not all(value.strip() for value in required):
-            raise ValueError("workspace, project, command, idempotency key and trace id are required")
-        if len(self.idempotency_key) > 200 or len(self.trace_id) > 200:
-            raise ValueError("request correlation fields are too long")
+    @field_validator("workspace_id", "project_id", "command", "idempotency_key", "trace_id")
+    @classmethod
+    def require_text(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("control-surface text fields are required")
+        return value.strip()
 
 
-@dataclass(frozen=True, slots=True)
-class CapabilityPermission:
+class CapabilityPermission(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     capability: str
     allowed_roles: tuple[str, ...]
     available: bool
     reason: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ControlSurfaceMutationResponse:
+class ControlSurfaceMutationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     state: str
     trace_id: str
     idempotent: bool
@@ -39,11 +42,15 @@ class ControlSurfaceMutationResponse:
     error_message: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class CursorPage:
+class CursorPage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     items: tuple[dict[str, Any], ...]
     next_cursor: str | None = None
 
-    def __post_init__(self) -> None:
-        if len(self.items) > 200:
+    @field_validator("items")
+    @classmethod
+    def bound_items(cls, value: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], ...]:
+        if len(value) > 200:
             raise ValueError("page exceeds bounded limit")
+        return value

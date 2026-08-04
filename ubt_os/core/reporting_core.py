@@ -51,6 +51,10 @@ class ReportSnapshot:
     missing_data: tuple[str, ...]
     uncertainty: tuple[str, ...]
     state: str
+    coverage: float | None = None
+    attribution_unknown: int = 0
+    pending_conversions: int = 0
+    sample_size: int = 0
 
     @property
     def no_data(self) -> bool:
@@ -69,8 +73,18 @@ class ReportingCore:
         records: Iterable[ReportRecord],
         expected_sources: Iterable[str] = (),
         stale: bool = False,
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
     ) -> ReportSnapshot:
-        scoped = tuple(item for item in records if item.project_id == project_id)
+        if period_start is not None and period_end is not None and period_end <= period_start:
+            raise ValueError("report period must be positive")
+        scoped = tuple(
+            item
+            for item in records
+            if item.project_id == project_id
+            and (period_start is None or item.occurred_at >= period_start)
+            and (period_end is None or item.occurred_at < period_end)
+        )
         missing = set(expected_sources) - {item.source for item in scoped if item.source}
         currencies = {money.currency for item in scoped for money in (item.revenue, item.cost) if money}
         unsupported = currencies - set(BASE_CURRENCY_CODES)
@@ -104,6 +118,10 @@ class ReportingCore:
             missing_data=tuple(sorted(missing)),
             uncertainty=tuple(sorted(uncertainty)),
             state=state,
+            coverage=(sum(1 for item in scoped if item.complete) / len(scoped)) if scoped else None,
+            attribution_unknown=sum(1 for item in scoped if not item.source),
+            pending_conversions=sum(1 for item in scoped if not item.complete),
+            sample_size=len(scoped),
         )
 
     @staticmethod
