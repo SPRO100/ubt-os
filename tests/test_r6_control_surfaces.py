@@ -80,6 +80,15 @@ def test_admin_cannot_approve_owner_only_registered_actions() -> None:
     assert denied.error is not None and denied.error.code == "approval_forbidden"
 
 
+def test_admin_and_editor_cannot_approve_high_risk_stop() -> None:
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="control.stop", request_id="stop-propose")
+    assert proposed.action is not None and proposed.action.risk == "high"
+    for role in (Role.ADMIN, Role.EDITOR):
+        denied = engine.dispatch(surface=Surface.BROWSER, identity=_identity(role), context=_context(), command="action.confirm", confirmation_token=proposed.action.confirmation_token, request_id=f"stop-{role.value}")
+        assert denied.error is not None and denied.error.code == "approval_forbidden"
+
+
 def test_unknown_action_types_fail_closed_against_open_registry() -> None:
     engine = ControlSurfaceEngine()
     result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="arbitrary.handler", request_id="unknown")

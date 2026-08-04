@@ -108,6 +108,7 @@ class ControlSurfaceEngine:
 
     def __init__(self) -> None:
         self._threads: dict[tuple[str, str, str, str | None], _Thread] = {}
+        self._active_contexts: dict[tuple[str, str], WorkspaceContext] = {}
         self._reporting = ReportingCore()
 
     @staticmethod
@@ -131,20 +132,23 @@ class ControlSurfaceEngine:
         thread = self._threads.setdefault(key, _Thread())
         if thread.context is None:
             thread.context = context
+        self._active_contexts.setdefault((identity.user_id, context.workspace_id), thread.context)
         return thread
 
     def _authorized(self, identity: Identity, context: WorkspaceContext) -> bool:
         return identity.authenticated and identity.server_verified and context.project_id in identity.project_ids
 
-    _ACTION_POLICIES: dict[str, tuple[frozenset[Role], str]] = {
-        "report.preview": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), "standard"),
-        "publication.publish": (frozenset({Role.OWNER}), "high"),
-        "policy.activate": (frozenset({Role.OWNER}), "high"),
-        "project.create": (frozenset({Role.OWNER}), "high"),
-        "project.resume": (frozenset({Role.OWNER}), "high"),
-        "orchestrator.pause": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), "standard"),
-        "orchestrator.stop": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), "high"),
-        "orchestrator.resume": (frozenset({Role.OWNER}), "high"),
+    # proposal roles are intentionally broader than approval roles.  Editors
+    # may prepare proposals, but may never make final decisions.
+    _ACTION_POLICIES: dict[str, tuple[frozenset[Role], frozenset[Role], str]] = {
+        "report.preview": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER, Role.ADMIN}), "standard"),
+        "publication.publish": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
+        "policy.activate": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
+        "project.create": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
+        "project.resume": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
+        "orchestrator.pause": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER, Role.ADMIN}), "standard"),
+        "orchestrator.stop": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
+        "orchestrator.resume": (frozenset({Role.OWNER, Role.ADMIN, Role.EDITOR}), frozenset({Role.OWNER}), "high"),
     }
 
     def dispatch(
@@ -174,17 +178,24 @@ class ControlSurfaceEngine:
             return self._reject(surface, request_id, "malicious_command", "command rejected")
         if not self._authorized(identity, context):
             return self._reject(surface, request_id, "forbidden", "authenticated identity is not authorized for project")
+        active_key = (identity.user_id, context.workspace_id)
+        active_context = self._active_contexts.get(active_key)
+        if command == "context.switch":
+            current = active_context or context
+            current_thread = self._thread(identity, current)
+            if switch_confirmation_token != self.context_switch_token(current, context):
+                return self._reject(surface, request_id, "context_confirmation_required", "context change requires explicit confirmation")
+            switched_context = replace(context, version=current.version + 1)
+            thread = self._thread(identity, switched_context)
+            thread.context = switched_context
+            thread.actions.clear()
+            self._active_contexts[active_key] = switched_context
+            current_thread.processed.add(request_id)
+            return SurfaceResponse(surface, Lifecycle.READY, context=switched_context, trace_id=trace)
         thread = self._thread(identity, context)
         if request_id in thread.processed:
             return SurfaceResponse(surface, Lifecycle.DUPLICATE, context=thread.context, duplicate=True, trace_id=trace)
         thread.processed.add(request_id)
-        if command == "context.switch":
-            if thread.context is not None and switch_confirmation_token != self.context_switch_token(thread.context, context):
-                return self._reject(surface, request_id, "context_confirmation_required", "context change requires explicit confirmation")
-            version = (thread.context.version + 1) if thread.context else 1
-            thread.context = WorkspaceContext(context.workspace_id, context.project_id, context.subproject_id, version)
-            thread.actions.clear()  # atomic context change invalidates confirmations
-            return SurfaceResponse(surface, Lifecycle.READY, context=thread.context, trace_id=trace)
         if thread.context and (context.project_id != thread.context.project_id or context.version != thread.context.version) and command in {"action.confirm", "action.execute"}:
             return self._reject(surface, request_id, "stale_context", "confirmation context is stale")
         if command in {"control.pause", "control.stop"}:
@@ -196,8 +207,10 @@ class ControlSurfaceEngine:
             policy = self._ACTION_POLICIES.get(action_type)
             if policy is None:
                 return self._reject(surface, request_id, "unregistered_action", "action type is not in the closed registry")
+            if identity.role not in policy[0]:
+                return self._reject(surface, request_id, "proposal_forbidden", "role cannot create this proposal")
             action_id = hashlib.sha256(f"{identity.user_id}:{request_id}".encode()).hexdigest()[:24]
-            proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[1])
+            proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[2])
             thread.actions[action_id] = proposal
             return SurfaceResponse(surface, Lifecycle.PROPOSED, context=context, action=proposal, trace_id=trace)
         if command == "action.confirm":
@@ -207,7 +220,7 @@ class ControlSurfaceEngine:
             if action is None or action.context != context:
                 return self._reject(surface, request_id, "stale_confirmation", "confirmation token is stale or invalid")
             policy = self._ACTION_POLICIES.get(action.action_type)
-            if policy is None or identity.role not in policy[0]:
+            if policy is None or identity.role not in policy[1]:
                 return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
             approved = replace(action, state=Lifecycle.APPROVED)
             thread.actions[action.action_id] = approved
@@ -240,9 +253,9 @@ class ControlSurfaceEngine:
         return tuple(
             CapabilityPermission(
                 capability=action_type,
-                allowed_roles=tuple(sorted(role.value for role in policy[0])),
-                available=identity.role in policy[0] and identity.server_verified,
-                reason=None if identity.role in policy[0] and identity.server_verified else "capability_unavailable",
+                allowed_roles=tuple(sorted(role.value for role in policy[1])),
+                available=identity.role in policy[1] and identity.server_verified,
+                reason=None if identity.role in policy[1] and identity.server_verified else "capability_unavailable",
             )
             for action_type, policy in sorted(self._ACTION_POLICIES.items())
         )

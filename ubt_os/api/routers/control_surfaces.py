@@ -7,13 +7,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from ubt_os.api.control_surface_contracts import ControlSurfaceMutationRequest, ControlSurfaceMutationResponse
-from ubt_os.api.dependencies import require_dashboard_session, require_trusted_origin
+from ubt_os.api.dependencies import require_dashboard_session, require_new_api_enabled, require_trusted_origin
 from ubt_os.api.errors import trace_id_for
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/control-surfaces",
-    dependencies=[Depends(require_trusted_origin)],
+    dependencies=[Depends(require_trusted_origin), Depends(require_new_api_enabled)],
 )
 
 
