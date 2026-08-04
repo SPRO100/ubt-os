@@ -466,6 +466,9 @@ class CalendarCore:
     def slot(self, publication_id: str) -> CalendarSlot | None:
         return self._slots.get(publication_id)
 
+    def remove(self, publication_id: str) -> None:
+        self._slots.pop(publication_id, None)
+
     def _count_day(self, request: PublicationRequest, day: date) -> int:
         return sum(
             1
@@ -529,6 +532,8 @@ class PublicationCore:
         self.max_attempts = max_attempts
         self._publications: dict[str, PublicationRecord] = {}
         self._idempotency: dict[str, tuple[str, str]] = {}
+        self._remote_requests: dict[str, str] = {}
+        self._confirmed_platform_posts: dict[str, str] = {}
 
     def create_draft(self, request: PublicationRequest) -> PublicationRecord:
         fingerprint = self._fingerprint(request)
@@ -570,6 +575,9 @@ class PublicationCore:
         if record.state not in {PublicationState.DRAFT, PublicationState.SCHEDULED}:
             raise InvalidPublicationTransition("publication cannot be scheduled from current state")
         adapter = self.adapters.resolve(record.request.adapter_key)
+        account = self.fleet.get(record.request.account_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
+        if "schedule" not in account.capabilities:
+            raise CapabilityViolation("account lacks schedule capability")
         if not adapter.capabilities.supports_schedule:
             raise CapabilityViolation("adapter does not support scheduling")
         scheduled_for = self.calendar.plan(record.request, desired_for=desired_for, policy=policy, account_ordinal=account_ordinal)
@@ -642,6 +650,7 @@ class PublicationCore:
             raise CapabilityViolation("adapter does not support cancel")
         if record.state is PublicationState.PENDING_CONFIRMATION and not adapter.cancel(record.request, self.fleet.get(record.request.account_id, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id), record.remote_request_id):
             raise PublicationCoreError("adapter rejected cancellation")
+        self.calendar.remove(publication_id)
         updated = replace(record, state=PublicationState.CANCELED)
         self._publications[publication_id] = updated
         return updated
@@ -660,9 +669,22 @@ class PublicationCore:
     def _apply_observation(self, record: PublicationRecord, observation: PublicationObservation) -> PublicationRecord:
         attempts = record.attempts
         if observation.status is ObservationStatus.PENDING:
+            existing_remote = self._remote_requests.get(str(observation.remote_request_id))
+            if existing_remote is not None and existing_remote != record.request.publication_id:
+                raise DuplicatePublicationError("remote request ID is already bound to another publication")
+            self._remote_requests[str(observation.remote_request_id)] = record.request.publication_id
             updated = replace(record, state=PublicationState.PENDING_CONFIRMATION, remote_request_id=observation.remote_request_id, attempts=attempts)
         elif observation.status is ObservationStatus.CONFIRMED:
-            self.fleet.record_publication(record.request.account_id, workspace_id=record.request.workspace_id, project_id=record.request.project_id, subproject_id=record.request.subproject_id)
+            existing_post = self._confirmed_platform_posts.get(str(observation.platform_post_id))
+            if existing_post is not None and existing_post != record.request.publication_id:
+                raise DuplicatePublicationError("platform post ID is already bound to another publication")
+            self._confirmed_platform_posts[str(observation.platform_post_id)] = record.request.publication_id
+            try:
+                self.fleet.record_publication(record.request.account_id, workspace_id=record.request.workspace_id, project_id=record.request.project_id, subproject_id=record.request.subproject_id)
+            except Exception as exc:
+                updated = replace(record, state=PublicationState.CONFIRMED, confirmed_platform_post_id=observation.platform_post_id, post_url=observation.post_url, attempts=attempts, error_code="account_reconciliation_required", error_message=_safe_error_message(exc), retryable=False)
+                self._publications[record.request.publication_id] = updated
+                return updated
             updated = replace(record, state=PublicationState.CONFIRMED, confirmed_platform_post_id=observation.platform_post_id, post_url=observation.post_url, attempts=attempts)
         elif observation.status is ObservationStatus.FAILED:
             if not observation.error_code or not observation.error_message:
@@ -691,6 +713,8 @@ class PublicationCore:
             "calendar": self.calendar.snapshot(),
             "publications": [self._record_snapshot(record) for record in sorted(self._publications.values(), key=lambda item: item.request.publication_id)],
             "idempotency": [list(item) for item in sorted(self._idempotency.items())],
+            "remote_requests": [list(item) for item in sorted(self._remote_requests.items())],
+            "confirmed_platform_posts": [list(item) for item in sorted(self._confirmed_platform_posts.items())],
         }
 
     @classmethod
@@ -735,6 +759,12 @@ class PublicationCore:
             if len(values) != 2:
                 raise ValueError("idempotency snapshot is invalid")
             core._idempotency[str(key)] = (str(values[0]), str(values[1]))
+        for pair in cast(Iterable[Iterable[Any]], value.get("remote_requests", [])):
+            key, publication_id = pair
+            core._remote_requests[str(key)] = str(publication_id)
+        for pair in cast(Iterable[Iterable[Any]], value.get("confirmed_platform_posts", [])):
+            key, publication_id = pair
+            core._confirmed_platform_posts[str(key)] = str(publication_id)
         return core
 
     @staticmethod
@@ -786,10 +816,11 @@ class FakePublicationAdapter:
         idempotent_publish=True,
     )
 
-    def __init__(self, *, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout") -> None:
+    def __init__(self, *, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout", fixed_post_id: str | None = None) -> None:
         self.asynchronous = asynchronous
         self.fail_once = fail_once
         self.failure_message = failure_message
+        self.fixed_post_id = fixed_post_id
         self.create_calls = 0
         self.poll_calls = 0
         self.cancel_calls = 0
@@ -807,14 +838,16 @@ class FakePublicationAdapter:
             raise TimeoutError(self.failure_message)
         if self.asynchronous:
             return PublicationObservation(status=ObservationStatus.PENDING, remote_request_id=f"remote:{request.publication_id}", response={"state": "accepted"})
-        return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=f"post:{request.publication_id}", post_url=f"https://fake.invalid/{request.publication_id}", response={"state": "published"})
+        post_id = self.fixed_post_id or f"post:{request.publication_id}"
+        return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=post_id, post_url=f"https://fake.invalid/{post_id}", response={"state": "published"})
 
     def poll(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation:
         self.poll_calls += 1
         self.validate(request, account)
         if remote_request_id != f"remote:{request.publication_id}":
             raise CapabilityViolation("remote request ID does not belong to publication")
-        return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=f"post:{request.publication_id}", post_url=f"https://fake.invalid/{request.publication_id}", response={"state": "published"})
+        post_id = self.fixed_post_id or f"post:{request.publication_id}"
+        return PublicationObservation(status=ObservationStatus.CONFIRMED, platform_post_id=post_id, post_url=f"https://fake.invalid/{post_id}", response={"state": "published"})
 
     def cancel(self, _request: PublicationRequest, _account: AccountRecord, _remote_request_id: str | None) -> bool:
         self.cancel_calls += 1
@@ -843,7 +876,7 @@ class FakePublicationAdapter:
         return type(error).__name__.lower(), not isinstance(error, (ValueError, CapabilityViolation))
 
 
-_SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorization)\s*[=:]\s*[^\s,;]+")
+_SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorization)\s*[=:]\s*[^\s,;]+|bearer\s+[A-Za-z0-9._~+/=-]+")
 
 
 def _safe_error_message(error: Exception) -> str:

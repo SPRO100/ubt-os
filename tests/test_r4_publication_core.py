@@ -44,11 +44,11 @@ def account(account_id: str = "account-1", **kwargs: object) -> AccountRecord:
     )
 
 
-def setup_core(*, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout") -> tuple[AccountFleet, CalendarCore, PublicationCore, FakePublicationAdapter]:
+def setup_core(*, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout", fixed_post_id: str | None = None) -> tuple[AccountFleet, CalendarCore, PublicationCore, FakePublicationAdapter]:
     fleet = AccountFleet()
     fleet.register(account())
     registry = PublicationAdapterRegistry()
-    adapter = FakePublicationAdapter(asynchronous=asynchronous, fail_once=fail_once, failure_message=failure_message)
+    adapter = FakePublicationAdapter(asynchronous=asynchronous, fail_once=fail_once, failure_message=failure_message, fixed_post_id=fixed_post_id)
     registry.register(adapter)
     calendar = CalendarCore()
     return fleet, calendar, PublicationCore(fleet=fleet, calendar=calendar, adapters=registry), adapter
@@ -126,6 +126,18 @@ def test_sync_adapter_confirms_once_and_cannot_be_reprocessed() -> None:
     assert adapter.create_calls == 1
     with pytest.raises(InvalidPublicationTransition):
         core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+
+
+def test_confirmed_platform_post_id_is_unique_across_publications() -> None:
+    _fleet, _calendar, core, _adapter = setup_core(asynchronous=False, fixed_post_id="post:shared")
+    first = core.create_draft(request("first"))
+    second = core.create_draft(request("second"))
+    for record in (first, second):
+        core.schedule(record.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
+    core.queue_due(now=NOW + timedelta(hours=2))
+    assert core.process("first", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.CONFIRMED
+    duplicate = core.process("second", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
+    assert duplicate.state is PublicationState.FAILED and duplicate.error_code == "publication_core_error"
 
 
 def test_scope_and_capability_mismatch_fail_before_adapter_work() -> None:
@@ -260,6 +272,15 @@ def test_pending_publication_can_be_canceled_only_through_capable_adapter() -> N
     canceled = core.cancel(pending.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
     assert canceled.state is PublicationState.CANCELED
     assert adapter.cancel_calls == 1
+    assert core.calendar.slot(pending.request.publication_id) is None
+
+
+def test_schedule_requires_account_schedule_capability() -> None:
+    fleet, _calendar, core, _adapter = setup_core()
+    fleet.update(replace_account(account(), capabilities=frozenset({"publish"})))
+    draft = core.create_draft(request())
+    with pytest.raises(CapabilityViolation):
+        core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=2))
 
 
 def test_registry_and_publication_pages_fail_closed_and_are_bounded() -> None:
