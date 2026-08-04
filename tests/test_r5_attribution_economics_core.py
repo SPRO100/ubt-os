@@ -16,13 +16,14 @@ from ubt_os.core.attribution_economics_core import (
     OpexCategory,
     RedirectRequest,
     SourceCatalog,
+    deterministic_source_catalog,
 )
 from ubt_os.core.monetization import MonetizationRegistry
 from ubt_os.core.source_adapters import SourceCapability, SourceKind
 from ubt_os.core.source_adapters import NormalizationState, SourceRecord
 
 
-NOW = datetime(2026, 8, 4, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 def _event(event_id: str, event_type: AttributionEventType = AttributionEventType.CLICK, **kwargs):
@@ -88,14 +89,18 @@ def test_redirect_is_bounded_allowlisted_and_non_blocking() -> None:
         utm=(("utm_source", "source"), ("ignored", "x")),
         signed=True,
     )
+    request = replace(request, signature=redirector.sign(request))
     result = redirector.capture(request)
     assert result.accepted and result.location == "https://example.test/offer?utm_source=source"
     denied = redirector.capture(replace(request, target_url="https://evil.test"))
     assert denied.reason == "target_host_not_allowlisted"
     assert redirector.capture(replace(request, signed=False)).reason == "signed_input_required"
-    replay = redirector.capture(replace(request, nonce="n1"))
+    replay_request = replace(request, nonce="n1")
+    replay = redirector.capture(replace(replay_request, signature=redirector.sign(replay_request)))
     assert replay.accepted
-    assert redirector.capture(replace(request, nonce="n1", event_id="click-2")).reason == "replay_detected"
+    replay_again = replace(replay_request, event_id="click-2")
+    replay_again = replace(replay_again, signature=redirector.sign(replay_again))
+    assert redirector.capture(replay_again).reason == "replay_detected"
 
 
 @pytest.mark.parametrize("currency", ["USDT", "USD", "RUB"])
@@ -115,10 +120,22 @@ def test_owner_time_and_global_opex_are_not_allocated_by_default() -> None:
     assert ledger.totals("p1", include_global_opex=True)["USD"].cost == Money(amount=25, scale=0, currency="USD")
 
 
+def test_same_project_ids_are_isolated_by_workspace_and_market() -> None:
+    ledger = EconomicsLedger()
+    ledger.append(EconomicsEvent("w1", "p1", NOW, Money(amount=10, scale=0, currency="USD"), "revenue", workspace_id="w1", market_id="m1"))
+    ledger.append(EconomicsEvent("w2", "p1", NOW, Money(amount=99, scale=0, currency="USD"), "revenue", workspace_id="w2", market_id="m2"))
+    assert ledger.totals("p1")["USD"].revenue == Money(amount=10, scale=0, currency="USD")
+    assert ledger.totals("p1", workspace_id="w2", market_id="m2")["USD"].revenue == Money(amount=99, scale=0, currency="USD")
+
+
 def test_source_catalog_fallback_and_all_kinds() -> None:
     assert SourceCatalog.choose_capability(frozenset({SourceCapability.API, SourceCapability.CSV})) is SourceCapability.API
     assert SourceCatalog.choose_capability(frozenset({SourceCapability.S2S_POSTBACK, SourceCapability.WEBHOOK})) is SourceCapability.S2S_POSTBACK
     assert SourceCatalog.all_source_kinds() == frozenset(SourceKind)
+    adapter = deterministic_source_catalog().resolve("DETERMINISTIC-SOURCE")
+    assert adapter.health().value == "healthy"
+    assert adapter.normalize_event({"external_id": "u", "state": "unavailable"}).state.value == "unavailable"
+    assert adapter.normalize_event({"external_id": "p", "state": "partial"}).state.value == "partial"
     record = SourceRecord(
         state=NormalizationState.COMPLETE,
         external_id="offer",

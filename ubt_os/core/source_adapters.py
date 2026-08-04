@@ -83,12 +83,22 @@ class SourceRecord:
         for field_name in ("mapping", "terms_snapshot", "link_rules"):
             value = getattr(self, field_name)
             if value is not None:
-                object.__setattr__(self, field_name, MappingProxyType(dict(value)))
+                object.__setattr__(self, field_name, _freeze(value))
         object.__setattr__(
             self,
             "assets",
-            tuple(MappingProxyType(dict(asset)) for asset in self.assets),
+            tuple(_freeze(asset) for asset in self.assets),
         )
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze(item) for item in value)
+    return value
 
 
 class SourceAdapter(Protocol):

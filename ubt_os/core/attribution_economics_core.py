@@ -6,6 +6,8 @@ Core never performs redirects, network calls, payouts or rate lookups.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -15,6 +17,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from ubt_os.api.money_contracts import CurrencyCode, Money, normalize_currency_code
 from ubt_os.core.monetization import MonetizationRegistry
 from ubt_os.core.source_adapters import (
+    NormalizationState,
     SourceAdapter,
     SourceAdapterMetadata,
     SourceCapability,
@@ -44,6 +47,44 @@ class AttributionDisposition(StrEnum):
     LAST_QUALIFIED_CLICK = "last_qualified_click"
     DIRECT = "direct"
     UNKNOWN = "unknown"
+
+
+class CaptureState(StrEnum):
+    ACCEPTED = "accepted"
+    UNKNOWN = "unknown"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class LeadCapture:
+    capture_id: str
+    capture_type: AttributionEventType
+    occurred_at: datetime
+    workspace_id: str
+    project_id: str
+    market_id: str
+    campaign_id: str
+    source_id: str
+    offer_id: str
+    contact_reference: str
+    signed: bool = False
+    metadata: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.capture_type not in {
+            AttributionEventType.INBOUND_MESSAGE_RECEIVED,
+            AttributionEventType.APPLICATION_RECEIVED,
+        }:
+            raise ValueError("unsupported lead capture type")
+        if not all(value.strip() for value in (self.capture_id, self.workspace_id, self.project_id, self.market_id, self.contact_reference)):
+            raise ValueError("lead capture lineage is required")
+
+
+@dataclass(frozen=True, slots=True)
+class LeadCaptureResult:
+    state: CaptureState
+    event: AttributionEvent | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,13 +179,54 @@ class AttributionLedger:
         self._events[event.event_id] = event
         return IngestResult(accepted=True, event=event)
 
-    def by_project(self, project_id: str) -> tuple[AttributionEvent, ...]:
-        return tuple(item for item in self.events if item.project_id == project_id)
+    def capture_lead(self, capture: LeadCapture) -> LeadCaptureResult:
+        if not capture.signed:
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason="signed_capture_required")
+        event = AttributionEvent(
+            event_id=capture.capture_id,
+            event_type=capture.capture_type,
+            occurred_at=capture.occurred_at,
+            workspace_id=capture.workspace_id,
+            project_id=capture.project_id,
+            market_id=capture.market_id,
+            campaign_id=capture.campaign_id,
+            source_id=capture.source_id,
+            offer_id=capture.offer_id,
+            disposition=AttributionDisposition.DIRECT,
+            source_explanation="typed_signed_lead_capture",
+            metadata=capture.metadata,
+        )
+        result = self.append(event)
+        if result.accepted:
+            return LeadCaptureResult(CaptureState.ACCEPTED, event=event)
+        if result.reason in {"excluded_traffic", "event_id_conflict"}:
+            return LeadCaptureResult(CaptureState.UNKNOWN, reason=result.reason)
+        return LeadCaptureResult(CaptureState.UNAVAILABLE, reason=result.reason)
+
+    def by_project(
+        self,
+        project_id: str,
+        *,
+        workspace_id: str | None = "w1",
+        market_id: str | None = None,
+        subproject_id: str | None = None,
+    ) -> tuple[AttributionEvent, ...]:
+        return tuple(
+            item
+            for item in self.events
+            if item.project_id == project_id
+            and (workspace_id is None or item.workspace_id == workspace_id)
+            and (market_id is None or item.market_id == market_id)
+            and (subproject_id is None or item.subproject_id == subproject_id)
+        )
 
     def resolve_attribution(
         self,
         *,
         project_id: str,
+        workspace_id: str | None = "w1",
+        market_id: str | None = None,
+        subproject_id: str | None = None,
         occurred_at: datetime,
         campaign_id: str,
         source_id: str,
@@ -157,6 +239,9 @@ class AttributionLedger:
             for item in self.events
             if item.event_type is AttributionEventType.CLICK
             and item.project_id == project_id
+            and (workspace_id is None or item.workspace_id == workspace_id)
+            and (market_id is None or item.market_id == market_id)
+            and (subproject_id is None or item.subproject_id == subproject_id)
             and item.campaign_id == campaign_id
             and item.source_id == source_id
             and item.offer_id == offer_id
@@ -172,6 +257,30 @@ class AttributionLedger:
     def resolve_attribution_result(self, **kwargs: Any) -> AttributionResolution:
         event = self.resolve_attribution(**kwargs)
         if event is None:
+            project_id = kwargs.get("project_id")
+            workspace_id = kwargs.get("workspace_id", "w1")
+            market_id = kwargs.get("market_id")
+            subproject_id = kwargs.get("subproject_id")
+            direct = next(
+                (
+                    item
+                    for item in self.events
+                    if item.project_id == project_id
+                    and (workspace_id is None or item.workspace_id == workspace_id)
+                    and (market_id is None or item.market_id == market_id)
+                    and (subproject_id is None or item.subproject_id == subproject_id)
+                    and item.disposition is AttributionDisposition.DIRECT
+                    and item.event_type
+                    in {
+                        AttributionEventType.LEAD,
+                        AttributionEventType.INBOUND_MESSAGE_RECEIVED,
+                        AttributionEventType.APPLICATION_RECEIVED,
+                    }
+                ),
+                None,
+            )
+            if direct is not None:
+                return AttributionResolution(AttributionDisposition.DIRECT, event=direct)
             return AttributionResolution(AttributionDisposition.UNKNOWN, reason="no_qualified_click")
         return AttributionResolution(AttributionDisposition.LAST_QUALIFIED_CLICK, event=event)
 
@@ -201,6 +310,7 @@ class RedirectRequest:
     target_status: str = "active"
     nonce: str | None = None
     rate_key: str | None = None
+    signature: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,11 +333,15 @@ class BoundedRedirector:
         ledger: AttributionLedger,
         *,
         allowed_hosts: frozenset[str],
+        signing_key: bytes = b"r5-repository-contract-key",
+        max_signature_age_seconds: int = 300,
         max_url_length: int = 2048,
         max_requests_per_key: int = 100,
     ) -> None:
         self._ledger = ledger
         self._allowed_hosts = frozenset(item.lower() for item in allowed_hosts)
+        self._signing_key = signing_key
+        self._max_signature_age_seconds = max_signature_age_seconds
         self._max_url_length = max_url_length
         self._max_requests_per_key = max_requests_per_key
         self._nonces: set[str] = set()
@@ -238,10 +352,14 @@ class BoundedRedirector:
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in {"http", "https"} or not host:
             return RedirectResult(False, reason="target_url_invalid")
+        if any(item.lower() not in self._allowed_hosts for item in request.allowed_hosts):
+            return RedirectResult(False, reason="request_allowlist_mismatch")
         if host not in self._allowed_hosts:
             return RedirectResult(False, reason="target_host_not_allowlisted")
-        if not request.signed:
+        if not request.signed or not request.signature or not self.verify_signature(request):
             return RedirectResult(False, reason="signed_input_required")
+        if (datetime.now(UTC) - _as_utc(request.occurred_at)).total_seconds() > self._max_signature_age_seconds:
+            return RedirectResult(False, reason="signature_expired")
         if not request.link_active or request.target_status != "active":
             return RedirectResult(False, reason="link_inactive")
         if not request.click_id:
@@ -255,7 +373,12 @@ class BoundedRedirector:
             return RedirectResult(False, reason="target_url_too_long")
         if request.is_bot or request.is_internal or request.is_test:
             return RedirectResult(False, reason="excluded_traffic")
-        query = list(parse_qsl(parsed.query, keep_blank_values=True))
+        safe_query = {"sub_id", "click_id"}
+        query = [
+            (key, value)
+            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+            if key.lower() in safe_query or key.lower().startswith("utm_")
+        ]
         query.extend((key, value) for key, value in request.utm if key.lower().startswith("utm_"))
         if len(query) > 32:
             return RedirectResult(False, reason="query_too_large")
@@ -287,6 +410,30 @@ class BoundedRedirector:
             self._nonces.add(request.nonce)
         self._rate_counts[rate_key] = self._rate_counts.get(rate_key, 0) + 1
         return RedirectResult(True, location=location, event_id=event.event_id)
+
+    def sign(self, request: RedirectRequest) -> str:
+        return hmac.new(self._signing_key, self._signature_material(request), hashlib.sha256).hexdigest()
+
+    def verify_signature(self, request: RedirectRequest) -> bool:
+        expected = self.sign(request)
+        return bool(request.signature) and hmac.compare_digest(request.signature, expected)
+
+    @staticmethod
+    def _signature_material(request: RedirectRequest) -> bytes:
+        return "|".join(
+            (
+                request.event_id,
+                request.target_url,
+                request.click_id or "",
+                request.nonce or "",
+                request.workspace_id,
+                request.project_id,
+                request.market_id,
+                request.campaign_id,
+                request.source_id,
+                request.offer_id,
+            )
+        ).encode("utf-8")
 
 
 class SourceAdapterPort(Protocol):
@@ -331,6 +478,56 @@ class SourceCatalog:
         return frozenset(SourceKind)
 
 
+@dataclass(frozen=True, slots=True)
+class DeterministicSourceAdapter:
+    """Test-only adapter exercising the complete SourceAdapter contract."""
+
+    metadata: SourceAdapterMetadata = SourceAdapterMetadata(
+        adapter_key="deterministic-source",
+        schema_version=1,
+        source_kinds=frozenset(SourceKind),
+        capabilities=frozenset(SourceCapability),
+        authentication_type="none",
+        refresh_supported=False,
+        rate_limit_per_minute=100,
+        last_successful_sync="2026-08-04T00:00:00Z",
+        last_error_code=None,
+        last_normalized_error=None,
+    )
+
+    def import_offers(self, cursor: str | None = None) -> list[SourceRecord]:
+        return [SourceRecord(state=NormalizationState.COMPLETE, external_id="offer-1", terms_snapshot={"version": 1})]
+
+    def sync(self, cursor: str | None = None) -> list[SourceRecord]:
+        return self.import_offers(cursor)
+
+    def normalize_event(self, payload: dict[str, Any]) -> SourceRecord:
+        return SourceRecord(
+            state=NormalizationState(payload.get("state", "complete")),
+            external_id=str(payload.get("external_id", "event-1")),
+            currency=payload.get("currency"),
+            error_code=payload.get("error_code"),
+        )
+
+    def map_record(self, payload: dict[str, Any]) -> SourceRecord:
+        return self.normalize_event(payload)
+
+    def map_offer(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"external_id": str(payload.get("external_id", "offer-1")), "terms_snapshot": dict(payload.get("terms", {}))}
+
+    def map_campaign(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"external_id": str(payload.get("external_id", "campaign-1"))}
+
+    def health(self) -> SourceHealth:
+        return SourceHealth.HEALTHY
+
+
+def deterministic_source_catalog() -> SourceCatalog:
+    catalog = SourceCatalog(test_only=True)
+    catalog.register(DeterministicSourceAdapter())
+    return catalog
+
+
 class EconomicsStatus(StrEnum):
     POSTED = "posted"
     CORRECTION = "correction"
@@ -354,16 +551,26 @@ class EconomicsEvent:
     amount: Money
     kind: str
     workspace_id: str = "w1"
+    market_id: str = "unknown"
     subproject_id: str | None = None
     campaign_id: str | None = None
     source_id: str | None = None
     offer_id: str | None = None
+    publication_id: str | None = None
+    creative_revision_id: str | None = None
+    platform_variant_id: str | None = None
+    account_edition_id: str | None = None
     status: EconomicsStatus = EconomicsStatus.POSTED
     source_event_id: str | None = None
     correction_of: str | None = None
     reversal_of: str | None = None
     opex_category: OpexCategory | None = None
     allocate_to_project: bool = True
+
+    def __post_init__(self) -> None:
+        if not all(value.strip() for value in (self.event_id, self.workspace_id, self.project_id, self.market_id, self.kind)):
+            raise ValueError("economics scope and kind are required")
+        object.__setattr__(self, "occurred_at", _as_utc(self.occurred_at))
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,6 +586,7 @@ class EconomicsLedger:
 
     def __init__(self) -> None:
         self._events: dict[str, EconomicsEvent] = {}
+        self._superseded: set[str] = set()
 
     @property
     def events(self) -> tuple[EconomicsEvent, ...]:
@@ -397,17 +605,40 @@ class EconomicsLedger:
             if not target or target not in self._events:
                 return IngestResult(False, reason="economics_target_missing")
             original = self._events[target]
-            if original.project_id != event.project_id or original.workspace_id != event.workspace_id:
+            if (
+                original.project_id != event.project_id
+                or original.workspace_id != event.workspace_id
+                or original.market_id != event.market_id
+                or original.subproject_id != event.subproject_id
+            ):
                 return IngestResult(False, reason="project_scope_mismatch")
+            if event.status is EconomicsStatus.CORRECTION:
+                self._superseded.add(target)
         if event.opex_category is OpexCategory.OWNER_TIME:
             object.__setattr__(event, "allocate_to_project", False)
         self._events[event.event_id] = event
         return IngestResult(True, event=event)
 
-    def totals(self, project_id: str, *, include_global_opex: bool = False) -> dict[str, ProfitTotals]:
+    def totals(
+        self,
+        project_id: str,
+        *,
+        workspace_id: str | None = "w1",
+        market_id: str | None = None,
+        subproject_id: str | None = None,
+        include_global_opex: bool = False,
+    ) -> dict[str, ProfitTotals]:
         grouped: dict[str, list[EconomicsEvent]] = {}
         for event in self.events:
             if event.project_id != project_id:
+                continue
+            if workspace_id is not None and event.workspace_id != workspace_id:
+                continue
+            if market_id is not None and event.market_id != market_id:
+                continue
+            if subproject_id is not None and event.subproject_id != subproject_id:
+                continue
+            if event.event_id in self._superseded:
                 continue
             if event.opex_category is OpexCategory.OWNER_TIME:
                 continue
@@ -448,10 +679,14 @@ __all__ = [
     "AttributionLedger",
     "AttributionResolution",
     "BoundedRedirector",
+    "CaptureState",
+    "DeterministicSourceAdapter",
     "EconomicsEvent",
     "EconomicsLedger",
     "EconomicsStatus",
     "IngestResult",
+    "LeadCapture",
+    "LeadCaptureResult",
     "OpexCategory",
     "ProfitTotals",
     "ProviderNeutralMonetizationRegistry",
@@ -464,5 +699,6 @@ __all__ = [
     "SourceCapability",
     "SourceHealth",
     "SourceKind",
+    "deterministic_source_catalog",
     "fake_source_registry",
 ]
