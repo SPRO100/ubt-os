@@ -16,6 +16,7 @@ from ubt_os.core.content_production_core import (
     ContentProductionError,
     ContentProductionPipeline,
     ContentExperiment,
+    ExperimentResult,
     DeterministicTextProvider,
     DeterministicVideoProvider,
     DeterministicStringProvider,
@@ -207,16 +208,31 @@ def test_experiment_has_immutable_hypothesis_and_variants() -> None:
     experiment = run.create_experiment(ContentExperiment("exp-1", "ws-1", "project-1", "Hook A wins", "hook", ("a", "b")))
     assert experiment.state is ExperimentState.DRAFT
     assert run.create_experiment(experiment) == experiment
+    started = run.start_experiment("exp-1", workspace_id="ws-1", project_id="project-1")
+    assert started.state is ExperimentState.RUNNING
+    assert run.record_experiment_result(ExperimentResult("exp-1", "a", "ctr", 0.2, datetime(2026, 1, 1, tzinfo=UTC))).value == 0.2
+    assert run.stop_experiment("exp-1", workspace_id="ws-1", project_id="project-1").state is ExperimentState.COMPLETED
+    with pytest.raises(ContentProductionError):
+        run.create_experiment(replace(experiment, hypothesis="changed"))
 
 
 def test_closed_media_ports_and_validation_are_provider_neutral() -> None:
     run = pipeline()
     assert run.generate_image(blueprint(), prompt="scene", idempotency_key="img").startswith("IMAGE:")
-    assert run.generate_tts("voice text", idempotency_key="tts").startswith("TTS:")
-    assert run.generate_caption("caption text", idempotency_key="caption").startswith("CAPTION:")
+    assert run.generate_tts(blueprint(), "voice text", idempotency_key="tts").startswith("TTS:")
+    assert run.generate_caption(blueprint(), "caption text", idempotency_key="caption").startswith("CAPTION:")
     with pytest.raises(ContentProductionError) as exc:
-        run.generate_image(blueprint(), prompt="scene", idempotency_key="img", image_provider="unregistered")
+        run.generate_image(blueprint(), prompt="scene", idempotency_key="img-unknown", image_provider="unregistered")
     assert exc.value.code is ContentErrorCode.UNKNOWN_PROVIDER
+    assert run.generate_image(blueprint(), prompt="scene", idempotency_key="img") == run.generate_image(blueprint(), prompt="scene", idempotency_key="img")
+
+
+def test_unmoderated_artifact_cannot_pass_validation() -> None:
+    run = pipeline()
+    result = run.produce(blueprint(), idempotency_key="moderation")
+    with pytest.raises(ContentProductionError) as exc:
+        run.validate(run.artifacts[result.artifact_ids[0]])
+    assert exc.value.code is ContentErrorCode.MODERATION_REJECTED
 
 
 def test_storage_fake_is_checksum_keyed_and_cleanup_is_explicit() -> None:
