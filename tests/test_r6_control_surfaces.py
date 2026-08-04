@@ -75,6 +75,15 @@ def test_duplicate_replay_and_project_isolation_are_deterministic() -> None:
     assert forbidden.error is not None and forbidden.error.code == "forbidden"
 
 
+def test_replay_ledger_cannot_cross_project_contexts() -> None:
+    engine = ControlSurfaceEngine()
+    identity = _identity(Role.OWNER, "project-a", "project-b")
+    first = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context("project-a"), command="surface.menu", request_id="same-request")
+    second = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context("project-b"), command="surface.menu", request_id="same-request")
+    assert first.lifecycle == second.lifecycle == Lifecycle.READY
+    assert second.context is not None and second.context.project_id == "project-b"
+
+
 def test_editor_can_propose_but_cannot_approve() -> None:
     engine = ControlSurfaceEngine()
     identity = _identity(Role.EDITOR)
