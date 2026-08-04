@@ -82,6 +82,23 @@
         {"id": "R4-AC-10", "summary": "Project/subproject isolation, duplicate/replay protection and bounded memory/query behavior hold across the Account Fleet and Calendar Core.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
         {"id": "R4-AC-11", "summary": "R4 evidence remains repository-only: deterministic fakes never claim real accounts, confirmed external posts, runtime capacity, E2/E3/E4 or production readiness.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R4-completion-report.md"]}}
       ]
+    },
+    "R5": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 C5/R5 E1 acceptance and v3/v4 Attribution, Leads, Costs, Revenue and Profit requirements",
+      "criteria": [
+        {"id": "R5-AC-01", "summary": "Typed attribution events preserve project, campaign, source, offer and publication lineage with Last Qualified Click, direct and explicit unknown states.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py", "ubt_os/core/attribution_economics_core.py"]}},
+        {"id": "R5-AC-02", "summary": "Click, lead, conversion, payout, reversal and cost events are append-only, deduplicated and replay-safe with deterministic identifiers.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-03", "summary": "Capture and redirect contracts validate signed inputs, preserve privacy boundaries and return honest unavailable or unknown outcomes without false attribution.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-04", "summary": "USDT, USD and RUB use extensible CurrencyCode and explicit amount/scale; mixed-currency totals stay separate unless a confirmed exchange-rate snapshot exists.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-05", "summary": "Costs, revenue, payouts, corrections, reversals, allocations and profit views are deterministic, append-only and project-scoped with no invented currency precision.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-06", "summary": "Versioned typed monetization registry covers CPL, CPA, CPS, revenue share, CPC, CPM, fixed reward, direct lead, margin, subscription and custom models with calculation and partial-state contracts.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-07", "summary": "Provider-neutral Source Adapter contracts cover campaign/offer import, synchronization, immutable terms/assets snapshots and GEO/platform/monetization/status/currency mappings.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py", "ubt_os/core/attribution_economics_core.py"]}},
+        {"id": "R5-AC-08", "summary": "Canonical source kinds and capability metadata cover API, webhook, S2S postback, scheduled import, CSV and manual fallback with health, rate-limit, refresh and normalized-error states.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-09", "summary": "Project, subproject, campaign, source and offer isolation prevents cross-boundary attribution, cost and revenue leakage and keeps query behavior bounded.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-10", "summary": "Deterministic fakes and conformance tests cover corrections, reversals, duplicate/replay, unknown/partial states, source outage and confirmed-rate versus separated-currency behavior without real integrations.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-11", "summary": "R5 evidence remains repository-only: no real affiliate/source adapter, credentials, DNS/HTTPS capture, payout, exchange-rate provider, payment, deploy, feature flag or E2/E3/E4 claim.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R5-completion-report.md"]}}
+      ]
     }
   }
 }
