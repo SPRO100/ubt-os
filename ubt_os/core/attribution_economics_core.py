@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ubt_os.api.money_contracts import CurrencyCode, Money, normalize_currency_code
@@ -86,7 +86,7 @@ class IngestResult:
     accepted: bool
     duplicate: bool = False
     reason: str | None = None
-    event: AttributionEvent | None = None
+    event: AttributionEvent | EconomicsEvent | None = None
 
 
 class AttributionLedger:
@@ -240,7 +240,7 @@ class SourceCatalog:
         self._registry = SourceAdapterRegistry(test_only=test_only)
 
     def register(self, adapter: SourceAdapterPort) -> None:
-        self._registry.register(adapter)
+        self._registry.register(cast(SourceAdapter, adapter))
 
     def resolve(self, key: str) -> SourceAdapterPort:
         return self._registry.resolve(key)
