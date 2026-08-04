@@ -7,7 +7,7 @@
   "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
   "implementationSha": "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b",
   "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89", "de4b79b149f098cf7da8d5feffa9e8f4021e2695", "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b"],
-  "lastVerifiedSha": "cbd9a78ccb03b6a50d6d04969e6acb6486c2c1b1",
+  "lastVerifiedSha": "0c33b80311556b12c46b066eabf259b7f5353aa3",
   "integrationSha": null,
   "pullRequest": {
     "number": 74,
@@ -53,8 +53,8 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908707324",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908710010",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908980850",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30908983956",
     "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
