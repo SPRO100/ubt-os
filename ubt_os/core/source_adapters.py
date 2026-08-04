@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from ubt_os.api.money_contracts import CurrencyCode, Money, normalize_currency_code
@@ -37,6 +38,7 @@ class SourceHealth(StrEnum):
 class NormalizationState(StrEnum):
     COMPLETE = "complete"
     PARTIAL = "partial"
+    UNKNOWN = "unknown"
     CORRECTION = "correction"
     REVERSAL = "reversal"
     UNAVAILABLE = "unavailable"
@@ -79,6 +81,25 @@ class SourceRecord:
     def __post_init__(self) -> None:
         if self.currency is not None:
             object.__setattr__(self, "currency", normalize_currency_code(self.currency))
+        for field_name in ("mapping", "terms_snapshot", "link_rules"):
+            value = getattr(self, field_name)
+            if value is not None:
+                object.__setattr__(self, field_name, _freeze(value))
+        object.__setattr__(
+            self,
+            "assets",
+            tuple(_freeze(asset) for asset in self.assets),
+        )
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze(item) for item in value)
+    return value
 
 
 class SourceAdapter(Protocol):
