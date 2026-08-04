@@ -48,6 +48,7 @@ def test_context_switch_replay_is_duplicate_across_target_thread() -> None:
     engine = ControlSurfaceEngine()
     target = WorkspaceContext("workspace-a", "project-b", "subproject-a", 1)
     identity = _identity(Role.OWNER, "project-a", "project-b")
+    engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context(), command="surface.menu", request_id="switch-init")
     token = engine.context_switch_token(_context(), target)
     switched = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=target, command="context.switch", switch_confirmation_token=token, request_id="switch-once")
     replay = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=target, command="context.switch", switch_confirmation_token=token, request_id="switch-once")
