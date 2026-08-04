@@ -139,6 +139,11 @@ def test_video_contract_normalizes_quality_speed_cost_and_moderation() -> None:
     )
     result = provider.create_job(request, "video-idempotency")
     assert result.observation.provider_key == "test.video"
+    assert result.observation.model_profile == "default"
+    assert result.observation.requested_duration_ms == 5_000
+    assert result.observation.delivered_duration_ms == 5_000
+    assert result.observation.requested_format == "mp4"
+    assert result.observation.delivered_format == "mp4"
     assert result.observation.total_ms == 8
     assert result.observation.final_cost == request.max_cost
     assert result.observation.moderation is ModerationStatus.PASSED
@@ -152,6 +157,17 @@ def test_video_provider_failure_is_normalized_and_retryable() -> None:
         provider.create_job(request, "video-idempotency")
     assert exc.value.code is ContentErrorCode.PROVIDER_UNAVAILABLE
     assert exc.value.retryable
+
+
+def test_video_pipeline_retry_preserves_scope_and_attempt_history() -> None:
+    video = DeterministicVideoProvider(fail_attempts=1)
+    run = ContentProductionPipeline(FakeProviderRegistry(text=DeterministicTextProvider(), video=video))
+    request = VideoGenerationRequest("video-retry", "ws-1", "project-1", "bp-1", "prompt", 16, 16, 100)
+    with pytest.raises(ContentProductionError):
+        run.generate_video(blueprint(), request, idempotency_key="video-retry")
+    result = run.retry_video(blueprint(), request, idempotency_key="video-retry")
+    assert result.observation.moderation is ModerationStatus.PASSED
+    assert next(job for key, job in run.jobs.items() if key.startswith("video:")).attempts == 2
 
 
 def test_video_pipeline_is_idempotent_and_records_cost_once() -> None:

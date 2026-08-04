@@ -1,9 +1,9 @@
 {
   "phase": "R3",
-  "commit_sha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
-  "evidence_head_sha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
+  "commit_sha": "108943438f5d1bea97417c1d9071bf68c8b16aee",
+  "evidence_head_sha": "108943438f5d1bea97417c1d9071bf68c8b16aee",
   "environment": "repository-test",
-  "generated_at_utc": "2026-08-04T06:10:00Z",
+  "generated_at_utc": "2026-08-04T07:32:00Z",
   "operator": "Codex local repository operator",
   "evidence_boundary": {
     "level": "E1",

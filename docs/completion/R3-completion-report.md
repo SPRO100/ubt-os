@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `33d80a94a489d4952f0e2fb6336a08cb71ff7133`;
+- implementation SHA: `108943438f5d1bea97417c1d9071bf68c8b16aee`;
 - branch: `codex/r03-content-production-core`;
 - Draft PR: [#70](https://github.com/SPRO100/ubt-os/pull/70), base `codex/repository-first-core`;
 - E1: PASS at repository level after targeted and exact-head CI;
@@ -21,9 +21,10 @@
 
 ## Checks and evidence
 
-- targeted R3 tests: PASS (`12 passed` on Python 3.11);
+- targeted R3 tests: PASS (`15 passed` on Python 3.11);
 - Ruff, compileall and `git diff --check`: PASS;
-- exact-head push/PR CI [30885971316](https://github.com/SPRO100/ubt-os/actions/runs/30885971316): PASS (backend/PostgreSQL, Dashboard, security);
+- exact-head push CI [30887948412](https://github.com/SPRO100/ubt-os/actions/runs/30887948412): PASS (backend/PostgreSQL, Dashboard, security);
+- exact-head PR CI [30887952085](https://github.com/SPRO100/ubt-os/actions/runs/30887952085): PASS (backend/PostgreSQL, Dashboard, security);
 - no real provider, credential, storage, publication, deploy, feature flag or external side effect was used;
 - fixtures/fakes/documentation are E1 evidence only and do not satisfy E2/E3/E4.
 

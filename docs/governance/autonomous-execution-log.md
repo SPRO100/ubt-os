@@ -101,8 +101,8 @@ history. Machine-readable current state is in
 
 - branch: `codex/r03-content-production-core`;
 - base: `441c9089a9fb2921309ad349ffbf54706bae4ba7` (integration after R3 criteria lock);
-- implementation: `33d80a94a489d4952f0e2fb6336a08cb71ff7133`;
-- targeted R3 tests: 12 passed; exact-head CI `30885971316`: PASS;
+- implementation: `108943438f5d1bea97417c1d9071bf68c8b16aee`;
+- targeted R3 tests: 15 passed; exact-head CI `30887948412` (push) and `30887952085` (PR): PASS;
 - scope: provider-neutral lineage, claims/policy, idempotency/retry, media/video observations, storage and experiments;
 - E1 only; E2/E3/E4 and production readiness remain unpassed/NO-GO;
 - next: independent R3 reviews and exact-head gate, then merge only to integration; stop before R4.

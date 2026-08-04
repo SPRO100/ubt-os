@@ -1,13 +1,13 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T06:10:00Z",
+  "updatedAtUtc": "2026-08-04T07:32:00Z",
   "currentMilestone": "R3",
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r03-content-production-core",
   "baseSha": "441c9089a9fb2921309ad349ffbf54706bae4ba7",
-  "implementationSha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
-  "componentImplementationShas": ["33d80a94a489d4952f0e2fb6336a08cb71ff7133"],
-  "lastVerifiedSha": "33d80a94a489d4952f0e2fb6336a08cb71ff7133",
+  "implementationSha": "108943438f5d1bea97417c1d9071bf68c8b16aee",
+  "componentImplementationShas": ["33d80a94a489d4952f0e2fb6336a08cb71ff7133", "ae0432ded53d9822372cc086ebe640c2d35c307c", "108943438f5d1bea97417c1d9071bf68c8b16aee"],
+  "lastVerifiedSha": "108943438f5d1bea97417c1d9071bf68c8b16aee",
   "integrationSha": null,
   "pullRequest": {
     "number": 70,
@@ -59,9 +59,9 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30885971316",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30885971316",
-    "localR3Targeted": "Python 3.11 targeted R3 tests 12 passed; Ruff, compileall and git diff --check pass"
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30887948412",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30887952085",
+    "localR3Targeted": "Python 3.11 targeted R3 tests 15 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
     "specification": "pending_external",
