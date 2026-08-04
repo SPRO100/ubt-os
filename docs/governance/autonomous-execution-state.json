@@ -5,9 +5,9 @@
   "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/r05-attribution-economics-core",
   "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
-  "implementationSha": "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89",
-  "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89"],
-  "lastVerifiedSha": "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89",
+  "implementationSha": "de4b79b149f098cf7da8d5feffa9e8f4021e2695",
+  "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89", "de4b79b149f098cf7da8d5feffa9e8f4021e2695"],
+  "lastVerifiedSha": "de4b79b149f098cf7da8d5feffa9e8f4021e2695",
   "integrationSha": null,
   "pullRequest": {
     "number": 74,
