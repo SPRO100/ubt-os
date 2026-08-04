@@ -2,7 +2,7 @@
 
 ## Status
 
-- implementation SHA: `366a37186638c1ada0c956f5340c33a6018d2b71`;
+- implementation SHA: `53dcfd6be86a422e3e45a6d2c3425b058d8dcf89`;
 - branch: `codex/r05-attribution-economics-core`;
 - PR: [#74](https://github.com/SPRO100/ubt-os/pull/74), Draft, base `codex/repository-first-core`;
 - E1: pending final exact-head CI and independent attestations;

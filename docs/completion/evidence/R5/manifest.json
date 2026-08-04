@@ -1,7 +1,7 @@
 {
   "phase": "R5",
-  "commit_sha": "366a37186638c1ada0c956f5340c33a6018d2b71",
-  "evidence_head_sha": "366a37186638c1ada0c956f5340c33a6018d2b71",
+  "commit_sha": "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89",
+  "evidence_head_sha": "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89",
   "environment": "repository-test",
   "generated_at_utc": "2026-08-04T00:00:00Z",
   "operator": "Codex local repository operator",
