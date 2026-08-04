@@ -90,6 +90,17 @@ class ContentBlueprint:
     account_ids: tuple[str, ...] = ()
     policy_version: str = "policy-1"
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    business_objective: str = ""
+    audience: str = ""
+    angle: str = ""
+    hook_hypothesis: str = ""
+    offer: str = ""
+    cta: str = ""
+    languages: tuple[str, ...] = ()
+    geos: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ()
+    expected_cost: Money | None = None
+    experiment_id: str | None = None
 
     def __post_init__(self) -> None:
         if not all(value.strip() for value in (self.blueprint_id, self.workspace_id, self.project_id, self.subproject_id)):
@@ -120,12 +131,25 @@ class ContentArtifact:
     platform: str | None = None
     account_id: str | None = None
     changed_variables: tuple[str, ...] = ()
+    revision_number: int = 1
+    script_ref: str | None = None
+    copy_ref: str | None = None
+    media_refs: tuple[str, ...] = ()
+    voice: str | None = None
+    persona: str | None = None
+    claim_refs: tuple[str, ...] = ()
+    compliance_status: str = "not_checked"
+    generation_provider: str | None = None
+    cost: Money | None = None
+    similarity_score: int | None = None
 
     def __post_init__(self) -> None:
         if not self.artifact_id.strip() or not self.payload:
             raise ValueError("artifact identity and payload are required")
         if self.content_hash != hashlib.sha256(self.payload.encode()).hexdigest():
             raise ValueError("artifact content hash does not match payload")
+        if self.revision_number < 1 or self.similarity_score is not None and not 0 <= self.similarity_score <= 100:
+            raise ValueError("artifact revision or similarity score is invalid")
 
 
 class ExperimentState(StrEnum):
@@ -144,12 +168,21 @@ class ContentExperiment:
     variable: str
     variant_ids: tuple[str, ...]
     state: ExperimentState = ExperimentState.DRAFT
+    control_variant_id: str | None = None
+    kpi: str = ""
+    allocation_bps: tuple[int, ...] = ()
+    stop_rules: tuple[str, ...] = ()
+    max_cost: Money | None = None
 
     def __post_init__(self) -> None:
         if not all(value.strip() for value in (self.experiment_id, self.workspace_id, self.project_id, self.hypothesis, self.variable)):
             raise ValueError("experiment identifiers, hypothesis and variable are required")
         if len(self.variant_ids) < 2 or len(set(self.variant_ids)) != len(self.variant_ids):
             raise ValueError("an experiment requires at least two unique variants")
+        if self.control_variant_id is not None and self.control_variant_id not in self.variant_ids:
+            raise ValueError("control variant must be one of the variants")
+        if self.allocation_bps and (len(self.allocation_bps) != len(self.variant_ids) or sum(self.allocation_bps) != 10_000):
+            raise ValueError("variant allocation must total 10000 basis points")
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +232,8 @@ class VideoProviderObservation:
             raise ValueError("latencies cannot be negative")
         if not 0 <= (self.quality_score if self.quality_score is not None else 0) <= 100:
             raise ValueError("quality score must be 0..100")
+        if not 0 < self.requested_duration_ms <= 3_600_000 or not 0 < self.delivered_duration_ms <= 3_600_000:
+            raise ValueError("delivered duration cannot exceed requested duration")
         if self.delivered_duration_ms > self.requested_duration_ms:
             raise ValueError("delivered duration cannot exceed requested duration")
         if self.requested_format not in {"mp4", "webm", "mov"} or self.delivered_format not in {"mp4", "webm", "mov"}:
@@ -262,6 +297,7 @@ class ContentStoragePort(Protocol):
 class ContentPolicy:
     prohibited_terms: tuple[str, ...] = ()
     require_claim_evidence: bool = True
+    known_evidence_refs: frozenset[str] | None = None
 
     def validate(self, blueprint: ContentBlueprint) -> None:
         lowered = (blueprint.brief + " " + " ".join(claim.text for claim in blueprint.claims)).casefold()
@@ -272,6 +308,20 @@ class ContentPolicy:
             for claim in blueprint.claims:
                 if not claim.evidence_refs:
                     raise ContentProductionError(ContentErrorCode.UNSUPPORTED_CLAIM, "claim lacks evidence")
+                if self.known_evidence_refs is not None and not set(claim.evidence_refs) <= self.known_evidence_refs:
+                    raise ContentProductionError(ContentErrorCode.UNSUPPORTED_CLAIM, "claim evidence is not registered")
+
+
+@dataclass(frozen=True, slots=True)
+class ContentCostEvent:
+    event_id: str
+    job_key: str
+    phase: str
+    amount: Money
+
+    def __post_init__(self) -> None:
+        if not all(value.strip() for value in (self.event_id, self.job_key, self.phase)):
+            raise ValueError("cost event identifiers are required")
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,7 +333,7 @@ class ContentJob:
     error_code: ContentErrorCode | None = None
     error_message: str | None = None
     artifact_ids: tuple[str, ...] = ()
-    cost_events: tuple[Money, ...] = ()
+    cost_events: tuple[ContentCostEvent, ...] = ()
     scope_key: str = ""
     request_fingerprint: str = ""
 
@@ -291,9 +341,13 @@ class ContentJob:
 class FakeProviderRegistry:
     """Explicit test-only registry; free text never selects an implementation."""
 
-    def __init__(self, *, text: ContentTextProvider, video: VideoGenerationProvider) -> None:
+    def __init__(self, *, text: ContentTextProvider, video: VideoGenerationProvider, image: ContentImageProvider | None = None, tts: ContentTTSProvider | None = None, caption: ContentCaptionProvider | None = None, storage: ContentStoragePort | None = None) -> None:
         self._text = {text.provider_key: text}
         self._video = {video.provider_key: video}
+        self._image = {image.provider_key: image} if image is not None else {}
+        self._tts = {tts.provider_key: tts} if tts is not None else {}
+        self._caption = {caption.provider_key: caption} if caption is not None else {}
+        self._storage = storage
 
     def text(self, key: str) -> ContentTextProvider:
         try:
@@ -306,6 +360,29 @@ class FakeProviderRegistry:
             return self._video[key]
         except KeyError:
             raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "video provider is not allowlisted") from None
+
+    def image(self, key: str) -> ContentImageProvider:
+        try:
+            return self._image[key]
+        except KeyError:
+            raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "image provider is not allowlisted") from None
+
+    def tts(self, key: str) -> ContentTTSProvider:
+        try:
+            return self._tts[key]
+        except KeyError:
+            raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "tts provider is not allowlisted") from None
+
+    def caption(self, key: str) -> ContentCaptionProvider:
+        try:
+            return self._caption[key]
+        except KeyError:
+            raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "caption provider is not allowlisted") from None
+
+    def storage(self) -> ContentStoragePort:
+        if self._storage is None:
+            raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "storage provider is not allowlisted")
+        return self._storage
 
 
 class InMemoryContentStorage:
@@ -341,6 +418,15 @@ class DeterministicTextProvider:
         if self.calls <= self.fail_attempts:
             raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "text provider unavailable", retryable=True)
         return f"MASTER:{idempotency_key}:{brief.strip()}"
+
+
+class DeterministicStringProvider:
+    def __init__(self, kind: str) -> None:
+        self.provider_key = f"test.{kind}"
+        self.kind = kind
+
+    def generate(self, text: str, *, idempotency_key: str) -> str:
+        return f"{self.kind.upper()}:{idempotency_key}:{text.strip()}"
 
 
 class DeterministicVideoProvider:
@@ -404,16 +490,34 @@ class ContentProductionPipeline:
         self.artifacts: dict[str, ContentArtifact] = {}
         self.experiments: dict[str, ContentExperiment] = {}
         self.video_results: dict[str, VideoGenerationResult] = {}
+        self.video_fingerprints: dict[str, str] = {}
         self.max_attempts = 3
 
     @staticmethod
     def _scope_key(blueprint: ContentBlueprint, idempotency_key: str) -> str:
-        return f"{blueprint.workspace_id}:{blueprint.project_id}:{blueprint.subproject_id}:{blueprint.blueprint_id}:{idempotency_key}"
+        canonical = json.dumps([blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, blueprint.blueprint_id, idempotency_key], ensure_ascii=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
 
     @staticmethod
     def _fingerprint(blueprint: ContentBlueprint) -> str:
-        claims = [(claim.text, claim.evidence_refs) for claim in blueprint.claims]
-        return hashlib.sha256(json.dumps([blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, blueprint.blueprint_id, blueprint.brief, claims], sort_keys=True, default=str).encode()).hexdigest()
+        payload = {
+            "scope": [blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, blueprint.blueprint_id],
+            "title": blueprint.title, "brief": blueprint.brief,
+            "claims": [(claim.text, claim.evidence_refs) for claim in blueprint.claims],
+            "platform": blueprint.platform, "accounts": blueprint.account_ids,
+            "policy": blueprint.policy_version, "objective": blueprint.business_objective,
+            "audience": blueprint.audience, "angle": blueprint.angle,
+            "hook": blueprint.hook_hypothesis, "offer": blueprint.offer, "cta": blueprint.cta,
+            "languages": blueprint.languages, "geos": blueprint.geos, "formats": blueprint.formats,
+            "expected_cost": blueprint.expected_cost.model_dump() if blueprint.expected_cost else None,
+            "experiment_id": blueprint.experiment_id,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+    @staticmethod
+    def _video_fingerprint(blueprint: ContentBlueprint, request: VideoGenerationRequest, provider: str) -> str:
+        payload = [ContentProductionPipeline._fingerprint(blueprint), request.job_id, request.prompt, request.width, request.height, request.duration_ms, request.output_format, request.model_profile, request.max_cost.model_dump() if request.max_cost else None, provider]
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
     @staticmethod
     def _artifact_id(stage: LineageStage, parent: str, suffix: str = "") -> str:
@@ -430,6 +534,8 @@ class ContentProductionPipeline:
         fingerprint = self._fingerprint(blueprint)
         existing = self.jobs.get(scope_key)
         if existing is not None:
+            if existing.request_fingerprint != fingerprint:
+                raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "idempotency key is bound to a different request")
             return existing
         job = ContentJob(idempotency_key, idempotency_key, ContentJobState.RUNNING, attempts=1, scope_key=scope_key, request_fingerprint=fingerprint)
         self.jobs[scope_key] = job
@@ -496,10 +602,14 @@ class ContentProductionPipeline:
         if (request.workspace_id, request.project_id, request.blueprint_id) != (blueprint.workspace_id, blueprint.project_id, blueprint.blueprint_id):
             raise ContentProductionError(ContentErrorCode.INVALID_BLUEPRINT, "video request scope does not match blueprint")
         key = f"video:{self._scope_key(blueprint, idempotency_key)}"
-        if key in self.jobs and self.jobs[key].state is ContentJobState.SUCCEEDED:
-            return self.video_results[key]
+        video_fingerprint = self._video_fingerprint(blueprint, request, video_provider)
+        if key in self.jobs:
+            if self.jobs[key].request_fingerprint != video_fingerprint:
+                raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "video idempotency key is bound to a different request")
+            if self.jobs[key].state is ContentJobState.SUCCEEDED:
+                return self.video_results[key]
         provider = self.registry.video(video_provider)
-        self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.RUNNING, attempts=1, scope_key=key, request_fingerprint=self._fingerprint(blueprint))
+        self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.RUNNING, attempts=1, scope_key=key, request_fingerprint=video_fingerprint)
         try:
             result = provider.create_job(request, idempotency_key)
             if result.observation.moderation is not ModerationStatus.PASSED:
@@ -507,21 +617,57 @@ class ContentProductionPipeline:
             artifact_id = self._artifact_id(LineageStage.REVISION, blueprint.blueprint_id, "video:" + idempotency_key)
             artifact = ContentArtifact(artifact_id, LineageStage.REVISION, None, blueprint.workspace_id, blueprint.project_id, blueprint.subproject_id, self._hash_payload(result.artifact_payload), result.artifact_payload, blueprint.claims, (blueprint.blueprint_id, provider.provider_key), platform=blueprint.platform)
             self.artifacts[artifact_id] = artifact
-            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.SUCCEEDED, attempts=1, artifact_ids=(artifact_id,), cost_events=tuple(item for item in (result.observation.final_cost,) if item is not None))
+            cost_events = tuple(ContentCostEvent(hashlib.sha256(f"{key}:video".encode()).hexdigest(), key, "video", item) for item in (result.observation.final_cost,) if item is not None)
+            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.SUCCEEDED, attempts=1, artifact_ids=(artifact_id,), cost_events=cost_events, scope_key=key, request_fingerprint=video_fingerprint)
             self.video_results[key] = result
+            self.video_fingerprints[key] = video_fingerprint
             return result
         except ContentProductionError as exc:
-            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.FAILED_RETRYABLE if exc.retryable else ContentJobState.FAILED_TERMINAL, attempts=1, error_code=exc.code, error_message=str(exc), scope_key=key, request_fingerprint=self._fingerprint(blueprint))
+            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.FAILED_RETRYABLE if exc.retryable else ContentJobState.FAILED_TERMINAL, attempts=1, error_code=exc.code, error_message=str(exc), scope_key=key, request_fingerprint=video_fingerprint)
             raise
         except Exception:
-            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.FAILED_RETRYABLE, attempts=1, error_code=ContentErrorCode.PROVIDER_UNAVAILABLE, error_message="provider execution failed", scope_key=key, request_fingerprint=self._fingerprint(blueprint))
+            self.jobs[key] = ContentJob(key, idempotency_key, ContentJobState.FAILED_RETRYABLE, attempts=1, error_code=ContentErrorCode.PROVIDER_UNAVAILABLE, error_message="provider execution failed", scope_key=key, request_fingerprint=video_fingerprint)
             raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "provider execution failed", retryable=True) from None
 
     def create_experiment(self, experiment: ContentExperiment) -> ContentExperiment:
-        if experiment.experiment_id in self.experiments:
-            return self.experiments[experiment.experiment_id]
-        self.experiments[experiment.experiment_id] = experiment
+        key = hashlib.sha256(json.dumps([experiment.workspace_id, experiment.project_id, experiment.experiment_id], separators=(",", ":")).encode()).hexdigest()
+        if key in self.experiments:
+            return self.experiments[key]
+        self.experiments[key] = experiment
         return experiment
+
+    def validate(self, artifact: ContentArtifact) -> bool:
+        if artifact.content_hash != self._hash_payload(artifact.payload):
+            raise ContentProductionError(ContentErrorCode.ARTIFACT_INVALID, "artifact checksum is invalid")
+        if artifact.moderation in {ModerationStatus.REJECTED, ModerationStatus.UNKNOWN, ModerationStatus.PENDING}:
+            raise ContentProductionError(ContentErrorCode.MODERATION_REJECTED, "artifact moderation is not approved")
+        return True
+
+    def generate_image(self, blueprint: ContentBlueprint, *, prompt: str, idempotency_key: str, image_provider: str = "test.image") -> str:
+        self.policy.validate(blueprint)
+        return self.registry.image(image_provider).generate(prompt, idempotency_key=idempotency_key)
+
+    def generate_tts(self, text: str, *, idempotency_key: str, tts_provider: str = "test.tts") -> str:
+        return self.registry.tts(tts_provider).generate(text, idempotency_key=idempotency_key)
+
+    def generate_caption(self, text: str, *, idempotency_key: str, caption_provider: str = "test.caption") -> str:
+        return self.registry.caption(caption_provider).generate(text, idempotency_key=idempotency_key)
+
+    def retry_video(self, blueprint: ContentBlueprint, request: VideoGenerationRequest, *, idempotency_key: str, video_provider: str = "test.video") -> VideoGenerationResult:
+        key = f"video:{self._scope_key(blueprint, idempotency_key)}"
+        prior = self.jobs.get(key)
+        if prior is None or prior.state is not ContentJobState.FAILED_RETRYABLE:
+            raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "video job is not retryable")
+        fingerprint = self._video_fingerprint(blueprint, request, video_provider)
+        if prior.request_fingerprint != fingerprint:
+            raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "video retry request does not match original")
+        if prior.attempts >= self.max_attempts:
+            raise ContentProductionError(ContentErrorCode.DUPLICATE_JOB, "video retry limit reached")
+        self.jobs.pop(key)
+        result = self.generate_video(blueprint, request, idempotency_key=idempotency_key, video_provider=video_provider)
+        updated = self.jobs[f"video:{self._scope_key(blueprint, idempotency_key)}"]
+        self.jobs[key] = ContentJob(updated.job_id, updated.idempotency_key, updated.state, attempts=prior.attempts + 1, error_code=updated.error_code, error_message=updated.error_message, artifact_ids=updated.artifact_ids, cost_events=updated.cost_events, scope_key=key, request_fingerprint=fingerprint)
+        return result
 
     def lineage(self, job: ContentJob) -> tuple[ContentArtifact, ...]:
         return tuple(self.artifacts[item] for item in job.artifact_ids)

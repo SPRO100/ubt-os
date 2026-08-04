@@ -18,6 +18,7 @@ from ubt_os.core.content_production_core import (
     ContentExperiment,
     DeterministicTextProvider,
     DeterministicVideoProvider,
+    DeterministicStringProvider,
     InMemoryContentStorage,
     LineageStage,
     ModerationStatus,
@@ -45,7 +46,7 @@ def blueprint(*, accounts: tuple[str, ...] = ("account-a", "account-b")) -> Cont
 
 def pipeline(text: DeterministicTextProvider | None = None) -> ContentProductionPipeline:
     text_provider = text or DeterministicTextProvider()
-    return ContentProductionPipeline(FakeProviderRegistry(text=text_provider, video=DeterministicVideoProvider()))
+    return ContentProductionPipeline(FakeProviderRegistry(text=text_provider, video=DeterministicVideoProvider(), image=DeterministicStringProvider("image"), tts=DeterministicStringProvider("tts"), caption=DeterministicStringProvider("caption"), storage=InMemoryContentStorage()))
 
 
 def test_deterministic_pipeline_creates_complete_lineage_and_unique_editions() -> None:
@@ -161,7 +162,7 @@ def test_video_pipeline_is_idempotent_and_records_cost_once() -> None:
     )
     first = run.generate_video(blueprint(), request, idempotency_key="video-1")
     second = run.generate_video(blueprint(), request, idempotency_key="video-1")
-    job = run.jobs["video:ws-1:project-1:sub-ru:bp-1:video-1"]
+    job = next(job for key, job in run.jobs.items() if key.startswith("video:"))
     assert first.provider_job_id == second.provider_job_id
     assert len(job.cost_events) == 1
 
@@ -190,6 +191,16 @@ def test_experiment_has_immutable_hypothesis_and_variants() -> None:
     experiment = run.create_experiment(ContentExperiment("exp-1", "ws-1", "project-1", "Hook A wins", "hook", ("a", "b")))
     assert experiment.state is ExperimentState.DRAFT
     assert run.create_experiment(experiment) == experiment
+
+
+def test_closed_media_ports_and_validation_are_provider_neutral() -> None:
+    run = pipeline()
+    assert run.generate_image(blueprint(), prompt="scene", idempotency_key="img").startswith("IMAGE:")
+    assert run.generate_tts("voice text", idempotency_key="tts").startswith("TTS:")
+    assert run.generate_caption("caption text", idempotency_key="caption").startswith("CAPTION:")
+    with pytest.raises(ContentProductionError) as exc:
+        run.generate_image(blueprint(), prompt="scene", idempotency_key="img", image_provider="unregistered")
+    assert exc.value.code is ContentErrorCode.UNKNOWN_PROVIDER
 
 
 def test_storage_fake_is_checksum_keyed_and_cleanup_is_explicit() -> None:
