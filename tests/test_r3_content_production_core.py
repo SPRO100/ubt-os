@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -160,9 +161,28 @@ def test_video_pipeline_is_idempotent_and_records_cost_once() -> None:
     )
     first = run.generate_video(blueprint(), request, idempotency_key="video-1")
     second = run.generate_video(blueprint(), request, idempotency_key="video-1")
-    job = run.jobs["video:video-1"]
+    job = run.jobs["video:ws-1:project-1:sub-ru:bp-1:video-1"]
     assert first.provider_job_id == second.provider_job_id
     assert len(job.cost_events) == 1
+
+
+def test_idempotency_namespace_isolated_and_video_scope_mismatch_fails() -> None:
+    run = pipeline()
+    first = run.produce(blueprint(), idempotency_key="same")
+    other = run.produce(replace(blueprint(), project_id="project-2"), idempotency_key="same")
+    assert first.artifact_ids != other.artifact_ids
+    request = VideoGenerationRequest("video-2", "ws-1", "project-2", "bp-1", "prompt", 16, 16, 100)
+    with pytest.raises(ContentProductionError) as exc:
+        run.generate_video(blueprint(), request, idempotency_key="video-2")
+    assert exc.value.code is ContentErrorCode.INVALID_BLUEPRINT
+
+
+def test_retry_rejects_changed_scope_fingerprint() -> None:
+    run = pipeline(DeterministicTextProvider(fail_attempts=1))
+    run.produce(blueprint(), idempotency_key="retry-scope")
+    with pytest.raises(ContentProductionError) as exc:
+        run.retry(replace(blueprint(), project_id="other"), idempotency_key="retry-scope")
+    assert exc.value.code is ContentErrorCode.DUPLICATE_JOB
 
 
 def test_experiment_has_immutable_hypothesis_and_variants() -> None:
@@ -174,8 +194,9 @@ def test_experiment_has_immutable_hypothesis_and_variants() -> None:
 
 def test_storage_fake_is_checksum_keyed_and_cleanup_is_explicit() -> None:
     storage = InMemoryContentStorage()
-    ref = storage.put("artifact-1", "payload", content_hash="hash-1")
-    assert ref.endswith("artifact-1/hash-1")
+    checksum = hashlib.sha256(b"payload").hexdigest()
+    ref = storage.put("artifact-1", "payload", content_hash=checksum)
+    assert ref.endswith(f"artifact-1/{checksum}")
     with pytest.raises(ContentProductionError):
         storage.put("artifact-1", "different", content_hash="hash-2")
     storage.delete(ref)
