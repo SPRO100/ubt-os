@@ -19,6 +19,6 @@
     {"id": "R3-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r3_content_production_core.py", "notes": "Partial provider failures are visible and retryable; fake artifacts are not runtime evidence."},
     {"id": "R3-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../docs/completion/R3-completion-report.md", "notes": "Report explicitly excludes real providers, runtime, credentials and E2/E3/E4."}
   ],
-  "blocked_items": ["E2/E3/E4 runtime provider, storage and publication evidence remains deferred by owner."],
+  "blocked_items": [],
   "owner_accepted": false
 }
