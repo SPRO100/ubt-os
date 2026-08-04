@@ -1,7 +1,7 @@
 # R6 Completion Report — Control Surfaces Core
 
 Status: **E1 PARTIAL / BLOCKED**
-Implementation SHA: `cfb6104658f797f96dc12776e025b51e09faa046`
+Implementation SHA: `9c8cd413f222a04a231fe8c01e9420d81f7512e6`
 Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
 Branch: `codex/r06-control-surfaces-core`
 PR: Draft #76
@@ -29,7 +29,7 @@ runtime durability evidence.
 
 ## Verification boundary
 
-Targeted R6 tests are covered by the green push/PR CI runs. Telegram V2
+Targeted R6 tests are covered by the green push/PR CI runs for the pinned implementation SHA. Telegram V2
 regression remains green. Ruff and
 `git diff --check` pass. E2 remains `DEFERRED BY OWNER`, E3/E4 remain pending,
 and production readiness remains `NO-GO`. Real Telegram, server, external
