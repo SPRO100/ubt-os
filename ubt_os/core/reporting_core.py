@@ -7,7 +7,7 @@ currency conversion, scheduling, or delivery.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Iterable
 
@@ -76,11 +76,22 @@ class ReportingCore:
         period_start: datetime | None = None,
         period_end: datetime | None = None,
     ) -> ReportSnapshot:
+        source_records = tuple(records)
+        if period_start is None and period_end is None and period in {ReportPeriod.DAILY, ReportPeriod.WEEKLY}:
+            project_records = tuple(item for item in source_records if item.project_id == project_id)
+            if project_records:
+                anchor = max(item.occurred_at for item in project_records)
+                if period == ReportPeriod.DAILY:
+                    period_start = anchor.replace(hour=0, minute=0, second=0, microsecond=0)
+                    period_end = period_start + timedelta(days=1)
+                else:
+                    period_start = (anchor - timedelta(days=anchor.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+                    period_end = period_start + timedelta(days=7)
         if period_start is not None and period_end is not None and period_end <= period_start:
             raise ValueError("report period must be positive")
         scoped = tuple(
             item
-            for item in records
+            for item in source_records
             if item.project_id == project_id
             and (period_start is None or item.occurred_at >= period_start)
             and (period_end is None or item.occurred_at < period_end)
