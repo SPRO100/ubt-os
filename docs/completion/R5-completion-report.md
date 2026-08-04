@@ -22,7 +22,7 @@
 
 - targeted R5 plus source-adapter regression tests: 26 passed on Python 3.11; R5 plus source-adapter plus governance checks: 59 passed;
 - Ruff, compileall and `git diff --check`: PASS; CI is authoritative for mypy and full backend/PostgreSQL, Dashboard and security checks;
-- exact-head push CI: [30908357875](https://github.com/SPRO100/ubt-os/actions/runs/30908357875) PASS; exact-head PR CI: [30908362424](https://github.com/SPRO100/ubt-os/actions/runs/30908362424) PASS;
+- exact-head push CI: [30908707324](https://github.com/SPRO100/ubt-os/actions/runs/30908707324) PASS; exact-head PR CI: [30908710010](https://github.com/SPRO100/ubt-os/actions/runs/30908710010) PASS;
 - deterministic fakes and local tests are E1 repository evidence only and do not satisfy E2/E3/E4;
 - R5-AC-01…11 are locked in the milestone evidence registry.
 
