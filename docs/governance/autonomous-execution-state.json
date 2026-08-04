@@ -2,7 +2,7 @@
   "schemaVersion": "1.1",
   "updatedAtUtc": "2026-08-04T12:45:00Z",
   "currentMilestone": "R5",
-  "ralphPhase": "milestone_merged",
+  "ralphPhase": "awaiting_external_attestations",
   "branch": "codex/repository-first-core",
   "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
   "implementationSha": "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b",
