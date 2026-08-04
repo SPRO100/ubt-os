@@ -23,8 +23,8 @@
 
 - targeted R3 tests: PASS (`17 passed` on Python 3.11);
 - Ruff, compileall and `git diff --check`: PASS;
-- exact-head push CI [30890137275](https://github.com/SPRO100/ubt-os/actions/runs/30890137275): PASS (backend/PostgreSQL, Dashboard, security);
-- exact-head PR CI [30890141884](https://github.com/SPRO100/ubt-os/actions/runs/30890141884): PASS (backend/PostgreSQL, Dashboard, security);
+- exact implementation-head push CI [30889750231](https://github.com/SPRO100/ubt-os/actions/runs/30889750231): PASS (backend/PostgreSQL, Dashboard, security);
+- exact implementation-head PR CI [30889750608](https://github.com/SPRO100/ubt-os/actions/runs/30889750608): PASS (backend/PostgreSQL, Dashboard, security);
 - no real provider, credential, storage, publication, deploy, feature flag or external side effect was used;
 - fixtures/fakes/documentation are E1 evidence only and do not satisfy E2/E3/E4.
 
