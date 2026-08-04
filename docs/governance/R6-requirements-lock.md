@@ -1,7 +1,7 @@
 # R6 Control Surfaces Core — Requirement Lock
 
-Status: **LOCKED — REQUIREMENT LOCK ONLY; IMPLEMENTATION NOT STARTED**  
-Base integration SHA: `08869feca67ad8e4362959c6ba33d42be433d965`  
+Status: **LOCKED — REQUIREMENT LOCK ONLY; IMPLEMENTATION NOT STARTED**
+Base integration SHA: `08869feca67ad8e4362959c6ba33d42be433d965`
 Branch: `codex/r06-criteria-lock`
 
 ## Scope
