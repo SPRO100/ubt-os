@@ -3,7 +3,7 @@
 Status: **E1 PARTIAL / BLOCKED**
 Implementation SHA: `b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2`
 Evidence documentation snapshot: `b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2` (component/evidence baseline; this metadata refresh is a subsequent documentation commit)
-Documentation head for this report: `23e4c32f83ceb73db4f1e5635afb9611881264db`.
+Documentation head for this report: `4c77766a7493766285ced3346a3e75bb1f6a392e` (audited snapshot; this final metadata commit follows it).
 Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
 Branch: `codex/r06-control-surfaces-core`
 PR: Draft #76
