@@ -5,9 +5,9 @@
   "ralphPhase": "awaiting_owner_source_approval",
   "branch": "codex/r06-control-surfaces-core",
   "baseSha": "cf348f2956c1057c65e9353457454cd5a862e572",
-  "implementationSha": "8a701511a044a334f461165f0fe24658a3e17654",
-  "componentImplementationShas": ["4414baba26576eca3254dd03e957aa045ebfdb48", "a990029af194ce5db07c977468ea12030481ba7e", "8a701511a044a334f461165f0fe24658a3e17654"],
-  "lastVerifiedSha": "8a701511a044a334f461165f0fe24658a3e17654",
+  "implementationSha": "cfb6104658f797f96dc12776e025b51e09faa046",
+  "componentImplementationShas": ["4414baba26576eca3254dd03e957aa045ebfdb48", "a990029af194ce5db07c977468ea12030481ba7e", "8a701511a044a334f461165f0fe24658a3e17654", "cfb6104658f797f96dc12776e025b51e09faa046"],
+  "lastVerifiedSha": "cfb6104658f797f96dc12776e025b51e09faa046",
   "integrationSha": "cf348f2956c1057c65e9353457454cd5a862e572",
   "pullRequest": {
     "number": 76,
@@ -53,16 +53,16 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pending: exact 8a701511 CI",
-    "currentHeadPullRequestCi": "pending: exact 8a701511 CI",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30920798107",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30920806058",
     "integrationCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30910088231",
     "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
-    "specification": "fail_remediation_required",
-    "architectureSecurity": "fail_remediation_required",
+    "specification": "pending_final_review",
+    "architectureSecurity": "pending_final_review",
     "testingEvidence": "pending_final_review",
-    "auditedSha": "8a701511a044a334f461165f0fe24658a3e17654"
+    "auditedSha": null
   },
   "terminalAttestation": {
     "subject": "current_pr_head",
