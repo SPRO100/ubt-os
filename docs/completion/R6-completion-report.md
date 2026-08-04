@@ -1,8 +1,8 @@
 # R6 Completion Report — Control Surfaces Core
 
 Status: **E1 PARTIAL / BLOCKED**
-Implementation SHA: `9c8cd413f222a04a231fe8c01e9420d81f7512e6`
-Evidence documentation snapshot: `482ccc800fd25c6e39d17248fa37780f042e0fcf`
+Implementation SHA: `b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2`
+Evidence documentation snapshot: `b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2` (component/evidence baseline; this metadata refresh is a subsequent documentation commit)
 Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
 Branch: `codex/r06-control-surfaces-core`
 PR: Draft #76
