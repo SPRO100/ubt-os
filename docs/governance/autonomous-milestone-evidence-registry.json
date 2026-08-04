@@ -65,6 +65,23 @@
         {"id": "R3-AC-06", "summary": "Partial provider failures are visible and retryable, while generated artifacts remain bounded and fake artifacts are never represented as external evidence.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
         {"id": "R3-AC-07", "summary": "R3 remains repository-only: no real provider, credential, storage, publication, feature flag, deploy or E2/E3/E4 claim.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R3-completion-report.md"]}}
       ]
+    },
+    "R4": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 C4/R4 E1 acceptance and v3/v4 Publication, Account Fleet and Calendar requirements",
+      "criteria": [
+        {"id": "R4-AC-01", "summary": "Typed provider-neutral PublicationAdapter contracts cover synchronous and asynchronous capability-aware adapters with normalized errors and no credentials.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py", "ubt_os/core/publication_core.py"]}},
+        {"id": "R4-AC-02", "summary": "Draft, schedule, queue, process, confirm, cancel and fail publication lifecycle states are explicit and restart-safe.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-03", "summary": "Published is impossible without a confirmed normalized platform post ID; remote request IDs remain distinct.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-04", "summary": "Retry, replay and duplicate delivery are idempotent and cannot create a second canonical publication.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-05", "summary": "Account, project, subproject and capability mismatches fail closed before adapter side effects.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-06", "summary": "Calendar intervals, stagger, daily caps, conflicts, pause and deterministic reschedule behavior are enforced.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-07", "summary": "Account Fleet size is configurable with no hardcoded account-count limit in domain, API or query paths.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-08", "summary": "Deterministic/property evidence covers 1, 10, 100 and 1,000 logical accounts without external accounts or publication.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-09", "summary": "Pagination, batching, quotas, caps and account health/safety states have bounded deterministic behavior at every tested fleet size.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-10", "summary": "Project/subproject isolation, duplicate/replay protection and bounded memory/query behavior hold across the Account Fleet and Calendar Core.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-11", "summary": "R4 evidence remains repository-only: deterministic fakes never claim real accounts, confirmed external posts, runtime capacity, E2/E3/E4 or production readiness.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R4-completion-report.md"]}}
+      ]
     }
   }
 }
