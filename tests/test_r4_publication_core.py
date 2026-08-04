@@ -18,7 +18,7 @@ from ubt_os.core.publication_core import (
     FakePublicationAdapter,
     InvalidPublicationTransition,
     ObservationStatus,
-    PublicationAdapterRegistry,
+    CorePublicationRegistry,
     PublicationCapabilities,
     PublicationCore,
     PublicationCoreError,
@@ -47,7 +47,7 @@ def account(account_id: str = "account-1", **kwargs: object) -> AccountRecord:
 def setup_core(*, asynchronous: bool = True, fail_once: bool = False, failure_message: str = "deterministic provider timeout", fixed_post_id: str | None = None) -> tuple[AccountFleet, CalendarCore, PublicationCore, FakePublicationAdapter]:
     fleet = AccountFleet()
     fleet.register(account())
-    registry = PublicationAdapterRegistry()
+    registry = CorePublicationRegistry()
     adapter = FakePublicationAdapter(asynchronous=asynchronous, fail_once=fail_once, failure_message=failure_message, fixed_post_id=fixed_post_id)
     registry.register(adapter)
     calendar = CalendarCore()
@@ -91,6 +91,8 @@ def test_async_lifecycle_requires_confirmation_post_id_and_separates_remote_requ
     assert _fleet.get("account-1", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).used_today == 1
     with pytest.raises(ValueError):
         PublicationObservation(status=ObservationStatus.CONFIRMED, response={})
+    with pytest.raises(ValueError):
+        PublicationObservation(status=ObservationStatus.PENDING, remote_request_id="same", platform_post_id="same", response={})
     assert calendar.slot(draft.request.publication_id) is not None
 
 
@@ -137,7 +139,7 @@ def test_confirmed_platform_post_id_is_unique_across_publications() -> None:
     core.queue_due(now=NOW + timedelta(hours=2))
     assert core.process("first", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.CONFIRMED
     duplicate = core.process("second", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
-    assert duplicate.state is PublicationState.FAILED and duplicate.error_code == "publication_core_error"
+    assert duplicate.state is PublicationState.FAILED and duplicate.error_code == "duplicatepublicationerror"
 
 
 def test_scope_and_capability_mismatch_fail_before_adapter_work() -> None:
@@ -180,6 +182,19 @@ def test_calendar_reschedule_replaces_slot_deterministically() -> None:
     assert calendar.slot(draft.request.publication_id).scheduled_for != first.scheduled_for  # type: ignore[union-attr]
 
 
+def test_calendar_caps_are_isolated_by_subproject() -> None:
+    fleet = AccountFleet()
+    fleet.register(account("s1"))
+    fleet.register(replace_account(account("s2"), subproject_id="subproject-other"))
+    registry = CorePublicationRegistry()
+    registry.register(FakePublicationAdapter(asynchronous=False))
+    core = PublicationCore(fleet=fleet, calendar=CalendarCore(), adapters=registry)
+    first = core.create_draft(request("s1-pub", account_id="s1"))
+    second = core.create_draft(PublicationRequest("s2-pub", WORKSPACE, PROJECT, "subproject-other", "s2", "artifact", "fake", "s2-key"))
+    core.schedule(first.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=1))
+    core.schedule(second.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id="subproject-other", desired_for=NOW, policy=CalendarPolicy(daily_cap=1))
+
+
 @pytest.mark.parametrize("size", [1, 10, 100, 1_000])
 def test_fleet_scale_is_configurable_with_pagination_batching_and_isolation(size: int) -> None:
     fleet = AccountFleet()
@@ -188,6 +203,8 @@ def test_fleet_scale_is_configurable_with_pagination_batching_and_isolation(size
     page = fleet.page(workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, limit=37)
     assert page.total == size
     assert len(page.items) == min(size, 37)
+    fleet.update(replace_account(fleet.get("account-0000", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT), daily_quota=1, used_today=1))
+    assert not fleet.get("account-0000", workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).publishable
     seen = [item.account_id for batch in fleet.batches(workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, batch_size=37) for item in batch]
     assert seen == sorted(seen) and len(seen) == size
     with pytest.raises(BoundaryViolation):
@@ -229,7 +246,7 @@ def test_retryable_provider_failure_is_visible_and_retry_does_not_duplicate() ->
     core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
     core.queue_due(now=NOW)
     failed = core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
-    assert failed.state is PublicationState.FAILED and failed.retryable and failed.error_code == "provider_error"
+    assert failed.state is PublicationState.FAILED and failed.retryable and failed.error_code == "timeouterror"
     core.retry(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
     confirmed = core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
     assert confirmed.state is PublicationState.CONFIRMED
@@ -243,7 +260,7 @@ def test_retry_limit_is_bounded_and_provider_error_is_scrubbed() -> None:
     core.schedule(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT, desired_for=NOW, policy=CalendarPolicy(daily_cap=3))
     core.queue_due(now=NOW)
     failed = core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT)
-    assert failed.error_message and "secret-value" not in failed.error_message and "[REDACTED]" in failed.error_message
+    assert failed.error_message and "secret-value" not in failed.error_message and "provider operation failed" in failed.error_message
     assert failed.attempts == 1
     assert core.retry(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.QUEUED
     assert core.process(draft.request.publication_id, workspace_id=WORKSPACE, project_id=PROJECT, subproject_id=SUBPROJECT).state is PublicationState.CONFIRMED
@@ -284,7 +301,7 @@ def test_schedule_requires_account_schedule_capability() -> None:
 
 
 def test_registry_and_publication_pages_fail_closed_and_are_bounded() -> None:
-    registry = PublicationAdapterRegistry()
+    registry = CorePublicationRegistry()
     with pytest.raises(CapabilityViolation):
         registry.resolve("unregistered")
     _fleet, _calendar, core, _adapter = setup_core()

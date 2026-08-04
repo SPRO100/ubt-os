@@ -15,6 +15,11 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
+from ubt_os.services.publication_adapters import PublicationAdapter as CanonicalPublicationAdapter
+
+# The canonical async provider contract remains the single public adapter name.
+PublicationAdapter = CanonicalPublicationAdapter
+
 
 class PublicationCoreError(ValueError):
     """Base error for fail-closed repository publication contracts."""
@@ -296,6 +301,8 @@ class PublicationObservation:
                 raise ValueError("failed observation requires normalized error and no post ID")
         if self.error_message is not None and len(self.error_message) > 1_000:
             raise ValueError("error message is too long")
+        if self.remote_request_id is not None and self.platform_post_id is not None and self.remote_request_id == self.platform_post_id:
+            raise ValueError("remote request ID and platform post ID must remain distinct")
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,8 +351,8 @@ class PublicationRecord:
             raise ValueError("failed publication requires an error")
 
 
-class PublicationAdapter(Protocol):
-    """Provider-neutral adapter; implementations must not mutate Core state."""
+class CorePublicationPort(Protocol):
+    """Synchronous deterministic port used by the repository-only orchestrator."""
 
     adapter_key: str
     capabilities: PublicationCapabilities
@@ -354,9 +361,17 @@ class PublicationAdapter(Protocol):
 
     def create(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation: ...
 
+    def create_draft(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation: ...
+
+    def schedule(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation: ...
+
+    def publish(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation: ...
+
     def poll(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation: ...
 
     def cancel(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool: ...
+
+    def delete(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool: ...
 
     def validate_connection(self, connection: Mapping[str, object]) -> bool: ...
 
@@ -373,17 +388,17 @@ class PublicationAdapter(Protocol):
     def normalize_error(self, error: Exception) -> tuple[str, bool]: ...
 
 
-class PublicationAdapterRegistry:
+class CorePublicationRegistry:
     def __init__(self) -> None:
-        self._adapters: dict[str, PublicationAdapter] = {}
+        self._adapters: dict[str, CorePublicationPort] = {}
 
-    def register(self, adapter: PublicationAdapter) -> None:
+    def register(self, adapter: CorePublicationPort) -> None:
         key = adapter.adapter_key.strip().lower()
         if not key or key in self._adapters:
             raise ValueError("adapter key is invalid or duplicated")
         self._adapters[key] = adapter
 
-    def resolve(self, key: str) -> PublicationAdapter:
+    def resolve(self, key: str) -> CorePublicationPort:
         try:
             return self._adapters[key.strip().lower()]
         except KeyError:
@@ -475,6 +490,7 @@ class CalendarCore:
             for slot in self._slots.values()
             if slot.workspace_id == request.workspace_id
             and slot.project_id == request.project_id
+            and slot.subproject_id == request.subproject_id
             and slot.scheduled_for.date() == day
         )
 
@@ -523,7 +539,7 @@ class CalendarCore:
 class PublicationCore:
     """Lifecycle orchestrator with replay-safe in-memory repository semantics."""
 
-    def __init__(self, *, fleet: AccountFleet, calendar: CalendarCore, adapters: PublicationAdapterRegistry, max_attempts: int = 3) -> None:
+    def __init__(self, *, fleet: AccountFleet, calendar: CalendarCore, adapters: CorePublicationRegistry, max_attempts: int = 3) -> None:
         if not 1 <= max_attempts <= 10:
             raise ValueError("max_attempts is outside the bounded range")
         self.fleet = fleet
@@ -696,13 +712,13 @@ class PublicationCore:
         return updated
 
     def _fail(self, record: PublicationRecord, error: Exception) -> PublicationRecord:
-        if isinstance(error, PublicationCoreError):
-            code = "publication_core_error"
-            retryable = False
-        else:
-            code = "provider_error"
-            retryable = True
-        updated = replace(record, state=PublicationState.FAILED, attempts=record.attempts, error_code=code, error_message=_safe_error_message(error), retryable=retryable)
+        adapter = self.adapters.resolve(record.request.adapter_key)
+        try:
+            code, retryable = adapter.normalize_error(error)
+        except Exception:
+            code = "publication_core_error" if isinstance(error, PublicationCoreError) else "provider_error"
+            retryable = not isinstance(error, PublicationCoreError)
+        updated = replace(record, state=PublicationState.FAILED, attempts=record.attempts, error_code=str(code)[:100], error_message=_safe_error_message(error), retryable=bool(retryable))
         self._publications[record.request.publication_id] = updated
         return updated
 
@@ -718,7 +734,7 @@ class PublicationCore:
         }
 
     @classmethod
-    def from_snapshot(cls, value: Mapping[str, object], *, adapters: PublicationAdapterRegistry) -> PublicationCore:
+    def from_snapshot(cls, value: Mapping[str, object], *, adapters: CorePublicationRegistry) -> PublicationCore:
         fleet = AccountFleet.from_snapshot(cast(Iterable[Mapping[str, object]], value.get("fleet", [])))
         calendar = CalendarCore.from_snapshot(cast(Mapping[str, object], value.get("calendar", {})))
         core = cls(fleet=fleet, calendar=calendar, adapters=adapters, max_attempts=int(str(value.get("max_attempts", 3))))
@@ -853,6 +869,18 @@ class FakePublicationAdapter:
         self.cancel_calls += 1
         return True
 
+    def create_draft(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return PublicationObservation(status=ObservationStatus.PENDING, remote_request_id=f"draft:{request.publication_id}", response={"state": "draft"})
+
+    def schedule(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self.create(request, account)
+
+    def publish(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
+        return self.create(request, account)
+
+    def delete(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool:
+        return self.cancel(request, account, remote_request_id)
+
     def validate_connection(self, _connection: Mapping[str, object]) -> bool:
         return True
 
@@ -880,7 +908,5 @@ _SECRET_PATTERN = re.compile(r"(?i)(token|secret|password|api[_-]?key|authorizat
 
 
 def _safe_error_message(error: Exception) -> str:
-    """Expose only an exception class and scrubbed bounded context."""
-    raw = f"{type(error).__name__}: {error}"
-    scrubbed = _SECRET_PATTERN.sub(r"\1=[REDACTED]", raw)
-    return scrubbed[:1_000]
+    """Expose only a bounded class label; provider payloads never cross the Core boundary."""
+    return f"{type(error).__name__}: provider operation failed"
