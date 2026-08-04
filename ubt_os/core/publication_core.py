@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import asyncio
+import inspect
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -403,6 +404,8 @@ class CanonicalAdapterBridge:
             asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(awaitable)
+        if inspect.iscoroutine(awaitable):
+            awaitable.close()
         raise RuntimeError("CanonicalAdapterBridge cannot block an active event loop")
 
     def _delivery(self, request: PublicationRequest, account: AccountRecord, *, remote_request_id: str | None = None) -> dict[str, object]:
@@ -434,6 +437,13 @@ class CanonicalAdapterBridge:
         if not self._run(self.canonical_adapter.validate_connection(self.connection)):
             raise CapabilityViolation("canonical adapter connection validation failed")
 
+    def validate_connection(self, connection: Mapping[str, object]) -> bool:
+        return bool(self._run(self.canonical_adapter.validate_connection(dict(connection))))
+
+    def fetch_capabilities(self, connection: Mapping[str, object]) -> PublicationCapabilities:
+        capabilities = self._run(self.canonical_adapter.fetch_capabilities(dict(connection)))
+        return PublicationCapabilities(capabilities.supports_schedule, capabilities.supports_cancel, capabilities.asynchronous_confirmation, capabilities.idempotent_publish)
+
     def create(self, request: PublicationRequest, account: AccountRecord) -> PublicationObservation:
         return self._observation(self._run(self.canonical_adapter.publish(self._delivery(request, account))))
 
@@ -448,6 +458,18 @@ class CanonicalAdapterBridge:
 
     def poll(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation:
         return self._observation(self._run(self.canonical_adapter.fetch_status(self._delivery(request, account, remote_request_id=remote_request_id), remote_request_id)))
+
+    def fetch_status(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> PublicationObservation:
+        return self.poll(request, account, remote_request_id)
+
+    def fetch_post_id(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str) -> str | None:
+        return self._run(self.canonical_adapter.fetch_post_id(self._delivery(request, account, remote_request_id=remote_request_id), remote_request_id))
+
+    def fetch_metrics(self, request: PublicationRequest, account: AccountRecord) -> Mapping[str, object]:
+        return self._run(self.canonical_adapter.fetch_metrics(self._delivery(request, account)))
+
+    def refresh_credentials(self, connection: Mapping[str, object]) -> bool:
+        return bool(self._run(self.canonical_adapter.refresh_credentials(dict(connection))))
 
     def cancel(self, request: PublicationRequest, account: AccountRecord, remote_request_id: str | None) -> bool:
         return bool(self._run(self.canonical_adapter.cancel(self._delivery(request, account, remote_request_id=remote_request_id))))
