@@ -181,6 +181,8 @@ def test_source_catalog_fallback_and_all_kinds() -> None:
 def test_monetization_registry_is_provider_neutral_and_versioned() -> None:
     registry = MonetizationRegistry()
     assert len(registry.model_keys) == 11
+    for key in registry.model_keys:
+        assert registry.resolve(key).version == 1
     assert registry.resolve("CPL").version == 1
     with pytest.raises(LookupError):
         registry.resolve("whop")
