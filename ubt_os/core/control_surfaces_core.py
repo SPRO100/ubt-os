@@ -109,6 +109,7 @@ class ControlSurfaceEngine:
     def __init__(self) -> None:
         self._threads: dict[tuple[str, str, str, str | None], _Thread] = {}
         self._active_contexts: dict[tuple[str, str], WorkspaceContext] = {}
+        self._processed_requests: dict[tuple[str, str], set[str]] = {}
         self._reporting = ReportingCore()
 
     @staticmethod
@@ -179,6 +180,10 @@ class ControlSurfaceEngine:
         if not self._authorized(identity, context):
             return self._reject(surface, request_id, "forbidden", "authenticated identity is not authorized for project")
         active_key = (identity.user_id, context.workspace_id)
+        request_ledger = self._processed_requests.setdefault(active_key, set())
+        if request_id in request_ledger:
+            return SurfaceResponse(surface, Lifecycle.DUPLICATE, context=self._active_contexts.get(active_key), duplicate=True, trace_id=trace)
+        request_ledger.add(request_id)
         active_context = self._active_contexts.get(active_key)
         if command == "context.switch":
             current = active_context or context

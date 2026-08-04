@@ -44,6 +44,17 @@ def test_context_switch_invalidates_destructive_confirmation_atomically() -> Non
     assert stale.error is not None and stale.error.code in {"stale_confirmation", "stale_context"}
 
 
+def test_context_switch_replay_is_duplicate_across_target_thread() -> None:
+    engine = ControlSurfaceEngine()
+    target = WorkspaceContext("workspace-a", "project-b", "subproject-a", 1)
+    identity = _identity(Role.OWNER, "project-a", "project-b")
+    token = engine.context_switch_token(_context(), target)
+    switched = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=target, command="context.switch", switch_confirmation_token=token, request_id="switch-once")
+    replay = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=target, command="context.switch", switch_confirmation_token=token, request_id="switch-once")
+    assert switched.lifecycle == Lifecycle.READY
+    assert replay.lifecycle == Lifecycle.DUPLICATE and replay.duplicate
+
+
 def test_confirmation_cannot_cross_subproject_or_project_boundary() -> None:
     engine = ControlSurfaceEngine()
     proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="publication.publish", request_id="boundary-propose")
