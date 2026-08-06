@@ -251,3 +251,14 @@ history. Machine-readable current state is in
 - self-review caught a fabrication in the first draft: both `PROVEN` entries cited test files that do not exist, and the test only checked that the evidence field was populated. Evidence references are now verified to point at real files, and the corrected citations are `tests/test_api_gateway.py`;
 - checks: 13 targeted tests; full local suite 888 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass;
 - boundary: no I/O beyond reading the repository's own source, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0087 — parity matrix merged, then corrected
+
+- parity matrix PR #82 merged into `codex/repository-first-core` as `e8a4ba92d65d398f0587b45d67474a7ead8ddde6`; exact-head push and PR CI were green on `76a7996`;
+- before building on the matrix, its mappings were audited against the actual legacy handlers, and two were wrong:
+  - `/run/daily-report` was mapped to `reporting_core + report_presentation`, but its handler calls `DeadLetterQueueManager.daily_report()` — a dead-letter-queue summary, not a business report. Corrected to `alerts_core digest`;
+  - `/run/pipeline` was labelled a legacy alias, when its docstring shows the opposite: it is the generic vertical entry point and `/run/nutra` and `/run/ubt` are the compatibility aliases kept for existing n8n crons. All three corrected;
+- `/risk/run` was also downgraded from `PLANNED` to `LEGACY_ONLY`: risk scoring has no canonical Core, only the pause it triggers does, so claiming a successor overstated the position;
+- root cause was writing mappings without opening the handlers. Each entry now names its `legacy_handler`, verified against `main.py` through the AST, so making a claim requires reading the code the claim is about. Semantic correctness still cannot be machine-checked, but the step that was skipped is now mandatory;
+- counts are unchanged in shape (2 proven, 2 partial, 12 planned, 14 legacy-only) because the corrections moved routes between planned and legacy-only in equal measure;
+- checks: 15 targeted tests; full local suite 890 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass.
