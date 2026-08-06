@@ -97,7 +97,7 @@ class FakeAsyncRedis:
 
 class FailingSyncRedis:
     def set(self, key: str, value: str, *, ex: int, nx: bool) -> bool:
-        raise ConnectionError("redis://user:secret@internal")
+        raise ConnectionError("redis://user:secret@internal")  # secret-scan: allow — redaction fixture
 
     def close(self) -> None:
         return None
@@ -105,7 +105,7 @@ class FailingSyncRedis:
 
 class FailingAsyncRedis:
     async def set(self, key: str, value: str, *, ex: int, nx: bool) -> bool:
-        raise ConnectionError("redis://user:secret@internal")
+        raise ConnectionError("redis://user:secret@internal")  # secret-scan: allow — redaction fixture
 
     async def aclose(self) -> None:
         return None

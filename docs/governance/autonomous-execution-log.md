@@ -192,3 +192,25 @@ history. Machine-readable current state is in
 - a previous period that is a different project, a different period length or empty is declared incomparable with its reason instead of producing a trend that looks real;
 - checks: 18 targeted tests; full local suite 781 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (146 files) and `git diff --check` from the integration base pass;
 - boundary: no I/O, no transport, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0082 — Report presentation merged; committed-secret scan (R7 security)
+
+- report presentation PR #78 merged into `codex/repository-first-core` as `cfe432573f8f287a3248e82ef16a2d0efa4d0285`; exact-head push and PR CI were green on `c17138f`;
+- new integration HEAD `cfe4325` is the base; branch `codex/secret-scanning`;
+- gap: R7 lists secret scans, and CI had none — bandit checks code safety and pip-audit checks advisories, but nothing looked for a credential committed by accident;
+- decision: the scanner is repository-native rather than a third-party action. A scanning step is the one job whose entire value is trust, so adding supply-chain surface there is the wrong trade, and in-repo rules are auditable;
+- `ubt_os/secret_patterns.py` holds two deliberately different strengths. Redaction is aggressive because under-redacting an outbound message leaks a credential. Scanning is high-confidence only because this repository legitimately records 211 SHA-256 values, and a scanner that reports them is a scanner nobody reads;
+- `ubt_os/cli/secret_scan.py` walks Git-tracked files only, so build output and caches are out of scope by construction rather than by an exclusion list that drifts. Findings never echo the value they report;
+- first run surfaced 24 findings, all fixtures or templates. Two precision rules removed the template classes honestly (placeholder userinfo, runtime substitutions), a label-shape rule removed dictionary-like test values, and the remaining eight were annotated line by line so each exemption is a visible, reviewed decision;
+- two defects caught before shipping: the module first lived in `ubt_os/core`, whose package import pulls redis, anthropic and supabase, so the CI security job — which installs neither — would have failed on import; and the assignment rule required a character before the keyword, making `API_KEY = "..."`, the commonest form of all, invisible. Both are covered by tests, including a run in a dependency-free virtualenv;
+- CI: `Committed secret scan` added to the security job; a test asserts the tracked repository is clean, so a future commit carrying a credential fails the build;
+- checks: 37 targeted tests; full local suite 818 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (148 files), bandit and `git diff --check` pass;
+- boundary: no external service, no credential, no network; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0083 — secret scan CI failure remediated
+
+- push CI `31104642891` and PR CI `31104664797` failed red on `3631120`: the scan flagged a detection fixture in its own test file;
+- root cause was in the verification, not the rule. `scan_repository` listed `git ls-files` only, so a brand-new unstaged test file was invisible to the local run and reported clean; CI saw it once the commit existed;
+- fixed the blind spot in the scanner rather than in the process: it now lists tracked files plus untracked ones Git would not ignore, so a credential in an unstaged file is caught before the commit instead of after it;
+- the two detection fixtures carry explicit markers, and a behavioural test writes a real unstaged file and asserts the scan reports it;
+- checks: 39 targeted tests; full local suite 820 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (148 files) and a dependency-free run all pass.

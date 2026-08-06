@@ -114,14 +114,14 @@ def test_invalid_identifiers_are_refused() -> None:
     ("raw", "leaked"),
     [
         ("сбой, Bearer abc123DEF456ghi789", "abc123DEF456ghi789"),
-        ("ключ sk_live_0123456789abcdef", "sk_live_0123456789abcdef"),
+        ("ключ sk_live_0123456789abcdef", "sk_live_0123456789abcdef"),  # secret-scan: allow — redaction fixture
         ("supabase sb_secret_abcdefghijklmno", "sb_secret_abcdefghijklmno"),
         ("token=hunter2secret", "hunter2secret"),
         ("api_key: 9f8e7d6c5b4a3210", "9f8e7d6c5b4a3210"),
-        ("password='p@ssw0rd'", "p@ssw0rd"),
-        ("postgres://user:pa55word@db.internal/x", "pa55word"),
+        ("password='p@ssw0rd'", "p@ssw0rd"),  # secret-scan: allow — redaction fixture
+        ("postgres://user:pa55word@db.internal/x", "pa55word"),  # secret-scan: allow — redaction fixture
         (
-            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",  # secret-scan: allow — redaction fixture
             "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
         ),
         ("digest 0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef"),
