@@ -32,6 +32,26 @@ class ReadinessResponse(ApiModel):
     trace_id: str
 
 
+class IntegrationMaturityEntry(ApiModel):
+    integration: str
+    maturity: str
+    reason: str | None = None
+    may_take_production_traffic: bool = False
+
+
+class IntegrationMaturityResponse(ApiModel):
+    """Declared integration maturity.
+
+    ``declared`` distinguishes an assessed deployment with nothing wrong from
+    one where nothing has been assessed at all. Both produce an empty list,
+    and only one of them is reassuring.
+    """
+
+    declared: bool
+    trace_id: str
+    items: tuple[IntegrationMaturityEntry, ...] = ()
+
+
 class RolloutFlagsResponse(ApiModel):
     new_api: bool
     dashboard_bff: bool

@@ -5,12 +5,14 @@ from datetime import UTC, datetime
 from ubt_os.api.money_contracts import Money
 from ubt_os.api.control_surface_contracts import ControlSurfaceMutationRequest, CursorPage
 from pydantic import ValidationError
+from ubt_os.core.control_surface_persistence import InMemoryControlSurfaceStateStore
 from ubt_os.core.control_surfaces_core import (
     ControlSurfaceEngine,
     Identity,
     Lifecycle,
     Role,
     Surface,
+    SurfaceProjection,
     WorkspaceContext,
 )
 from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
@@ -209,3 +211,201 @@ def test_server_owned_typed_mutation_contract_and_cursor_page_are_bounded() -> N
         pass
     else:
         raise AssertionError("malformed typed request must fail validation")
+
+
+# --- read projection ---------------------------------------------------------
+
+
+class _RecordingStore(InMemoryControlSurfaceStateStore):
+    """An in-memory store that remembers whether anything was written."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writes: list[tuple[str, str]] = []
+
+    def write(self, partition, entity_key, document):  # type: ignore[no-untyped-def]
+        self.writes.append((str(partition), entity_key))
+        super().write(partition, entity_key, document)
+
+
+def test_reading_a_projection_never_creates_state() -> None:
+    """Opening a screen must not author the context it is inspecting.
+
+    ``_thread`` seeds a thread and an active context as a side effect, so a
+    projection built on top of it would make a never-visited project
+    indistinguishable from a worked one the moment someone looked at it.
+    """
+    store = _RecordingStore()
+    engine = ControlSurfaceEngine(store)
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert projection.authorized is True
+    assert projection.awaiting_decision == ()
+    assert projection.context is None
+    assert store.writes == []
+
+
+def test_projection_separates_forbidden_from_empty() -> None:
+    """"Nothing to approve" and "you may not look" are opposite conclusions."""
+    engine = ControlSurfaceEngine()
+    empty = engine.projection(identity=_identity(), context=_context())
+    assert empty.authorized is True and empty.error is None
+
+    # authenticated, but the project is not in their scope
+    outsider = engine.projection(identity=_identity(Role.OWNER, "project-z"), context=_context())
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+    assert outsider.awaiting_decision == ()
+
+    unverified = Identity("user-1", Role.OWNER, frozenset({"project-a"}), authenticated=True, server_verified=False)
+    assert engine.projection(identity=unverified, context=_context()).authorized is False
+
+
+def test_projection_rejects_an_unbounded_identifier_instead_of_raising() -> None:
+    engine = ControlSurfaceEngine()
+    projection = engine.projection(identity=_identity(), context=WorkspaceContext("w" * 500, "project-a", None, 1))
+    assert projection.authorized is False
+    assert projection.error is not None and projection.error.code == "invalid_scope"
+
+
+def test_projection_shows_pending_decisions_and_keeps_settled_ones_apart() -> None:
+    engine = ControlSurfaceEngine()
+    first = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="p1")
+    second = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="publication.publish", request_id="p2")
+    assert first.action is not None and second.action is not None
+
+    decided = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=first.action.confirmation_token, request_id="p3")
+    assert decided.lifecycle == Lifecycle.APPROVED
+
+    projection = engine.projection(identity=_identity(), context=_context())
+    awaiting = {action.action_id for action in projection.awaiting_decision}
+    settled = {action.action_id for action in projection.settled}
+    assert second.action.action_id in awaiting
+    assert first.action.action_id in settled
+    assert awaiting.isdisjoint(settled)
+
+
+def test_a_proposal_sent_back_for_revision_still_awaits_a_decision() -> None:
+    """Revision is unfinished work, not a closed one."""
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="r1")
+    assert proposed.action is not None
+    revised = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.revise", confirmation_token=proposed.action.confirmation_token, revision_note="сузить период", request_id="r2")
+    assert revised.lifecycle == Lifecycle.REVISION_REQUESTED
+
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert [action.action_id for action in projection.awaiting_decision] == [proposed.action.action_id]
+    assert projection.awaiting_decision[0].revision_note == "сузить период"
+    assert projection.settled == ()
+
+
+def test_projection_reports_a_workspace_pause_even_for_an_untouched_project() -> None:
+    """The pause is workspace-wide; an unvisited project is not exempt."""
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="orchestrator.pause", request_id="s1")
+    assert proposed.action is not None
+    approved = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=proposed.action.confirmation_token, request_id="s2")
+    assert approved.lifecycle == Lifecycle.APPROVED
+
+    untouched = engine.projection(identity=_identity(Role.OWNER, "project-a", "project-b"), context=_context("project-b"))
+    assert untouched.authorized is True
+    assert untouched.paused is True
+    assert untouched.awaiting_decision == ()
+
+
+def test_projection_carries_whether_its_state_would_survive_a_restart() -> None:
+    """A view assembled from a volatile store is a weaker claim, and says so."""
+    engine = ControlSurfaceEngine()
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert projection.state_is_durable is engine.state_is_durable()
+    assert projection.state_is_durable is False
+
+
+def test_a_default_constructed_projection_denies_rather_than_discloses() -> None:
+    assert SurfaceProjection().authorized is False
+
+
+# --- action.reject: the third canonical decision -----------------------------
+
+
+def _propose(engine: ControlSurfaceEngine, request_id: str, action_type: str = "report.preview"):
+    response = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type=action_type, request_id=request_id)
+    assert response.action is not None
+    return response.action
+
+
+def test_rejecting_a_proposal_closes_it() -> None:
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-1")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-2")
+    assert result.lifecycle == Lifecycle.REJECTED
+    assert result.action is not None and result.action.state is Lifecycle.REJECTED
+
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert projection.awaiting_decision == ()
+    assert [item.action_id for item in projection.settled] == [action.action_id]
+
+
+def test_a_rejected_proposal_cannot_then_be_approved() -> None:
+    """Rejection is final; a second look must not resurrect it."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-3")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-4")
+    revived = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=action.confirmation_token, request_id="rj-5")
+    assert revived.error is not None
+    assert revived.lifecycle is not Lifecycle.APPROVED
+
+
+def test_a_proposal_sent_back_for_revision_may_still_be_rejected() -> None:
+    """Asking for a change does not commit the approver to accepting it."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-6")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.revise", confirmation_token=action.confirmation_token, revision_note="слишком широко", request_id="rj-7")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-8")
+    assert result.lifecycle == Lifecycle.REJECTED
+
+
+def test_rejecting_requires_approval_authority() -> None:
+    """Saying no is an approval-level decision, not a lesser one."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-9", action_type="publication.publish")
+    editor = Identity.server_principal("user-1", Role.EDITOR, frozenset({"project-a"}))
+    result = engine.dispatch(surface=Surface.BROWSER, identity=editor, context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-10")
+    assert result.error is not None and result.error.code == "approval_forbidden"
+
+
+def test_rejecting_without_a_token_is_refused() -> None:
+    engine = ControlSurfaceEngine()
+    _propose(engine, "rj-11")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", request_id="rj-12")
+    assert result.error is not None and result.error.code == "confirmation_required"
+
+
+def test_a_paused_workspace_stops_rejections_too() -> None:
+    """Otherwise the pause is a half-measure some decisions slip past."""
+    engine = ControlSurfaceEngine()
+    target = _propose(engine, "rj-13")
+    pause = _propose(engine, "rj-14", action_type="orchestrator.pause")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="rj-15")
+
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=target.confirmation_token, request_id="rj-16")
+    assert result.error is not None and result.error.code == "workspace_paused"
+
+
+def test_an_approved_proposal_cannot_be_approved_twice() -> None:
+    """Re-approving re-fires the side effect.
+
+    For a pausing action that means re-pausing a workspace someone has since
+    deliberately resumed.
+    """
+    engine = ControlSurfaceEngine()
+    pause = _propose(engine, "dbl-1", action_type="orchestrator.pause")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="dbl-2")
+    assert engine.is_paused("workspace-a") is True
+
+    resume = _propose(engine, "dbl-3", action_type="orchestrator.resume")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=resume.confirmation_token, request_id="dbl-4")
+    assert engine.is_paused("workspace-a") is False
+
+    replayed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="dbl-5")
+    assert replayed.error is not None and replayed.error.code == "not_pending"
+    assert engine.is_paused("workspace-a") is False

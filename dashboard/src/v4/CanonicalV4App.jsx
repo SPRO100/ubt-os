@@ -1,78 +1,123 @@
 /**
- * Dashboard V4 shell.
+ * Dashboard V4 composition.
  *
- * Three canonical screens behind one navigation, all fed by the canonical
- * client. The shell owns no business state: it holds the selected screen and
- * the envelopes it was given, and nothing else. V3 remains untouched and is
- * still the rollback path.
+ * Nine canonical sections behind one shell. Every section receives typed
+ * envelopes and renders its own honest states; this file only decides which
+ * section is on screen and hands each one what it was given.
+ *
+ * It holds no business state. A section with no data shows loading rather
+ * than empty, because "we have not heard yet" and "there is nothing" lead an
+ * operator to different actions.
  */
-import { useMemo, useState } from 'react'
-import OrchestratorFirst from './OrchestratorFirst'
-import PersonalCabinet from './PersonalCabinet'
-import ProfitCenter from './ProfitCenter'
+import { useMemo } from 'react'
+import Shell from './Shell'
+import Today from './sections/Today'
+import StrategyLab from './sections/StrategyLab'
+import Approvals from './sections/Approvals'
+import ContentPipeline from './sections/ContentPipeline'
+import AccountFleet from './sections/AccountFleet'
+import ProjectBrain from './sections/ProjectBrain'
+import ProfitCenter from './sections/ProfitCenter'
+import Reports from './sections/Reports'
+import SystemHealth from './sections/SystemHealth'
 import { DataState, envelope } from './contracts'
 
-const SCREENS = Object.freeze([
-  { id: 'orchestrator', label: 'Orchestrator First' },
-  { id: 'profit', label: 'Profit Center' },
-  { id: 'cabinet', label: 'Personal Cabinet' },
-])
-
-const SCREEN_IDS = new Set(SCREENS.map(screen => screen.id))
-
-export function screenFromHash(hash) {
-  const value = String(hash || '').replace(/^#\/?/, '')
-  return SCREEN_IDS.has(value) ? value : 'orchestrator'
-}
+export { SECTIONS, sectionFromHash } from './Shell'
 
 export default function CanonicalV4App({
-  orchestrator = null,
-  profit = null,
-  cabinet = null,
-  capabilities = null,
-  initialScreen = 'orchestrator',
-  onApprove = null,
+  data = {},
+  handlers = {},
+  decision = null,
+  initialSection = 'today',
 }) {
-  const [screen, setScreen] = useState(() => (SCREEN_IDS.has(initialScreen) ? initialScreen : 'orchestrator'))
-
-  // A missing envelope is loading, not empty: the difference is what tells an
-  // operator whether to wait or to act.
   const pending = useMemo(() => envelope(DataState.LOADING), [])
+  const pick = key => data[key] || pending
+
+  const badges = {}
+  const attention = data.attention
+  if (attention && attention.state === DataState.READY && attention.data) {
+    const count = (attention.data.items || []).length
+    if (count) badges.approvals = count
+  }
 
   return (
-    <div className="v4-app" data-screen={screen}>
-      <a className="v4-skip-link" href="#v4-main">
-        Перейти к содержимому
-      </a>
-      <header className="v4-app__header">
-        <h1>UBT OS</h1>
-        <nav aria-label="Разделы">
-          <ul className="v4-app__nav">
-            {SCREENS.map(item => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => setScreen(item.id)}
-                  aria-current={screen === item.id ? 'page' : undefined}
-                  className="v4-app__nav-item"
-                >
-                  {item.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </header>
+    <Shell
+      initialSection={initialSection}
+      context={data.context}
+      projects={data.projects}
+      badges={badges}
+      onSelectProject={handlers.onSelectProject || null}
+      onSelectSubproject={handlers.onSelectSubproject || null}
+    >
+      {section => (
+        <>
+          {section === 'today' ? (
+            <Today health={pick('health')} kpi={pick('kpi')} attention={pick('attention')} risks={pick('risks')} />
+          ) : null}
 
-      <main id="v4-main" className="v4-app__main" tabIndex={-1}>
-        {screen === 'orchestrator' ? <OrchestratorFirst value={orchestrator || pending} onApprove={onApprove} /> : null}
-        {screen === 'profit' ? <ProfitCenter value={profit || pending} /> : null}
-        {screen === 'cabinet' ? (
-          <PersonalCabinet value={cabinet || pending} capabilityValue={capabilities} />
-        ) : null}
-      </main>
-    </div>
+          {section === 'strategy' ? (
+            <StrategyLab
+              thread={pick('thread')}
+              recommendation={pick('recommendation')}
+              kind={data.threadKind || 'strategy_lab'}
+              onSend={handlers.onSend || null}
+              onApprove={handlers.onApprove || null}
+              onRevise={handlers.onRevise || null}
+              onReject={handlers.onReject || null}
+            />
+          ) : null}
+
+          {section === 'approvals' ? (
+            <Approvals
+              pending={pick('attention')}
+              alerts={pick('alerts')}
+              audit={pick('audit')}
+              permissions={data.permissions || null}
+              decision={decision}
+              onApprove={handlers.onApprove || null}
+              onRevise={handlers.onRevise || null}
+              onReject={handlers.onReject || null}
+            />
+          ) : null}
+
+          {section === 'content' ? (
+            <ContentPipeline pipeline={pick('pipeline')} calendar={pick('calendar')} />
+          ) : null}
+
+          {section === 'accounts' ? (
+            <AccountFleet fleet={pick('fleet')} summary={pick('fleetSummary')} />
+          ) : null}
+
+          {section === 'brain' ? (
+            <ProjectBrain
+              knowledge={pick('knowledge')}
+              gaps={pick('gaps')}
+              conflicts={pick('conflicts')}
+              runs={pick('brainRuns')}
+            />
+          ) : null}
+
+          {section === 'profit' ? (
+            <ProfitCenter
+              economics={pick('economics')}
+              attribution={pick('attribution')}
+              rounding={pick('rounding')}
+            />
+          ) : null}
+
+          {section === 'reports' ? (
+            <Reports reports={pick('reports')} onRequest={handlers.onRequestReport || null} />
+          ) : null}
+
+          {section === 'system' ? (
+            <SystemHealth
+              dependencies={pick('dependencies')}
+              integrations={pick('integrations')}
+              capabilities={data.capabilities || null}
+            />
+          ) : null}
+        </>
+      )}
+    </Shell>
   )
 }
-
-export { SCREENS }

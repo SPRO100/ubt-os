@@ -2,9 +2,13 @@
  * Dashboard V4 container.
  *
  * It wires the canonical client to the shell and nothing else. Where the
- * versioned gateway has no canonical endpoint yet, the screen reports
- * `unavailable` with the reason instead of rendering a placeholder that could
- * be mistaken for real data. Seeded fixtures are never imported here.
+ * versioned gateway has no canonical endpoint yet — which today is most of
+ * it — the section reports `unavailable` with the reason rather than
+ * rendering a placeholder that could be mistaken for real data.
+ *
+ * Seeded fixtures are never imported here. They exist for tests; a screen
+ * that quietly filled itself with plausible numbers would be worse than an
+ * empty one.
  */
 import { useEffect, useMemo, useState } from 'react'
 import CanonicalV4App from './CanonicalV4App'
@@ -12,54 +16,233 @@ import { createCanonicalClient } from './canonicalClient'
 import { DataState, envelope } from './contracts'
 import './v4.css'
 
-/** Screens whose canonical endpoint is not part of the repository gateway. */
+/** Sections whose canonical endpoint is not part of the repository gateway. */
 const NOT_YET_SERVED = envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_endpoint' })
 
-export default function V4Root({ client = null }) {
+const UNSERVED_KEYS = [
+  'projects',
+  'health',
+  'kpi',
+  'risks',
+  'thread',
+  'recommendation',
+  'alerts',
+  'audit',
+  'pipeline',
+  'calendar',
+  'fleet',
+  'fleetSummary',
+  'knowledge',
+  'gaps',
+  'conflicts',
+  'brainRuns',
+  'economics',
+  'attribution',
+  'rounding',
+  'reports',
+  'capabilities',
+]
+
+/** Commands the decision controls may send. Closed on purpose. */
+const DECISION_COMMANDS = Object.freeze({
+  approve: 'action.confirm',
+  revise: 'action.revise',
+  reject: 'action.reject',
+})
+
+export default function V4Root({ client = null, initialSection = 'today' }) {
   const canonical = useMemo(() => client || createCanonicalClient(), [client])
-  const [cabinet, setCabinet] = useState(null)
+  const [session, setSession] = useState(null)
+  const [dependencies, setDependencies] = useState(null)
+  const [projection, setProjection] = useState(null)
+  const [integrations, setIntegrations] = useState(null)
+  const [reload, setReload] = useState(0)
+  const [decision, setDecision] = useState(null)
+
+  const scope = useMemo(() => {
+    if (!session || session.state !== DataState.READY) return null
+    const user = session.data.user || session.data
+    // Both identifiers must come from the server. Guessing either one would
+    // read a project the operator was never scoped to.
+    if (!user.workspace_id || !user.project_id) return null
+    return { workspaceId: user.workspace_id, projectId: user.project_id }
+  }, [session])
+
+  useEffect(() => {
+    if (!scope) {
+      // No server-supplied scope is not the same as an empty project: say
+      // which, rather than showing a queue that looks reassuringly clear.
+      setProjection(envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }))
+      return undefined
+    }
+    const controller = new AbortController()
+    let active = true
+    canonical
+      .projection({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setProjection(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setProjection(envelope(DataState.ERROR, { reason: 'projection_failed' }))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [canonical, scope, reload])
+
+  /**
+   * Send one decision, then re-read rather than patching local state.
+   *
+   * The server is the authority on what a decision did — it may have been
+   * refused, deduplicated, or overtaken. Optimistically flipping the row
+   * would show an approval that never happened.
+   *
+   * The browser sends the action's id, never a confirmation token: it names
+   * which proposal it means and the server proves it may act on it. The
+   * idempotency key is derived from the command and the action, so a
+   * double-click is one decision while a genuinely different decision on the
+   * same proposal is a new one.
+   */
+  const decide = useMemo(() => {
+    if (!scope) return null
+    return async (kind, item, note = null) => {
+      const command = DECISION_COMMANDS[kind]
+      if (!command || !item || !item.action_id) return
+      setDecision({ state: 'sending', actionId: item.action_id })
+      try {
+        const result = await canonical.mutate({
+          ...scope,
+          command,
+          idempotencyKey: `${kind}-${item.action_id}`.slice(0, 200),
+          traceId: `v4-${kind}-${item.action_id}`,
+          payload: note ? { action_id: item.action_id, revision_note: note } : { action_id: item.action_id },
+        })
+        if (result.state === DataState.READY) {
+          setDecision(null)
+        } else {
+          // A refused decision has to be visible. Silently reloading would
+          // look like the click simply did nothing.
+          setDecision({ state: 'failed', actionId: item.action_id, reason: result.reason || 'decision_failed' })
+        }
+      } catch (error) {
+        setDecision({
+          state: 'failed',
+          actionId: item.action_id,
+          reason: (error && error.code) || 'decision_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
 
   useEffect(() => {
     const controller = new AbortController()
     let active = true
+
     canonical
       .session({ signal: controller.signal })
       .then(result => {
+        if (active) setSession(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setSession(envelope(DataState.ERROR, { reason: 'session_failed' }))
+      })
+
+    canonical
+      .health({ signal: controller.signal })
+      .then(result => {
         if (!active) return
         if (result.state !== DataState.READY) {
-          setCabinet(result)
+          setDependencies(result)
           return
         }
-        const user = result.data.user || result.data
-        setCabinet(
+        const reported = (result.data && result.data.dependencies) || {}
+        setDependencies(
           envelope(DataState.READY, {
             traceId: result.traceId,
-            data: {
-              display_name: user.email || user.id || 'неизвестно',
-              role: user.role || 'неизвестно',
-              status: 'active',
-              activity: [],
-              shortcuts: [],
-            },
+            data: { items: Object.entries(reported).map(([name, state]) => ({ name, state })) },
           }),
         )
       })
       .catch(error => {
         if (error && error.name === 'AbortError') return
-        if (active) setCabinet(envelope(DataState.ERROR, { reason: 'session_failed' }))
+        if (active) setDependencies(envelope(DataState.ERROR, { reason: 'health_failed' }))
       })
+
+    canonical
+      .integrations({ signal: controller.signal })
+      .then(result => {
+        if (active) setIntegrations(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setIntegrations(envelope(DataState.ERROR, { reason: 'integrations_failed' }))
+      })
+
     return () => {
       active = false
       controller.abort()
     }
   }, [canonical])
 
+  const data = useMemo(() => {
+    const unserved = Object.fromEntries(UNSERVED_KEYS.map(key => [key, NOT_YET_SERVED]))
+    const user = session && session.state === DataState.READY ? session.data.user || session.data : null
+    const view = projection && projection.state === DataState.READY ? projection.data : null
+    return {
+      ...unserved,
+      context: user
+        ? envelope(DataState.READY, {
+            data: {
+              workspace_id: user.workspace_id || '—',
+              project_id: user.project_id || '—',
+              subproject_id: null,
+              period: '—',
+              goal: '—',
+              // The pause is only ever reported by the server. Defaulting it
+              // to false would tell an operator the workspace is running at
+              // exactly the moment we cannot confirm that it is.
+              paused: view ? view.paused === true : null,
+            },
+          })
+        : session || NOT_YET_SERVED,
+      attention:
+        projection && projection.state === DataState.READY
+          ? envelope(DataState.READY, {
+              traceId: projection.traceId,
+              data: { items: view.awaiting_decision || [] },
+            })
+          : projection || NOT_YET_SERVED,
+      // Advisory only. It stops the UI offering a decision the server would
+      // refuse; the server still decides. An unread projection yields no
+      // permissions, which leaves the controls untouched rather than
+      // greying out a screen for a reason we cannot state.
+      permissions: view ? view.permissions || [] : null,
+      dependencies: dependencies || NOT_YET_SERVED,
+      integrations: integrations || NOT_YET_SERVED,
+    }
+  }, [session, dependencies, projection, integrations])
+
+  const handlers = useMemo(() => {
+    // No scope means no decision can be addressed to a project, so the
+    // controls stay disabled rather than sending a request nobody can route.
+    if (!decide) return {}
+    return {
+      onApprove: item => decide('approve', item),
+      onRevise: (item, note) => decide('revise', item, note),
+      onReject: item => decide('reject', item),
+    }
+  }, [decide])
+
   return (
     <CanonicalV4App
-      orchestrator={NOT_YET_SERVED}
-      profit={NOT_YET_SERVED}
-      cabinet={cabinet}
-      capabilities={NOT_YET_SERVED}
+      data={data}
+      handlers={handlers}
+      decision={decision}
+      initialSection={initialSection}
     />
   )
 }
