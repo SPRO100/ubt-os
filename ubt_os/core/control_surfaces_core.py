@@ -7,12 +7,18 @@ transport adapter only supplies a subject and renders the returned state.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 from ubt_os.api.control_surface_contracts import CapabilityPermission, ControlSurfaceMutationRequest, CursorPage
-from ubt_os.core.reporting_core import ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
+from ubt_os.core.control_surface_persistence import (
+    ControlSurfaceStateStore,
+    InMemoryControlSurfaceStateStore,
+    Partition,
+)
+from ubt_os.core.reporting_core import ReportConfidence, ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
 
 
 class Surface(StrEnum):
@@ -103,14 +109,144 @@ class _Thread:
     deliveries: dict[str, Lifecycle] = field(default_factory=dict)
 
 
-class ControlSurfaceEngine:
-    """One canonical state machine shared by browser and fake Telegram."""
+def _key(*parts: str | None) -> str:
+    """Unambiguous composite key; JSON keeps separators out of the values."""
+    return json.dumps(list(parts), separators=(",", ":"))
 
-    def __init__(self) -> None:
-        self._threads: dict[tuple[str, str, str, str | None], _Thread] = {}
-        self._active_contexts: dict[tuple[str, str], WorkspaceContext] = {}
-        self._processed_requests: dict[tuple[str, str, str, str | None], set[str]] = {}
+
+def _encode_context(context: WorkspaceContext | None) -> dict[str, Any] | None:
+    if context is None:
+        return None
+    return {
+        "workspace_id": context.workspace_id,
+        "project_id": context.project_id,
+        "subproject_id": context.subproject_id,
+        "version": context.version,
+    }
+
+
+def _decode_context(document: dict[str, Any] | None) -> WorkspaceContext | None:
+    if document is None:
+        return None
+    return WorkspaceContext(
+        workspace_id=document["workspace_id"],
+        project_id=document["project_id"],
+        subproject_id=document["subproject_id"],
+        version=document["version"],
+    )
+
+
+def _encode_action(action: ActionProposal) -> dict[str, Any]:
+    return {
+        "action_id": action.action_id,
+        "context": _encode_context(action.context),
+        "action_type": action.action_type,
+        "reason": action.reason,
+        "approval_required": action.approval_required,
+        "state": action.state.value,
+        "executed": action.executed,
+        "confirmation_token": action.confirmation_token,
+        "risk": action.risk,
+    }
+
+
+def _decode_action(document: dict[str, Any]) -> ActionProposal:
+    context = _decode_context(document["context"])
+    if context is None:
+        raise ValueError("stored action proposal has no context")
+    return ActionProposal(
+        action_id=document["action_id"],
+        context=context,
+        action_type=document["action_type"],
+        reason=document["reason"],
+        approval_required=document["approval_required"],
+        state=Lifecycle(document["state"]),
+        executed=document["executed"],
+        confirmation_token=document["confirmation_token"],
+        risk=document["risk"],
+    )
+
+
+def _encode_report(report: ReportSnapshot) -> dict[str, Any]:
+    return {
+        "report_id": report.report_id,
+        "project_id": report.project_id,
+        "period": report.period.value,
+        "record_count": report.record_count,
+        "conversion_count": report.conversion_count,
+        "revenue_by_currency": [list(pair) for pair in report.revenue_by_currency],
+        "cost_by_currency": [list(pair) for pair in report.cost_by_currency],
+        "confidence": report.confidence.value,
+        "missing_data": list(report.missing_data),
+        "uncertainty": list(report.uncertainty),
+        "state": report.state,
+        "coverage": report.coverage,
+        "attribution_unknown": report.attribution_unknown,
+        "pending_conversions": report.pending_conversions,
+        "sample_size": report.sample_size,
+    }
+
+
+def _decode_report(document: dict[str, Any]) -> ReportSnapshot:
+    return ReportSnapshot(
+        report_id=document["report_id"],
+        project_id=document["project_id"],
+        period=ReportPeriod(document["period"]),
+        record_count=document["record_count"],
+        conversion_count=document["conversion_count"],
+        revenue_by_currency=tuple((str(pair[0]), int(pair[1])) for pair in document["revenue_by_currency"]),
+        cost_by_currency=tuple((str(pair[0]), int(pair[1])) for pair in document["cost_by_currency"]),
+        confidence=ReportConfidence(document["confidence"]),
+        missing_data=tuple(document["missing_data"]),
+        uncertainty=tuple(document["uncertainty"]),
+        state=document["state"],
+        coverage=document["coverage"],
+        attribution_unknown=document["attribution_unknown"],
+        pending_conversions=document["pending_conversions"],
+        sample_size=document["sample_size"],
+    )
+
+
+def _encode_thread(thread: _Thread) -> dict[str, Any]:
+    return {
+        "context": _encode_context(thread.context),
+        "actions": {action_id: _encode_action(action) for action_id, action in thread.actions.items()},
+        "reports": {report_id: _encode_report(report) for report_id, report in thread.reports.items()},
+        "processed": sorted(thread.processed),
+        "deliveries": {report_id: state.value for report_id, state in thread.deliveries.items()},
+    }
+
+
+def _decode_thread(document: dict[str, Any]) -> _Thread:
+    return _Thread(
+        context=_decode_context(document["context"]),
+        actions={action_id: _decode_action(item) for action_id, item in document["actions"].items()},
+        reports={report_id: _decode_report(item) for report_id, item in document["reports"].items()},
+        processed=set(document["processed"]),
+        deliveries={report_id: Lifecycle(state) for report_id, state in document["deliveries"].items()},
+    )
+
+
+class ControlSurfaceEngine:
+    """One canonical state machine shared by browser and fake Telegram.
+
+    The engine keeps no state of its own.  All thread, active-context and
+    idempotency state lives behind :class:`ControlSurfaceStateStore`, so
+    replacing the repository adapter with a server-owned durable adapter does
+    not change a single lifecycle rule.
+    """
+
+    def __init__(self, store: ControlSurfaceStateStore | None = None) -> None:
+        self._store: ControlSurfaceStateStore = store or InMemoryControlSurfaceStateStore()
         self._reporting = ReportingCore()
+
+    @property
+    def state_store(self) -> ControlSurfaceStateStore:
+        return self._store
+
+    def state_is_durable(self) -> bool:
+        """Honest durability of the configured backend, never assumed."""
+        return bool(getattr(self._store, "durable", False))
 
     @staticmethod
     def _trace(surface: Surface, request_id: str) -> str:
@@ -128,13 +264,35 @@ class ControlSurfaceEngine:
     def _reject(surface: Surface, request_id: str, code: str, message: str, *, retryable: bool = False) -> SurfaceResponse:
         return SurfaceResponse(surface, Lifecycle.REJECTED, error=NormalizedError(code, message, retryable), trace_id=ControlSurfaceEngine._trace(surface, request_id))
 
-    def _thread(self, identity: Identity, context: WorkspaceContext) -> _Thread:
-        key = (identity.user_id, context.workspace_id, context.project_id, context.subproject_id)
-        thread = self._threads.setdefault(key, _Thread())
+    @staticmethod
+    def _thread_key(identity: Identity, context: WorkspaceContext) -> str:
+        return _key(identity.user_id, context.workspace_id, context.project_id, context.subproject_id)
+
+    @staticmethod
+    def _scope_key(identity: Identity, context: WorkspaceContext) -> str:
+        return _key(identity.user_id, context.workspace_id)
+
+    def _thread(self, identity: Identity, context: WorkspaceContext) -> tuple[str, _Thread]:
+        key = self._thread_key(identity, context)
+        document = self._store.read(Partition.THREAD, key)
+        thread = _decode_thread(document) if document is not None else _Thread()
         if thread.context is None:
             thread.context = context
-        self._active_contexts.setdefault((identity.user_id, context.workspace_id), thread.context)
-        return thread
+        scope = self._scope_key(identity, context)
+        if thread.context is not None and self._store.read(Partition.ACTIVE_CONTEXT, scope) is None:
+            self._set_active_context(scope, thread.context)
+        self._save_thread(key, thread)
+        return key, thread
+
+    def _save_thread(self, key: str, thread: _Thread) -> None:
+        self._store.write(Partition.THREAD, key, _encode_thread(thread))
+
+    def _active_context(self, scope_key: str) -> WorkspaceContext | None:
+        document = self._store.read(Partition.ACTIVE_CONTEXT, scope_key)
+        return _decode_context(document["context"]) if document is not None else None
+
+    def _set_active_context(self, scope_key: str, context: WorkspaceContext) -> None:
+        self._store.write(Partition.ACTIVE_CONTEXT, scope_key, {"context": _encode_context(context)})
 
     def _authorized(self, identity: Identity, context: WorkspaceContext) -> bool:
         return identity.authenticated and identity.server_verified and context.project_id in identity.project_ids
@@ -179,29 +337,34 @@ class ControlSurfaceEngine:
             return self._reject(surface, request_id, "malicious_command", "command rejected")
         if not self._authorized(identity, context):
             return self._reject(surface, request_id, "forbidden", "authenticated identity is not authorized for project")
-        active_key = (identity.user_id, context.workspace_id)
-        request_ledger_key = (identity.user_id, context.workspace_id, context.project_id, context.subproject_id)
-        request_ledger = self._processed_requests.setdefault(request_ledger_key, set())
-        if request_id in request_ledger:
+        active_key = self._scope_key(identity, context)
+        # Project-scoped reservation: the store owns atomicity, so a durable
+        # adapter enforces the same replay rule across processes.
+        if not self._store.reserve(Partition.REQUEST_LEDGER, _key(self._thread_key(identity, context), request_id)):
             return SurfaceResponse(surface, Lifecycle.DUPLICATE, context=context, duplicate=True, trace_id=trace)
-        request_ledger.add(request_id)
-        active_context = self._active_contexts.get(active_key)
+        active_context = self._active_context(active_key)
         if command == "context.switch":
             current = active_context or context
-            current_thread = self._thread(identity, current)
+            current_key, current_thread = self._thread(identity, current)
             if switch_confirmation_token != self.context_switch_token(current, context):
                 return self._reject(surface, request_id, "context_confirmation_required", "context change requires explicit confirmation")
             switched_context = replace(context, version=current.version + 1)
-            thread = self._thread(identity, switched_context)
+            # The source thread is recorded first: a same-project switch maps
+            # both loads to one stored entity, and saving the source last would
+            # silently roll back the switch and un-clear the proposals.
+            current_thread.processed.add(request_id)
+            self._save_thread(current_key, current_thread)
+            thread_key, thread = self._thread(identity, switched_context)
             thread.context = switched_context
             thread.actions.clear()
-            self._active_contexts[active_key] = switched_context
-            current_thread.processed.add(request_id)
+            self._save_thread(thread_key, thread)
+            self._set_active_context(active_key, switched_context)
             return SurfaceResponse(surface, Lifecycle.READY, context=switched_context, trace_id=trace)
-        thread = self._thread(identity, context)
+        thread_key, thread = self._thread(identity, context)
         if request_id in thread.processed:
             return SurfaceResponse(surface, Lifecycle.DUPLICATE, context=thread.context, duplicate=True, trace_id=trace)
         thread.processed.add(request_id)
+        self._save_thread(thread_key, thread)
         if thread.context and (context.project_id != thread.context.project_id or context.version != thread.context.version) and command in {"action.confirm", "action.execute"}:
             return self._reject(surface, request_id, "stale_context", "confirmation context is stale")
         if command in {"control.pause", "control.stop"}:
@@ -218,6 +381,7 @@ class ControlSurfaceEngine:
             action_id = hashlib.sha256(f"{identity.user_id}:{request_id}".encode()).hexdigest()[:24]
             proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[2])
             thread.actions[action_id] = proposal
+            self._save_thread(thread_key, thread)
             return SurfaceResponse(surface, Lifecycle.PROPOSED, context=context, action=proposal, trace_id=trace)
         if command == "action.confirm":
             if not confirmation_token:
@@ -230,6 +394,7 @@ class ControlSurfaceEngine:
                 return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
             approved = replace(action, state=Lifecycle.APPROVED)
             thread.actions[action.action_id] = approved
+            self._save_thread(thread_key, thread)
             return SurfaceResponse(surface, Lifecycle.APPROVED, context=context, action=approved, trace_id=trace)
         if command == "report.request":
             period = report_period or ReportPeriod.ON_DEMAND
@@ -241,9 +406,11 @@ class ControlSurfaceEngine:
             requested_delivery = delivery_state or (Lifecycle.READY if delivery_available else Lifecycle.RETRYABLE)
             if requested_delivery != Lifecycle.READY:
                 thread.deliveries[report_id] = requested_delivery
+                self._save_thread(thread_key, thread)
                 code = "delivery_dlq" if requested_delivery == Lifecycle.DLQ else "responder_unavailable"
                 return SurfaceResponse(surface, Lifecycle.UNAVAILABLE, context=context, report=report, delivery=requested_delivery, error=NormalizedError(code, "delivery is not confirmed", requested_delivery == Lifecycle.RETRYABLE), trace_id=trace)
             thread.deliveries[report_id] = Lifecycle.READY
+            self._save_thread(thread_key, thread)
             return SurfaceResponse(surface, Lifecycle.READY, context=context, report=report, delivery=Lifecycle.READY, trace_id=trace)
         if command == "surface.menu":
             return SurfaceResponse(surface, Lifecycle.READY, context=context, trace_id=trace, controls=("pause", "stop", "dashboard"), dashboard_link=f"/dashboard/workspaces/{context.workspace_id}/projects/{context.project_id}")
@@ -269,9 +436,10 @@ class ControlSurfaceEngine:
     def page_reports(self, *, identity: Identity, context: WorkspaceContext, cursor: str | None = None, limit: int = 25) -> CursorPage:
         if not self._authorized(identity, context):
             return CursorPage(items=(), next_cursor=None)
-        thread = self._threads.get((identity.user_id, context.workspace_id, context.project_id, context.subproject_id))
-        if thread is None:
+        document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        if document is None:
             return CursorPage(items=(), next_cursor=None)
+        thread = _decode_thread(document)
         rows = sorted(thread.reports.values(), key=lambda item: item.report_id)
         start = 0
         if cursor:

@@ -136,3 +136,14 @@ history. Machine-readable current state is in
 - integration CI: `30910088231` PASS;
 - E1 repository-only milestone complete; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
 - next: R6 pending separate owner authorization; do not start R6.
+
+## ARL-0077 — R6-AC-14 server-owned persistence port (Lean Core Mode)
+
+- mode: Lean Core Mode — compact loop, self-review plus one independent review, no three-auditor pass and no per-block Completion Report;
+- branch: `codex/r06-control-surfaces-core`; base integration: `cf348f2956c1057c65e9353457454cd5a862e572`;
+- scope: provider-neutral `ControlSurfaceStateStore` port, in-memory and JSON repository adapters, closed resolver; `ControlSurfaceEngine` now holds no state of its own and reads/writes every thread, active context and replay reservation through the port;
+- self-review caught a regression introduced by the refactor: a same-project `context.switch` maps source and target to one stored entity, and saving the source last rolled back the switch; the source thread is now recorded first and four regression tests cover it across both adapters;
+- checks: R6 targeted 47 passed; full local suite 676 passed, 16 skipped, 1 pre-existing environment-only failure (`test_supabase_mutation_adapter_uses_service_role_and_fixed_preferences` asserts `httpx2` compact JSON separators); ruff, mypy (143 files) and `git diff --check` from the integration base pass;
+- boundary: both repository adapters report `durable = False` and `state_is_durable()` is pinned false by test; runtime durability stays deferred, E2/E3/E4 remain unpassed and production readiness remains NO-GO;
+- still blocked: `R6-AC-08/09/10/15` pending owner approval of concrete Dashboard V4 visual sources;
+- next: continue Core blocks; do not start R7 while R6 remains open.
