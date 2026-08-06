@@ -33,8 +33,6 @@ const UNSERVED_KEYS = [
   'gaps',
   'conflicts',
   'brainRuns',
-  'economics',
-  'attribution',
   'rounding',
   'capabilities',
 ]
@@ -55,6 +53,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [reports, setReports] = useState(null)
   const [fleet, setFleet] = useState(null)
   const [pipeline, setPipeline] = useState(null)
+  const [profitCenter, setProfitCenter] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -76,6 +75,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setReports(unscoped)
       setFleet(unscoped)
       setPipeline(unscoped)
+      setProfitCenter(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -118,6 +118,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setPipeline(envelope(DataState.ERROR, { reason: 'pipeline_failed' }))
+      })
+
+    canonical
+      .profitCenter({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setProfitCenter(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setProfitCenter(envelope(DataState.ERROR, { reason: 'profit_center_failed' }))
       })
     return () => {
       active = false
@@ -263,11 +273,29 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           ? envelope(DataState.READY, { traceId: fleet.traceId, data: fleet.data.summary || {} })
           : fleet || NOT_YET_SERVED,
       pipeline: pipeline || NOT_YET_SERVED,
+      economics:
+        profitCenter && profitCenter.state === DataState.READY
+          ? envelope(DataState.READY, {
+              traceId: profitCenter.traceId,
+              data: {
+                revenue: (profitCenter.data.profit_by_currency || []).map(item => item.revenue),
+                cost: (profitCenter.data.profit_by_currency || []).map(item => item.cost),
+                profit: (profitCenter.data.profit_by_currency || []).map(item => item.profit),
+              },
+            })
+          : profitCenter || NOT_YET_SERVED,
+      attribution:
+        profitCenter && profitCenter.state === DataState.READY
+          ? envelope(DataState.READY, {
+              traceId: profitCenter.traceId,
+              data: profitCenter.data.attribution || { conversions: 0, unattributed: 0, coverage: null },
+            })
+          : profitCenter || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, reports, fleet, pipeline])
+  }, [session, dependencies, projection, integrations, reports, fleet, pipeline, profitCenter])
 
   const handlers = useMemo(() => {
     // No scope means no decision can be addressed to a project, so the

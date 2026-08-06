@@ -18,6 +18,14 @@ from ubt_os.core.control_surface_persistence import (
     InMemoryControlSurfaceStateStore,
     Partition,
 )
+from ubt_os.api.money_contracts import Money
+from ubt_os.core.attribution_economics_core import (
+    AttributionDisposition,
+    AttributionEventType,
+    AttributionLedger,
+    EconomicsLedger,
+    ProfitTotals,
+)
 from ubt_os.core.content_production_core import ContentArtifact, ContentProductionPipeline
 from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountRecord, AccountSafetyState
 from ubt_os.core.report_presentation import Detail, RenderedReport, render
@@ -316,6 +324,141 @@ def content_pipeline_view(
         authorized=True,
         items=tuple(page),
         by_stage=tuple(sorted(by_stage.items())),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AttributionSummary:
+    """Conversion coverage for one project.
+
+    ``coverage`` is ``None`` rather than ``0`` when there are no conversions
+    to measure against — a project with nothing to attribute yet is a
+    different claim than one where every conversion failed to attribute, and
+    collapsing them into the same number would erase that difference.
+    """
+
+    conversions: int = 0
+    unattributed: int = 0
+    coverage: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProfitCenterProjection:
+    """Revenue, cost and profit by currency, plus attribution coverage.
+
+    ``authorized`` defaults to ``False`` for the same reason it does on the
+    other projections. Rounding remainders are deliberately absent:
+    `MonetizationRegistry.calculate` computes a `rounding_note` per call but
+    nothing durable stores it, so there is no ledger here to read — serving
+    an empty list would claim "every calculation was exact" when the honest
+    claim is "this was never recorded."
+    """
+
+    authorized: bool = False
+    profit_by_currency: tuple[ProfitTotals, ...] = ()
+    attribution: AttributionSummary | None = None
+    error: NormalizedError | None = None
+
+
+def _rescale(amount: int, from_scale: int, to_scale: int) -> int:
+    """Convert a minor-unit amount between explicit base-10 scales."""
+    return amount * 10 ** (to_scale - from_scale)
+
+
+def _add_profit_totals(first: ProfitTotals, second: ProfitTotals) -> ProfitTotals:
+    """Sum two same-currency totals, e.g. from different markets.
+
+    Each `ProfitTotals` was already computed correctly, in isolation, by
+    `EconomicsLedger.totals`; this only combines two already-honest results
+    and never re-derives revenue or cost from raw events, so it cannot
+    reintroduce a reversal/correction bug that ledger already guards against.
+    """
+    scale = max(first.revenue.scale, second.revenue.scale)
+    revenue = _rescale(first.revenue.amount, first.revenue.scale, scale) + _rescale(
+        second.revenue.amount, second.revenue.scale, scale
+    )
+    cost = _rescale(first.cost.amount, first.cost.scale, scale) + _rescale(second.cost.amount, second.cost.scale, scale)
+    currency = first.currency
+    return ProfitTotals(
+        currency=currency,
+        revenue=Money(amount=revenue, scale=scale, currency=currency),
+        cost=Money(amount=cost, scale=scale, currency=currency),
+        profit=Money(amount=revenue - cost, scale=scale, currency=currency),
+    )
+
+
+def profit_center_view(
+    *,
+    economics_ledger: EconomicsLedger,
+    attribution_ledger: AttributionLedger,
+    identity: Identity,
+    workspace_id: str,
+    project_id: str,
+    subproject_id: str | None = None,
+) -> ProfitCenterProjection:
+    """One project's profit and attribution coverage, as a pure read.
+
+    Both ledgers scope `.totals()`/`.by_project()` to one market at a time;
+    neither offers a project-wide, all-markets call. This enumerates the
+    markets actually present in the project's own events — never a caller-
+    supplied list, which could otherwise be used to probe scopes the caller
+    was never authorized for — and combines results per currency without
+    ever summing across currencies.
+    """
+    if not (
+        _bounded_identifier(identity.user_id, required=True)
+        and _bounded_identifier(workspace_id, required=True)
+        and _bounded_identifier(project_id, required=True)
+        and _bounded_identifier(subproject_id, required=False)
+    ):
+        return ProfitCenterProjection(error=NormalizedError("invalid_scope", "identifier is out of bounds"))
+    if not (identity.authenticated and identity.server_verified and project_id in identity.project_ids):
+        return ProfitCenterProjection(error=NormalizedError("not_authorized", "identity may not read this project"))
+
+    def _in_scope(event_workspace: str, event_project: str, event_subproject: str | None) -> bool:
+        return (
+            event_workspace == workspace_id
+            and event_project == project_id
+            and (subproject_id is None or event_subproject == subproject_id)
+        )
+
+    economics_markets = {
+        event.market_id
+        for event in economics_ledger.events
+        if _in_scope(event.workspace_id, event.project_id, event.subproject_id)
+    }
+    merged: dict[str, ProfitTotals] = {}
+    for market_id in economics_markets:
+        for currency, totals in economics_ledger.totals(
+            project_id, workspace_id=workspace_id, market_id=market_id, subproject_id=subproject_id
+        ).items():
+            merged[currency] = _add_profit_totals(merged[currency], totals) if currency in merged else totals
+
+    attribution_markets = {
+        event.market_id
+        for event in attribution_ledger.events
+        if _in_scope(event.workspace_id, event.project_id, event.subproject_id)
+    }
+    conversions = 0
+    unattributed = 0
+    for market_id in attribution_markets:
+        for event in attribution_ledger.by_project(
+            project_id, workspace_id=workspace_id, market_id=market_id, subproject_id=subproject_id, limit=1000
+        ):
+            if event.event_type is not AttributionEventType.CONVERSION:
+                continue
+            conversions += 1
+            if event.disposition is AttributionDisposition.UNKNOWN:
+                unattributed += 1
+
+    return ProfitCenterProjection(
+        authorized=True,
+        profit_by_currency=tuple(sorted(merged.values(), key=lambda item: item.currency)),
+        attribution=AttributionSummary(
+            conversions=conversions,
+            unattributed=unattributed,
+            coverage=((conversions - unattributed) / conversions) if conversions else None,
+        ),
     )
 
 

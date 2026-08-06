@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ubt_os.api.money_contracts import Money
+
 class ControlSurfaceMutationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -74,6 +76,55 @@ class ProjectedAction(BaseModel):
     approval_required: bool
     revision_note: str | None = None
     supersedes: str | None = None
+
+
+class ProfitByCurrency(BaseModel):
+    """One currency's revenue, cost and profit. Never combined with another."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    currency: str
+    revenue: Money
+    cost: Money
+    profit: Money
+
+
+class AttributionSummaryEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    conversions: int = 0
+    unattributed: int = 0
+    #: None when there are no conversions to measure coverage against — a
+    #: project with nothing to attribute yet is not the same claim as one
+    #: where every conversion failed to attribute.
+    coverage: float | None = None
+
+
+class ControlSurfaceProfitCenterResponse(BaseModel):
+    """One project's profit by currency and attribution coverage.
+
+    Like the other reads, an unauthorized caller is told so rather than
+    handed an empty page. Rounding remainders are absent by design: no
+    durable ledger of them exists in the repository core yet.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    profit_by_currency: tuple[ProfitByCurrency, ...] = ()
+    attribution: AttributionSummaryEntry | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("profit_by_currency")
+    @classmethod
+    def bound_currencies(cls, value: tuple[ProfitByCurrency, ...]) -> tuple[ProfitByCurrency, ...]:
+        if len(value) > 200:
+            raise ValueError("profit center response exceeds bounded currency count")
+        return value
 
 
 class ProjectedArtifact(BaseModel):

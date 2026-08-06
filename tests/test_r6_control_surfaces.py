@@ -16,6 +16,7 @@ from ubt_os.core.control_surfaces_core import (
     WorkspaceContext,
     content_pipeline_view,
     fleet_view,
+    profit_center_view,
 )
 from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
 
@@ -656,3 +657,148 @@ def test_content_pipeline_by_stage_counts_the_whole_scope_not_just_the_page() ->
     assert len(limited.items) == 1
     assert limited.by_stage == full.by_stage
     assert sum(count for _, count in full.by_stage) == len(full.items)
+
+
+# --- profit center projection -------------------------------------------------
+
+
+def _economics_ledger(events):
+    from ubt_os.core.attribution_economics_core import EconomicsLedger
+
+    ledger = EconomicsLedger()
+    for event in events:
+        result = ledger.append(event)
+        assert result.accepted, result.reason
+    return ledger
+
+
+def _economics_event(event_id, kind, amount, *, project="project-a", market="m1", currency="USD", scale=0, workspace="workspace-a", subproject=None):
+    from ubt_os.core.attribution_economics_core import EconomicsEvent
+    from ubt_os.api.money_contracts import Money
+
+    return EconomicsEvent(
+        event_id, project, datetime.now(UTC), Money(amount=amount, scale=scale, currency=currency), kind,
+        workspace_id=workspace, market_id=market, campaign_id="c1", source_id="s1", offer_id="o1",
+        subproject_id=subproject,
+    )
+
+
+def _attribution_ledger(events):
+    from ubt_os.core.attribution_economics_core import AttributionLedger
+
+    ledger = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    for event in events:
+        result = ledger.append(event)
+        assert result.accepted, result.reason
+    return ledger
+
+
+def _attribution_event(event_id, *, event_type, disposition, project="project-a", market="m1", workspace="workspace-a", subproject=None):
+    from ubt_os.core.attribution_economics_core import AttributionEvent
+
+    return AttributionEvent(
+        event_id=event_id, event_type=event_type, occurred_at=datetime.now(UTC),
+        workspace_id=workspace, project_id=project, market_id=market,
+        campaign_id="c1", source_id="s1", offer_id="o1", disposition=disposition, subproject_id=subproject,
+    )
+
+
+def test_profit_center_view_creates_no_state() -> None:
+    from ubt_os.core.attribution_economics_core import AttributionEventType, AttributionDisposition
+
+    economics = _economics_ledger([_economics_event("e1", "revenue", 500)])
+    attribution = _attribution_ledger([_attribution_event("a1", event_type=AttributionEventType.CONVERSION, disposition=AttributionDisposition.DIRECT)])
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.authorized is True
+    assert len(view.profit_by_currency) == 1
+
+
+def test_profit_center_view_separates_forbidden_from_empty() -> None:
+    from ubt_os.core.attribution_economics_core import EconomicsLedger, AttributionLedger
+
+    economics = EconomicsLedger()
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    empty = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert empty.authorized is True and empty.profit_by_currency == ()
+
+    outsider = profit_center_view(
+        economics_ledger=economics, attribution_ledger=attribution,
+        identity=_identity(Role.OWNER, "project-z"), workspace_id="workspace-a", project_id="project-a",
+    )
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+
+
+def test_profit_center_view_rejects_an_unbounded_identifier() -> None:
+    from ubt_os.core.attribution_economics_core import EconomicsLedger, AttributionLedger
+
+    economics = EconomicsLedger()
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="w" * 500, project_id="project-a")
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "invalid_scope"
+
+
+def test_profit_center_never_combines_currencies() -> None:
+    economics = _economics_ledger([
+        _economics_event("rev-usd", "revenue", 500, currency="USD"),
+        _economics_event("rev-usdt", "revenue", 300, currency="USDT"),
+    ])
+    from ubt_os.core.attribution_economics_core import AttributionLedger
+
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    currencies = {item.currency for item in view.profit_by_currency}
+    assert currencies == {"USD", "USDT"}
+    for item in view.profit_by_currency:
+        assert item.revenue.currency == item.currency
+
+
+def test_profit_center_sums_the_same_currency_across_markets() -> None:
+    economics = _economics_ledger([
+        _economics_event("rev-m1", "revenue", 500, market="m1"),
+        _economics_event("rev-m2", "revenue", 300, market="m2"),
+    ])
+    from ubt_os.core.attribution_economics_core import AttributionLedger
+
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert len(view.profit_by_currency) == 1
+    assert view.profit_by_currency[0].revenue.amount == 800
+
+
+def test_profit_center_does_not_leak_another_projects_economics() -> None:
+    economics = _economics_ledger([
+        _economics_event("rev-a", "revenue", 500, project="project-a"),
+        _economics_event("rev-b", "revenue", 999, project="project-b"),
+    ])
+    from ubt_os.core.attribution_economics_core import AttributionLedger
+
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.profit_by_currency[0].revenue.amount == 500
+
+
+def test_attribution_coverage_reports_none_rather_than_zero_with_no_conversions() -> None:
+    """A project with nothing to attribute yet is not the same as one where everything failed."""
+    from ubt_os.core.attribution_economics_core import EconomicsLedger, AttributionLedger
+
+    economics = EconomicsLedger()
+    attribution = AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+    view = profit_center_view(economics_ledger=economics, attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.attribution.conversions == 0
+    assert view.attribution.coverage is None
+
+
+def test_attribution_coverage_counts_conversions_and_unattributed() -> None:
+    from ubt_os.core.attribution_economics_core import AttributionEventType, AttributionDisposition, EconomicsLedger
+
+    attribution = _attribution_ledger([
+        _attribution_event("c1", event_type=AttributionEventType.CONVERSION, disposition=AttributionDisposition.LAST_QUALIFIED_CLICK),
+        _attribution_event("c2", event_type=AttributionEventType.CONVERSION, disposition=AttributionDisposition.UNKNOWN),
+        _attribution_event("click", event_type=AttributionEventType.CLICK, disposition=AttributionDisposition.LAST_QUALIFIED_CLICK),
+    ])
+    view = profit_center_view(economics_ledger=EconomicsLedger(), attribution_ledger=attribution, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.attribution.conversions == 2
+    assert view.attribution.unattributed == 1
+    assert view.attribution.coverage == 0.5

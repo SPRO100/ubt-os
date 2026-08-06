@@ -43,7 +43,10 @@ export default function ProfitCenter({ economics = null, attribution = null, rou
                 />
                 <Stat label="Конверсии" value={data.conversions ?? 0} trend={data.conversions_trend || []} />
                 <Stat label="Без атрибуции" value={data.unattributed ?? 0} />
-                <Stat label="Не завершены" value={data.pending ?? 0} />
+                {/* No source reports this yet, and 0 would claim "nothing
+                    pending" rather than "unknown" — the same distinction
+                    coverage already makes above. */}
+                <Stat label="Не завершены" value={typeof data.pending === 'number' ? data.pending : '—'} />
               </ul>
             )
           }}
