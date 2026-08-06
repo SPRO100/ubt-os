@@ -76,6 +76,42 @@ class ProjectedAction(BaseModel):
     supersedes: str | None = None
 
 
+class ProjectedArtifact(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    artifact_id: str
+    stage: str
+    moderation: str
+    project_id: str
+
+
+class ControlSurfacePipelineResponse(BaseModel):
+    """One project's content lineage.
+
+    Like the other reads, an unauthorized caller is told so rather than
+    handed an empty pipeline — an empty lineage and a forbidden one look
+    identical unless the contract keeps them apart.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    items: tuple[ProjectedArtifact, ...] = ()
+    by_stage: dict[str, int] = Field(default_factory=dict)
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("items")
+    @classmethod
+    def bound_items(cls, value: tuple[ProjectedArtifact, ...]) -> tuple[ProjectedArtifact, ...]:
+        if len(value) > 500:
+            raise ValueError("pipeline page exceeds bounded limit")
+        return value
+
+
 class ProjectedAccount(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

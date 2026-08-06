@@ -28,7 +28,6 @@ const UNSERVED_KEYS = [
   'recommendation',
   'alerts',
   'audit',
-  'pipeline',
   'calendar',
   'knowledge',
   'gaps',
@@ -55,6 +54,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [integrations, setIntegrations] = useState(null)
   const [reports, setReports] = useState(null)
   const [fleet, setFleet] = useState(null)
+  const [pipeline, setPipeline] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -75,6 +75,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setProjection(unscoped)
       setReports(unscoped)
       setFleet(unscoped)
+      setPipeline(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -107,6 +108,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setFleet(envelope(DataState.ERROR, { reason: 'fleet_failed' }))
+      })
+
+    canonical
+      .pipeline({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setPipeline(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setPipeline(envelope(DataState.ERROR, { reason: 'pipeline_failed' }))
       })
     return () => {
       active = false
@@ -251,11 +262,12 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         fleet && fleet.state === DataState.READY
           ? envelope(DataState.READY, { traceId: fleet.traceId, data: fleet.data.summary || {} })
           : fleet || NOT_YET_SERVED,
+      pipeline: pipeline || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, reports, fleet])
+  }, [session, dependencies, projection, integrations, reports, fleet, pipeline])
 
   const handlers = useMemo(() => {
     // No scope means no decision can be addressed to a project, so the

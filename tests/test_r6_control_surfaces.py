@@ -14,6 +14,7 @@ from ubt_os.core.control_surfaces_core import (
     Surface,
     SurfaceProjection,
     WorkspaceContext,
+    content_pipeline_view,
     fleet_view,
 )
 from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
@@ -566,3 +567,92 @@ def test_fleet_view_does_not_see_accounts_from_another_project() -> None:
     view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
     assert [account.account_id for account in view.accounts] == ["acc-1"]
     assert view.summary.total == 1
+
+
+# --- content pipeline projection ----------------------------------------------
+
+
+def _content_pipeline():
+    from ubt_os.core.content_production_core import (
+        ContentProductionPipeline,
+        DeterministicTextProvider,
+        DeterministicVideoProvider,
+        DeterministicStringProvider,
+        FakeProviderRegistry,
+        InMemoryContentStorage,
+    )
+
+    return ContentProductionPipeline(
+        FakeProviderRegistry(
+            text=DeterministicTextProvider(),
+            video=DeterministicVideoProvider(),
+            image=DeterministicStringProvider("image"),
+            tts=DeterministicStringProvider("tts"),
+            caption=DeterministicStringProvider("caption"),
+            storage=InMemoryContentStorage(),
+        )
+    )
+
+
+def _content_blueprint(*, project="project-a", blueprint_id="bp-1"):
+    from ubt_os.core.content_production_core import Claim, ContentBlueprint
+
+    return ContentBlueprint(
+        blueprint_id=blueprint_id,
+        workspace_id="workspace-a",
+        project_id=project,
+        subproject_id="sub-a",
+        title="A safe campaign",
+        brief="Explain the verified product benefit in a concise, useful way.",
+        claims=(Claim("The product reduces setup time", ("evidence-1",)),),
+        platform="short-video",
+        account_ids=("account-a",),
+    )
+
+
+def test_content_pipeline_view_creates_no_state() -> None:
+    pipeline = _content_pipeline()
+    pipeline.produce(_content_blueprint(), idempotency_key="job-1")
+    view = content_pipeline_view(pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.authorized is True
+    assert len(view.items) > 0
+
+
+def test_content_pipeline_view_separates_forbidden_from_empty() -> None:
+    pipeline = _content_pipeline()
+    empty = content_pipeline_view(pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert empty.authorized is True and empty.items == ()
+
+    outsider = content_pipeline_view(
+        pipeline, identity=_identity(Role.OWNER, "project-z"), workspace_id="workspace-a", project_id="project-a"
+    )
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+
+
+def test_content_pipeline_view_rejects_an_unbounded_identifier() -> None:
+    pipeline = _content_pipeline()
+    view = content_pipeline_view(pipeline, identity=_identity(), workspace_id="w" * 500, project_id="project-a")
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "invalid_scope"
+
+
+def test_content_pipeline_view_does_not_leak_another_projects_artifacts() -> None:
+    pipeline = _content_pipeline()
+    pipeline.produce(_content_blueprint(project="project-a", blueprint_id="bp-a"), idempotency_key="job-a")
+    pipeline.produce(_content_blueprint(project="project-b", blueprint_id="bp-b"), idempotency_key="job-b")
+
+    view = content_pipeline_view(pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert all(item.project_id == "project-a" for item in view.items)
+
+
+def test_content_pipeline_by_stage_counts_the_whole_scope_not_just_the_page() -> None:
+    pipeline = _content_pipeline()
+    pipeline.produce(_content_blueprint(), idempotency_key="job-1")
+    full = content_pipeline_view(pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    limited = content_pipeline_view(
+        pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=1
+    )
+    assert len(limited.items) == 1
+    assert limited.by_stage == full.by_stage
+    assert sum(count for _, count in full.by_stage) == len(full.items)

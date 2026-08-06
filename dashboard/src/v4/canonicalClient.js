@@ -26,6 +26,9 @@ const ROUTES = Object.freeze({
   fleet: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/fleet` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  pipeline: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/pipeline` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -158,6 +161,34 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { accounts: result.data.accounts || [], summary: result.data.summary || null },
+      })
+    },
+
+    /**
+     * Read one project's content lineage.
+     *
+     * Calendar data is not read here: `CalendarSlot` in the repository core
+     * has no platform, artifact or state field yet, and inventing one on the
+     * client would be exactly the fabrication this client exists to refuse.
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty pipeline.
+     */
+    async pipeline({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'pipeline requires a workspace and a project')
+      }
+      const result = await request(ROUTES.pipeline(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { items: result.data.items || [], by_stage: result.data.by_stage || {} },
       })
     },
 
