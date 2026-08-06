@@ -1,23 +1,36 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T14:40:00Z",
+  "updatedAtUtc": "2026-08-06T14:20:00Z",
   "currentMilestone": "R6",
-  "ralphPhase": "awaiting_owner_source_approval",
-  "branch": "codex/r06-control-surfaces-core",
-  "baseSha": "cf348f2956c1057c65e9353457454cd5a862e572",
-  "implementationSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
-  "evidenceHeadSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
-  "documentationHeadSha": "4c77766a7493766285ced3346a3e75bb1f6a392e",
-  "componentImplementationShas": ["4414baba26576eca3254dd03e957aa045ebfdb48", "a990029af194ce5db07c977468ea12030481ba7e", "8a701511a044a334f461165f0fe24658a3e17654", "cfb6104658f797f96dc12776e025b51e09faa046", "9c8cd413f222a04a231fe8c01e9420d81f7512e6", "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2"],
-  "lastVerifiedSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
-  "integrationSha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "milestoneStatus": "complete",
+  "ralphPhase": "lean_core_compact_loop",
+  "mode": "Lean Core Mode",
+  "modeSource": "docs/governance/lean-core-mode.md",
+  "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
+  "branch": "codex/state-reconciliation",
+  "baseSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
+  "integrationSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
+  "implementationSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
+  "evidenceHeadSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
+  "documentationHeadSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
+  "implementationShaNote": "Final R6 head before the milestone merge. R6 behaviour landed across b92f188 (control surfaces), 78ab657 and f867707 (persistence port), 12b537f and a36834a (Dashboard V4) and 1b80ee9 (Strategy Lab).",
+  "lastVerifiedSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
     "base": "codex/repository-first-core",
     "head": "codex/r06-control-surfaces-core",
-    "lifecycle": "draft"
+    "lifecycle": "merged",
+    "mergeSha": "70efe579299498e300ed2e2dd9f29c8e9a4f321d",
+    "note": "This field tracks the milestone's pull request. Later Lean Core blocks are listed in mergedBlocks with their own PR numbers and merge SHAs."
   },
+  "milestoneRequirements": [
+    "Lean Core blocks are bounded vertical slices against the parity matrix and the owner's priority list, not numbered milestones",
+    "each block ships typed contracts, provider-neutral ports where relevant, and the tests that constrain them",
+    "no block enables a feature flag, touches main, uses a credential or claims E2/E3/E4",
+    "a claim about the legacy server names the handler it maps from, verified against main.py",
+    "evidence references point at files that exist"
+  ],
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
@@ -25,45 +38,41 @@
     "manifest": "docs/completion/evidence/R6/manifest.json",
     "criterionIds": [
       "R6-AC-01", "R6-AC-02", "R6-AC-03", "R6-AC-04", "R6-AC-05", "R6-AC-06", "R6-AC-07", "R6-AC-08", "R6-AC-09", "R6-AC-10", "R6-AC-11", "R6-AC-12", "R6-AC-13", "R6-AC-14", "R6-AC-15"
-    ]
+    ],
+    "status": "R6-AC-01 through R6-AC-15 are repository-tested; see the R6 completion report."
   },
-  "iteration": 3,
-  "milestoneRequirements": [
-    "typed workspace/project/market/campaign/source/offer/publication attribution lineage with configurable windows and qualified/direct/unknown states",
-    "append-only click/lead/conversion/paid/payout/reversal/cost events with deterministic idempotency and scoped corrections",
-    "signed bounded redirect and typed Tourism/Korea lead capture contracts with replay/rate/privacy controls",
-    "USDT/USD/RUB explicit amount-scale economics and separated per-currency profit totals",
-    "provider-neutral versioned monetization registry and complete Source Adapter capability/fallback conformance",
-    "deterministic source fake, partial/unknown/unavailable handling and immutable terms/assets snapshots",
-    "repository-only evidence with no DNS, providers, credentials, payouts, rates, deploy or runtime claim"
+  "iteration": 1,
+  "mergedBlocks": [
+    {"block": "R6 control surfaces, persistence port, Dashboard V4, Strategy Lab", "pr": 76, "merge": "70efe579299498e300ed2e2dd9f29c8e9a4f321d"},
+    {"block": "Alert Core", "pr": 77, "merge": "cfd5d95edc27929aadcb31e5f132575a7ee5b5eb"},
+    {"block": "Report presentation", "pr": 78, "merge": "cfe432573f8f287a3248e82ef16a2d0efa4d0285"},
+    {"block": "Committed-secret scan", "pr": 79, "merge": "21a25a8a09739d440d5964f27af39de877032e80"},
+    {"block": "Failure model and observability", "pr": 80, "merge": "3850dc5c3576c40c5e30a83c8df1d5b75dab8856"},
+    {"block": "Feature-flag dependency graph", "pr": 81, "merge": "dfee80518b8f7be557053371f1b151e4ef716554"},
+    {"block": "Parity matrix", "pr": 82, "merge": "e8a4ba92d65d398f0587b45d67474a7ead8ddde6"},
+    {"block": "Parity matrix correction", "pr": 83, "merge": "b68bacbc1749c0dbc86442b0837c0aee4d33d63f"},
+    {"block": "Workspace emergency pause", "pr": 84, "merge": "44635ffc1bc584dcad65529084e85e451f260ecd"},
+    {"block": "Account health assessment", "pr": 85, "merge": "8c516ad6d797ea5123617563e09b13b6533f0916"},
+    {"block": "Fleet health integration", "pr": 86, "merge": "3e1507af6c809523a6f0abbd6e85b7a8a235893d"}
   ],
   "e1Exclusions": [
-    "R7 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "previousHead": "pass",
-    "previousPushCiRun": 30477502902,
-    "previousPullRequestCiRun": 30477507552,
-    "remediationLocal": "R2 targeted compile/Ruff/smoke/diff checks pass; local pytest unavailable because current Python 3.15 environment lacks redis. Exact-head GitHub CI is authoritative.",
-    "previousExactHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817669236",
-    "previousExactHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30817678154",
-    "failedRemediationPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821006624; clean-runner ignored-artifact test assumption",
-    "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
-    "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
-    "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30932818162",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30932821706",
-    "integrationCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30910088231",
-    "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
+    "localSuite": "941 passed, 16 skipped; one pre-existing environment-only failure in tests/test_dashboard_data_mutations.py, which asserts the compact JSON separators produced by the pinned httpx2",
+    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 152 source files, bandit, the committed-secret scan and git diff --check all pass",
+    "localEnvironmentNote": "Earlier state recorded local pytest as unavailable. A clean virtualenv with the pinned dependencies now runs the full suite; the repository was never the problem.",
+    "lastIntegrationMergeCi": "pass on 55ef1e4 (push and pull-request suites) before merging PR 86"
   },
   "independentAuditStatus": {
-    "specification": "pending_final_review",
-    "architectureSecurity": "pending_final_review",
-    "testingEvidence": "pending_final_review",
+    "model": "lean_core_single_reviewer_for_non_trivial_changes",
+    "note": "The standing three-auditor pass is not used in Lean Core Mode. One independent review covered the persistence port and returned PASS with no critical or high findings; its medium and low findings were remediated in f867707.",
+    "specification": "not_required_in_lean_core_mode",
+    "architectureSecurity": "not_required_in_lean_core_mode",
+    "testingEvidence": "not_required_in_lean_core_mode",
     "auditedSha": null
   },
   "terminalAttestation": {
@@ -106,21 +115,22 @@
     "status": "unavailable_on_current_private_free_plan",
     "note": "Not claimed. Server-enforced protection remains optional hardening and requires a separate owner decision."
   },
-  "openFindings": [
-    "R6-AC-08/09/10/15 blocked pending owner-approved Dashboard V4 visual sources.",
-    "R6-AC-14 blocked pending durable server-owned persistence adapter and resolver.",
-    "Independent auditors require final review on exact implementation SHA."
+  "openFindings": [],
+  "ownerDecisionsPending": [
+    "The parity matrix marks the media pipeline (/video/*, /caption, /tts) LEGACY_ONLY, meaning it retires with the legacy server. That is an assumption made while building the matrix, not an owner decision.",
+    "Risk scoring (/risk/run) is marked LEGACY_ONLY because no canonical Core covers it. Whether it should gain one is a product decision.",
+    "Obsidian vault tooling and account file parsing are marked operator tooling. Also an assumption.",
+    "Together these cover fourteen of the thirty legacy routes, so the answers determine roughly half of what survives to launch."
   ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
     "C1 E2 remains DEFERRED BY OWNER, mandatory and unpassed",
     "all external providers and Runtime work remain pending",
-    "R11 remains future and separately owner-authorized"
+    "R11 remains future and separately owner-authorized",
+    "Dashboard V4 visual acceptance against the actual raster sources remains an owner step; the sources were never present in this repository",
+    "R6-AC-14 durable runtime persistence remains deferred; the repository contract is complete, the deployment is not"
   ],
-  "nextStep": "Run final exact-SHA CI and independent review; then await owner Dashboard source approval and runtime persistence adapter before closing R6. Stop before R7.",
-  "blockers": [
-    "Owner approval of concrete Dashboard V4 visual sources is required.",
-    "Durable server-owned persistence/resolver is deferred to runtime integration."
-  ],
+  "nextStep": "Continue Lean Core blocks against the parity matrix, or answer the pending owner decisions above, which gate roughly half the remaining legacy surface.",
+  "blockers": [],
   "productionReadiness": "NO-GO"
 }

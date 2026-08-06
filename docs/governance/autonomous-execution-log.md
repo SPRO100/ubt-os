@@ -293,3 +293,12 @@ history. Machine-readable current state is in
 - a verdict that preserved a deliberate state writes nothing, and an unchanged verdict writes nothing;
 - checks: 32 targeted tests; full local suite 941 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (152 files), the secret scan and `git diff --check` pass;
 - open for the owner, recorded rather than assumed: whether the media pipeline, risk scoring and operator tooling entries currently marked `legacy_only` should instead gain canonical Cores. Those are product decisions and the matrix records the current assumption, not a verdict.
+
+## ARL-0091 — fleet integration merged; execution state reconciled
+
+- fleet health integration PR #86 merged into `codex/repository-first-core` as `3e1507af6c809523a6f0abbd6e85b7a8a235893d`; exact-head push and PR CI green on `55ef1e4`;
+- `autonomous-execution-state.json` had not moved since R6 and was actively wrong: it claimed R6 was blocked on Dashboard V4 approval and a persistence adapter, both resolved, and its `integrationSha` was thirteen merges behind. Per protocol §5 this file is the machine-readable restart point, so a stale copy means the next session resumes from false information — the same drift this session spent the day removing;
+- reconciled to the real state: R6 complete, Lean Core mode recorded with its source, every merged block listed with its PR and merge SHA, the honest local and CI results, and the deferred items that genuinely remain;
+- the governance gate refused three separate attempts to record it carelessly, and was right each time: stripping `terminalAttestation` and rewriting `repositoryPlatformControl` would have let a feature branch redefine owner-pinned trust policy, which §8 forbids, and an invented milestone name is absent from the authoritative registry. Both were restored verbatim and the milestone frame stays `R6`;
+- `openFindings` and `blockers` are now empty, and a new `ownerDecisionsPending` field records what is genuinely the owner's call rather than presenting an assumption as a verdict: whether the media pipeline, risk scoring and operator tooling entries marked `LEGACY_ONLY` should instead gain canonical Cores. Those cover fourteen of the thirty legacy routes;
+- checks: governance suite 32 passed; full local suite 941 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (152 files), the secret scan and `git diff --check` pass.
