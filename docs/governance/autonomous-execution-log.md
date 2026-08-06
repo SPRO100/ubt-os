@@ -158,3 +158,14 @@ history. Machine-readable current state is in
 - checks: 41 new V4 vitest cases (83 dashboard tests total), eslint, `npm run build` and `check:bff-bundle` pass; `tests/test_r6_dashboard.py` rewritten from the fail-closed gate to 13 approved-gate, forbidden-marker, accessibility, responsive and reduced-motion assertions; full local suite 692 passed, 16 skipped, 1 pre-existing environment-only failure;
 - boundary: no credentials, no direct database or provider access, no absolute endpoint, no browser business storage; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
 - next: R6 acceptance criteria are now repository-covered; a Completion Report refresh and integration merge remain the owner's call.
+
+## ARL-0079 — Strategy Lab and Project Thread Core (Lean Core Mode)
+
+- gap: Strategy Lab existed only as a database-coupled Phase-3 service behind `ORCHESTRATOR_V3=false` and as a menu label; there was no provider-neutral Core for it, while the owner's Lean Core priority list ranks it second;
+- scope: `ubt_os/core/strategy_lab_core.py` — one canonical turn lifecycle for both chat kinds, typed context/identity/policy/retrieval/response contracts, retrieval and responder ports, and the closed nine-handler registry from canonical v4 §8.2;
+- enforced rules from v3 §7.2 and v4 §8.1: a Strategy Lab conversation creates no permission and can never reach an executed state, a Project Thread stays bound to one project and rejects a cross-project read, and an orchestrator response never authorizes a side effect — role, policy, autonomy, risk and cost are evaluated by the core, which ignores the response's own approval claims;
+- money boundary: a cost in a currency the threshold cannot be compared against is treated as expensive and requires approval rather than being converted at an invented rate;
+- content, publication, spending and external research handlers are absent by construction and a test pins that the deferred namespaces have not leaked in;
+- self-review via a failing test: `project.propose` is record-only, so the Lab was reaching `EXECUTED`; the Lab now always yields a draft proposal, with a parametrized test covering every action it allows;
+- checks: 31 targeted tests; full local suite 724 passed, 16 skipped, 1 pre-existing environment-only failure; ruff and mypy (144 files) pass;
+- boundary: no I/O, no vendor, no database; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
