@@ -16,6 +16,8 @@ from ubt_os.api.app import create_app
 from ubt_os.api.money_contracts import Money
 from ubt_os.api.control_surface_contracts import (
     AttributionSummaryEntry,
+    ControlSurfaceMutationRequest,
+    ControlSurfaceMutationResponse,
     ControlSurfaceFleetResponse,
     ControlSurfacePipelineResponse,
     ControlSurfaceProfitCenterResponse,
@@ -736,3 +738,68 @@ def test_profit_center_outside_the_callers_scope_is_refused() -> None:
 
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"
+
+
+# --- mutations: the full HTTP path, not just engine.mutate() in isolation -----
+
+
+class _MutationResolver(_EngineResolver):
+    """A realistic resolver: delegates straight to engine.mutate().
+
+    This is what closed the gap that let the decision flow ship broken —
+    every other test exercised either the HTTP layer with a resolver that
+    never implemented `mutate`, or `engine.mutate()` directly with no HTTP
+    layer in front of it. Neither ever proved the two sides fit together.
+    """
+
+    async def mutate(self, *, body: ControlSurfaceMutationRequest, auth_user: Any, trace_id: str) -> ControlSurfaceMutationResponse:
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        context = WorkspaceContext(body.workspace_id, body.project_id, None, 1)
+        result = self.engine.mutate(body, surface=Surface.BROWSER, identity=identity, context=context)
+        return ControlSurfaceMutationResponse(
+            state=str(result.lifecycle),
+            trace_id=trace_id,
+            idempotent=False,
+            error_code=result.error.code if result.error else None,
+            error_message=result.error.message if result.error else None,
+        )
+
+
+MUTATIONS_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/mutations"
+
+
+def test_approving_through_the_full_http_path_names_the_proposal_by_id() -> None:
+    """This is the exact shape V4Root sends: an id in the payload, no token.
+
+    It is also the test that would have caught the mutate() gap: every
+    other decision test in this codebase either calls engine.mutate()
+    directly, or exercises the HTTP layer against a resolver that never
+    implements mutate at all.
+    """
+    engine = ControlSurfaceEngine()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext(WORKSPACE, "project-a", None, 1)
+    proposed = engine.dispatch(
+        surface=Surface.BROWSER, identity=identity, context=context,
+        command="action.propose", action_type="report.preview", request_id="http-mutate-1",
+    )
+    assert proposed.action is not None
+
+    resolver = _MutationResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.post(
+            MUTATIONS_URL,
+            headers=_headers(),
+            json={
+                "workspace_id": WORKSPACE,
+                "project_id": "project-a",
+                "command": "action.confirm",
+                "idempotency_key": "http-approve-key-1",
+                "trace_id": "trace-http-1",
+                "payload": {"action_id": proposed.action.action_id},
+            },
+        )
+
+    body = response.json()
+    assert body["state"] == "approved"
+    assert body["error_code"] is None
