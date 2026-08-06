@@ -67,6 +67,11 @@ class AccountRecord:
     capabilities: frozenset[str]
     health: AccountHealth = AccountHealth.HEALTHY
     safety: AccountSafetyState = AccountSafetyState.NORMAL
+    #: Why `health`/`safety` are what they are, from the last assessment.
+    #: Stored on the record because a health state with no reason cannot be
+    #: argued with — an operator looking at a blocked account later, not at
+    #: assessment time, still needs to know which signal blocked it.
+    health_reasons: tuple[str, ...] = ()
     daily_quota: int | None = None
     used_today: int = 0
 

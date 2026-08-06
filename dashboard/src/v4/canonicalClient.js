@@ -23,6 +23,9 @@ const ROUTES = Object.freeze({
   reports: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/reports` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  fleet: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/fleet` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -130,6 +133,31 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { items: result.data.items || [] },
+      })
+    },
+
+    /**
+     * Read one project's account fleet.
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty page. An empty fleet and a forbidden
+     * one are indistinguishable to a screen that only counts rows.
+     */
+    async fleet({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'fleet requires a workspace and a project')
+      }
+      const result = await request(ROUTES.fleet(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { accounts: result.data.accounts || [], summary: result.data.summary || null },
       })
     },
 

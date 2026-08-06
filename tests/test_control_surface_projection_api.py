@@ -13,8 +13,11 @@ from fastapi.testclient import TestClient
 
 from ubt_os.api.app import create_app
 from ubt_os.api.control_surface_contracts import (
+    ControlSurfaceFleetResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
+    FleetSummaryEntry,
+    ProjectedAccount,
     ProjectedAction,
     ProjectedReport,
 )
@@ -375,3 +378,121 @@ def test_reports_outside_the_callers_scope_are_refused() -> None:
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"
     assert body["items"] == []
+
+
+# --- fleet ---------------------------------------------------------------------
+
+
+class _FleetResolver(_EngineResolver):
+    def __init__(self, engine, account_fleet, *, projects, role=Role.OWNER):
+        super().__init__(engine, projects=projects, role=role)
+        self.account_fleet = account_fleet
+
+    async def fleet(
+        self, *, workspace_id: str, project_id: str, cursor, limit, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceFleetResponse:
+        from ubt_os.core.control_surfaces_core import fleet_view
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        view = fleet_view(
+            self.account_fleet,
+            identity=identity,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        return ControlSurfaceFleetResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            accounts=tuple(
+                ProjectedAccount(
+                    account_id=account.account_id,
+                    project_id=account.project_id,
+                    health=str(account.health),
+                    safety=str(account.safety),
+                    publishable=account.publishable,
+                    reasons=account.health_reasons,
+                )
+                for account in view.accounts
+            ),
+            summary=(
+                FleetSummaryEntry(
+                    total=view.summary.total,
+                    publishable=view.summary.publishable,
+                    needs_attention=view.summary.needs_attention,
+                    warming=view.summary.warming,
+                )
+                if view.summary
+                else None
+            ),
+            next_cursor=view.next_cursor,
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+def _register_account(account_fleet, account_id, *, project="project-a"):
+    from ubt_os.core.publication_core import AccountRecord
+
+    account_fleet.register(
+        AccountRecord(
+            account_id=account_id,
+            workspace_id=WORKSPACE,
+            project_id=project,
+            subproject_id=None,
+            capabilities=frozenset({"publish"}),
+        )
+    )
+
+
+FLEET_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/fleet"
+
+
+def test_fleet_without_a_resolver_denies_instead_of_an_empty_page() -> None:
+    with _client() as client:
+        body = client.get(f"{FLEET_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["accounts"] == []
+
+
+def test_a_resolver_without_a_fleet_method_does_not_serve_one() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_EngineResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{FLEET_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_fleet_returns_accounts_and_a_summary_over_the_whole_scope() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    account_fleet = AccountFleet()
+    _register_account(account_fleet, "acc-1")
+    _register_account(account_fleet, "acc-2")
+
+    engine = ControlSurfaceEngine()
+    resolver = _FleetResolver(engine, account_fleet, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{FLEET_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is True
+    assert len(body["accounts"]) == 2
+    assert body["summary"]["total"] == 2
+
+
+def test_fleet_outside_the_callers_scope_is_refused_not_emptied() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    account_fleet = AccountFleet()
+    engine = ControlSurfaceEngine()
+    resolver = _FleetResolver(engine, account_fleet, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{FLEET_URL}?project_id=project-secret", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"

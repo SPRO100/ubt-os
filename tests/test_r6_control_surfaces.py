@@ -14,6 +14,7 @@ from ubt_os.core.control_surfaces_core import (
     Surface,
     SurfaceProjection,
     WorkspaceContext,
+    fleet_view,
 )
 from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
 
@@ -482,3 +483,86 @@ def test_report_projection_is_bounded() -> None:
     result = engine.rendered_reports(identity=_identity(), context=_context(), limit=0)
     # a nonsense limit is clamped, never treated as "everything"
     assert len(result.items) <= 200
+
+
+# --- account fleet projection -------------------------------------------------
+
+
+def _fleet_account(fleet, account_id, *, health=None, safety=None, project="project-a"):
+    from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountRecord, AccountSafetyState
+
+    record = AccountRecord(
+        account_id=account_id,
+        workspace_id="workspace-a",
+        project_id=project,
+        subproject_id=None,
+        capabilities=frozenset({"publish"}),
+        health=health or AccountHealth.HEALTHY,
+        safety=safety or AccountSafetyState.NORMAL,
+    )
+    fleet.register(record)
+    return record
+
+
+def test_fleet_view_creates_no_state() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+    view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.authorized is True
+    assert len(view.accounts) == 1
+
+
+def test_fleet_view_separates_forbidden_from_empty() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    empty = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert empty.authorized is True and empty.accounts == ()
+
+    outsider = fleet_view(
+        fleet, identity=_identity(Role.OWNER, "project-z"), workspace_id="workspace-a", project_id="project-a"
+    )
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+
+
+def test_fleet_view_rejects_an_unbounded_identifier() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    view = fleet_view(fleet, identity=_identity(), workspace_id="w" * 500, project_id="project-a")
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "invalid_scope"
+
+
+def test_fleet_summary_counts_the_whole_scoped_fleet_not_just_the_page() -> None:
+    from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountSafetyState
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+    _fleet_account(fleet, "acc-2", health=AccountHealth.BLOCKED)
+    _fleet_account(fleet, "acc-3", safety=AccountSafetyState.WARMUP)
+    _fleet_account(fleet, "acc-4", safety=AccountSafetyState.MANUAL_REVIEW)
+
+    view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=1)
+    assert len(view.accounts) == 1
+    assert view.summary.total == 4
+    assert view.summary.needs_attention == 2
+    assert view.summary.warming == 1
+    # only acc-1 is health=HEALTHY and safety=NORMAL; warmup and manual
+    # review both make an account non-publishable by AccountRecord's own rule
+    assert view.summary.publishable == 1
+
+
+def test_fleet_view_does_not_see_accounts_from_another_project() -> None:
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1", project="project-a")
+    _fleet_account(fleet, "acc-2", project="project-b")
+
+    view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert [account.account_id for account in view.accounts] == ["acc-1"]
+    assert view.summary.total == 1

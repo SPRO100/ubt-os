@@ -76,6 +76,54 @@ class ProjectedAction(BaseModel):
     supersedes: str | None = None
 
 
+class ProjectedAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    account_id: str
+    project_id: str
+    health: str
+    safety: str
+    publishable: bool
+    reasons: tuple[str, ...] = ()
+
+
+class FleetSummaryEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    total: int = 0
+    publishable: int = 0
+    needs_attention: int = 0
+    warming: int = 0
+
+
+class ControlSurfaceFleetResponse(BaseModel):
+    """One project's account fleet.
+
+    Like the projection and the reports read, an unauthorized caller is told
+    so rather than handed an empty page — an empty fleet and a forbidden one
+    look identical unless the contract keeps them apart.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    accounts: tuple[ProjectedAccount, ...] = ()
+    summary: FleetSummaryEntry | None = None
+    next_cursor: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("accounts")
+    @classmethod
+    def bound_accounts(cls, value: tuple[ProjectedAccount, ...]) -> tuple[ProjectedAccount, ...]:
+        if len(value) > 1000:
+            raise ValueError("fleet page exceeds bounded limit")
+        return value
+
+
 class ProjectedReport(BaseModel):
     """One report in both forms.
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from ubt_os.api.control_surface_contracts import (
     ControlSurfaceMutationRequest,
     ControlSurfaceMutationResponse,
+    ControlSurfaceFleetResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
 )
@@ -83,6 +84,41 @@ async def reports(
     return await resolver.reports(
         workspace_id=str(workspace_id),
         project_id=project_id,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.get("/fleet", response_model=ControlSurfaceFleetResponse)
+async def fleet(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    cursor: str | None = None,
+    limit: int = 100,
+) -> ControlSurfaceFleetResponse:
+    """Return one project's account fleet, or refuse plainly.
+
+    Fails closed like the other reads: no resolver, or a resolver that
+    cannot serve a fleet, means `authorized=False`, never an empty page.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "fleet"):
+        return ControlSurfaceFleetResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.fleet(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
+        cursor=cursor,
+        limit=limit,
         auth_user=user,
         trace_id=trace,
     )
