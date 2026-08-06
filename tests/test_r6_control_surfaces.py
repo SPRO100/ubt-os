@@ -820,3 +820,18 @@ def test_fleet_view_clamps_an_out_of_range_limit_instead_of_raising() -> None:
 
     huge = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=10_000_000)
     assert huge.authorized is True
+
+
+def test_fleet_view_recovers_from_a_malformed_or_stale_cursor_instead_of_raising() -> None:
+    """AccountFleet.page() raises on a cursor it cannot decode or that points
+    past the current result set — reachable from a client's query string, not
+    just from a caller using the method correctly."""
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+
+    for bad_cursor in ("not-a-number", "9999", "-1"):
+        view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", cursor=bad_cursor)
+        assert view.authorized is True
+        assert [account.account_id for account in view.accounts] == ["acc-1"]

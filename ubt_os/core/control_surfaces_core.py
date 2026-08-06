@@ -235,13 +235,27 @@ def fleet_view(
     # reads in this module already do, means a bad `limit` still resolves to
     # a page rather than an unhandled 500.
     bounded_limit = max(1, min(limit, AccountFleet.MAX_PAGE_SIZE))
-    page = fleet.page(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        subproject_id=subproject_id,
-        cursor=cursor,
-        limit=bounded_limit,
-    )
+    try:
+        page = fleet.page(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            subproject_id=subproject_id,
+            cursor=cursor,
+            limit=bounded_limit,
+        )
+    except ValueError:
+        # A malformed cursor, or one pointing past a fleet that has since
+        # shrunk, is not a caller error worth a 500 — it is what a client
+        # legitimately gets after being idle across a page-size change. The
+        # honest, unsurprising recovery is the first page, the same page a
+        # fresh request with no cursor at all would have received.
+        page = fleet.page(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            subproject_id=subproject_id,
+            cursor=None,
+            limit=bounded_limit,
+        )
 
     total = 0
     publishable = 0
