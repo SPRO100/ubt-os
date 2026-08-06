@@ -16,6 +16,7 @@ function clientWith({ session, projection = null, health = null }) {
     session: vi.fn().mockResolvedValue(session),
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+    integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
   }
 }
 
@@ -163,6 +164,7 @@ describe('sending a decision', () => {
           data: { paused: false, awaiting_decision: [proposal], settled: [], permissions },
         }),
       ),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -219,6 +221,7 @@ describe('sending a decision', () => {
       session: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn(),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="approvals" />)

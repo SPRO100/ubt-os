@@ -153,3 +153,31 @@ describe('projection read', () => {
     expect(result.data.awaiting_decision).toHaveLength(1)
   })
 })
+
+describe('integration maturity read', () => {
+  it('reports an unassessed deployment as empty, not as healthy', async () => {
+    // an empty list from a registry nobody filled in renders exactly like a
+    // clean bill of health unless the two are kept apart
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { declared: false, items: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.reason).toBe('nothing_declared')
+  })
+
+  it('passes declared integrations through', async () => {
+    const body = {
+      declared: true,
+      items: [{ integration: 'video-generation', maturity: 'experimental', may_take_production_traffic: false }],
+    }
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, body))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.items).toHaveLength(1)
+  })
+
+  it('does not treat a missing declared flag as an assessment', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { items: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+})

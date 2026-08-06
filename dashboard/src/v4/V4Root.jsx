@@ -40,7 +40,6 @@ const UNSERVED_KEYS = [
   'attribution',
   'rounding',
   'reports',
-  'integrations',
   'capabilities',
 ]
 
@@ -56,6 +55,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [session, setSession] = useState(null)
   const [dependencies, setDependencies] = useState(null)
   const [projection, setProjection] = useState(null)
+  const [integrations, setIntegrations] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -172,6 +172,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         if (active) setDependencies(envelope(DataState.ERROR, { reason: 'health_failed' }))
       })
 
+    canonical
+      .integrations({ signal: controller.signal })
+      .then(result => {
+        if (active) setIntegrations(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setIntegrations(envelope(DataState.ERROR, { reason: 'integrations_failed' }))
+      })
+
     return () => {
       active = false
       controller.abort()
@@ -212,8 +222,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       // greying out a screen for a reason we cannot state.
       permissions: view ? view.permissions || [] : null,
       dependencies: dependencies || NOT_YET_SERVED,
+      integrations: integrations || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection])
+  }, [session, dependencies, projection, integrations])
 
   const handlers = useMemo(() => {
     // No scope means no decision can be addressed to a project, so the

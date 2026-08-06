@@ -15,6 +15,7 @@ const API_ROOT = '/api/v1'
 const ROUTES = Object.freeze({
   session: () => `${API_ROOT}/auth/session`,
   health: () => `${API_ROOT}/health/live`,
+  integrations: () => `${API_ROOT}/health/integrations`,
   mutations: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/mutations`,
   projection: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
@@ -108,6 +109,25 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
 
     async health({ signal = null } = {}) {
       return request(ROUTES.health(), { signal, fetchImpl })
+    },
+
+    /**
+     * Read declared integration maturity.
+     *
+     * A deployment where nothing was ever assessed is reported as `empty`,
+     * not `ready` with an empty list. Otherwise an unassessed system renders
+     * exactly like a healthy one.
+     */
+    async integrations({ signal = null } = {}) {
+      const result = await request(ROUTES.integrations(), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.declared !== true) {
+        return envelope(DataState.EMPTY, { reason: 'nothing_declared', traceId: result.traceId })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { items: result.data.items || [] },
+      })
     },
 
     /**
