@@ -147,3 +147,14 @@ history. Machine-readable current state is in
 - boundary: both repository adapters report `durable = False` and `state_is_durable()` is pinned false by test; runtime durability stays deferred, E2/E3/E4 remain unpassed and production readiness remains NO-GO;
 - still blocked: `R6-AC-08/09/10/15` pending owner approval of concrete Dashboard V4 visual sources;
 - next: continue Core blocks; do not start R7 while R6 remains open.
+
+## ARL-0078 — R6-AC-08/09/10/15 Dashboard V4 Core (Lean Core Mode)
+
+- owner authorized Dashboard V4 work on 2026-08-06; the inventory now records `OWNER_APPROVED` with both sources `APPROVED` and their SHA-256 values unchanged, so silent replacement remains detectable;
+- the inventoried raster sources are not present in this repository (`binaryFilesCommitted: false`) and were not available to the implementation; the screens follow each source's recorded purpose, not a pixel reference, and this limit is recorded in `ownerApproval.note`;
+- scope: `dashboard/src/v4/` — strict canonical API client bound to `/api/v1` with a closed route map and cookie-only credentials; typed envelopes for loading/ready/empty/partial/stale/unavailable/error; Orchestrator First, Profit Center and Personal Cabinet; provider-neutral capability/maturity view; test-only fixtures stamped so seeded data cannot render as live;
+- USDT/USD/RUB are reported per currency and never summed without a confirmed rate; different scales of one currency stay separate;
+- V4 is opt-in behind `VITE_DASHBOARD_V4` (default false) and takes precedence over V3 only when enabled; V3 remains the rollback path and is untouched;
+- checks: 41 new V4 vitest cases (83 dashboard tests total), eslint, `npm run build` and `check:bff-bundle` pass; `tests/test_r6_dashboard.py` rewritten from the fail-closed gate to 13 approved-gate, forbidden-marker, accessibility, responsive and reduced-motion assertions; full local suite 692 passed, 16 skipped, 1 pre-existing environment-only failure;
+- boundary: no credentials, no direct database or provider access, no absolute endpoint, no browser business storage; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
+- next: R6 acceptance criteria are now repository-covered; a Completion Report refresh and integration merge remain the owner's call.
