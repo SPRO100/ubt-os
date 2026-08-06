@@ -32,6 +32,9 @@ class Partition(StrEnum):
     THREAD = "thread"
     ACTIVE_CONTEXT = "active_context"
     REQUEST_LEDGER = "request_ledger"
+    #: Workspace-wide emergency pause. Keyed by workspace, not by user: a
+    #: pause one operator declares must hold for everyone in that workspace.
+    WORKSPACE_PAUSE = "workspace_pause"
 
 
 def _validated_key(entity_key: str) -> str:

@@ -262,3 +262,14 @@ history. Machine-readable current state is in
 - root cause was writing mappings without opening the handlers. Each entry now names its `legacy_handler`, verified against `main.py` through the AST, so making a claim requires reading the code the claim is about. Semantic correctness still cannot be machine-checked, but the step that was skipped is now mandatory;
 - counts are unchanged in shape (2 proven, 2 partial, 12 planned, 14 legacy-only) because the corrections moved routes between planned and legacy-only in equal measure;
 - checks: 15 targeted tests; full local suite 890 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass.
+
+## ARL-0088 — parity correction merged; workspace emergency pause
+
+- parity correction PR #83 merged into `codex/repository-first-core` as `b68bacbc1749c0dbc86442b0837c0aee4d33d63f`; exact-head push and PR CI green on `1c46c43`;
+- next target was the `/system/emergency-pause` parity entry. Inspecting the control-surface engine first showed the gap was not a missing route: `control.pause`, `control.stop` and the `orchestrator.pause/stop/resume` policies already existed, but approving a pause produced an APPROVED proposal and changed no state. The pause was decorative;
+- scope: workspace-wide emergency pause held in a new `WORKSPACE_PAUSE` partition behind the persistence port, keyed by workspace rather than user so a pause one operator declares holds for everyone;
+- the approval is what takes effect, never the proposal. While paused, no action other than `orchestrator.resume` may be proposed or approved — including a proposal already in flight when the pause landed, which is the dangerous case;
+- boundary kept deliberate: a pause stops the system from doing, not from being looked at. Reports and the menu stay reachable, because someone has to be able to find out why everything stopped;
+- resume stays owner-only, and a pause survives an engine restart because the state lives behind the port rather than in the engine;
+- checks: 19 targeted tests; R6 control-surface and persistence suites still green (50 passed); full local suite 909 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass;
+- the parity entry stays `PLANNED`: the canonical behaviour now exists in Core, but no canonical route exposes it and the legacy route's global account pause is not equivalent.
