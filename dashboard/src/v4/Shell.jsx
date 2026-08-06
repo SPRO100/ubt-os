@@ -1,0 +1,164 @@
+/**
+ * Dashboard V4 shell: left navigation, project context strip, one main area.
+ *
+ * The sections come from the owner's canonical intent, not from the reference
+ * image's own navigation — the reference supplies the visual treatment, the
+ * information architecture is UBT-OS's.
+ *
+ * The shell owns the selected section and nothing else. Every value it shows
+ * arrives as a typed envelope from above, so it cannot invent a project name
+ * or a count.
+ */
+import { useMemo, useState } from 'react'
+import { DataState } from './contracts'
+
+export const SECTIONS = Object.freeze([
+  { id: 'today', label: 'Today', hint: 'Состояние проекта на сегодня' },
+  { id: 'strategy', label: 'Strategy Lab', hint: 'Диалог с оркестратором и решения' },
+  { id: 'approvals', label: 'Решения и алерты', hint: 'Что ждёт вас и что сломалось' },
+  { id: 'content', label: 'Контент и календарь', hint: 'Конвейер от блюпринта до публикации' },
+  { id: 'accounts', label: 'Флот аккаунтов', hint: 'Здоровье и безопасность аккаунтов' },
+  { id: 'brain', label: 'Project Brain', hint: 'Знания, источники и пробелы' },
+  { id: 'profit', label: 'Profit Center', hint: 'Выручка, затраты и атрибуция' },
+  { id: 'reports', label: 'Отчёты', hint: 'Ежедневные, недельные и по запросу' },
+  { id: 'system', label: 'Система', hint: 'Здоровье интеграций и возможности' },
+])
+
+const SECTION_IDS = new Set(SECTIONS.map(section => section.id))
+
+export function sectionFromHash(hash) {
+  const value = String(hash || '').replace(/^#\/?/, '')
+  return SECTION_IDS.has(value) ? value : 'today'
+}
+
+function ContextField({ label, children }) {
+  return (
+    <div className="v4-context-field">
+      <span className="v4-context-field__label">{label}</span>
+      <span className="v4-context-field__value">{children}</span>
+    </div>
+  )
+}
+
+/**
+ * Project and subproject switcher.
+ *
+ * Switching context is a server-owned decision in the core — it invalidates
+ * pending confirmations — so this control reports the choice upward and never
+ * changes what is displayed on its own.
+ */
+function ContextStrip({ context, projects, onSelectProject, onSelectSubproject }) {
+  const value = context && context.state === DataState.READY ? context.data : null
+  if (!value) {
+    return (
+      <div className="v4-context-strip">
+        <ContextField label="Активный проект">—</ContextField>
+        <span className="v4-pill v4-pill--warn">Контекст не загружен</span>
+      </div>
+    )
+  }
+  const options = (projects && projects.state === DataState.READY && projects.data) || { projects: [], subprojects: [] }
+  return (
+    <div className="v4-context-strip">
+      <div className="v4-context-field">
+        <span className="v4-context-field__label">Активный проект</span>
+        <select
+          className="v4-switcher"
+          aria-label="Активный проект"
+          value={value.project_id || ''}
+          onChange={event => onSelectProject && onSelectProject(event.target.value)}
+          disabled={!onSelectProject || !(options.projects || []).length}
+        >
+          {(options.projects || []).map(project => (
+            <option key={project.id} value={project.id}>
+              {project.name || project.id}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="v4-context-field">
+        <span className="v4-context-field__label">Подпроект</span>
+        <select
+          className="v4-switcher"
+          aria-label="Подпроект"
+          value={value.subproject_id || ''}
+          onChange={event => onSelectSubproject && onSelectSubproject(event.target.value || null)}
+          disabled={!onSelectSubproject}
+        >
+          <option value="">Весь проект</option>
+          {(options.subprojects || []).map(subproject => (
+            <option key={subproject.id} value={subproject.id}>
+              {subproject.name || subproject.id}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <ContextField label="Период">{value.period || '—'}</ContextField>
+      <ContextField label="Цель">{value.goal || '—'}</ContextField>
+      {value.paused ? (
+        <span className="v4-pill v4-pill--danger">Работа остановлена</span>
+      ) : (
+        <span className="v4-pill v4-pill--ok">Активен</span>
+      )}
+    </div>
+  )
+}
+
+export default function Shell({
+  initialSection = 'today',
+  context = null,
+  projects = null,
+  badges = {},
+  onSelectProject = null,
+  onSelectSubproject = null,
+  children,
+}) {
+  const [section, setSection] = useState(() => (SECTION_IDS.has(initialSection) ? initialSection : 'today'))
+  const current = useMemo(() => SECTIONS.find(item => item.id === section) || SECTIONS[0], [section])
+
+  return (
+    <div className="v4-app" data-section={section}>
+      <a className="v4-skip-link" href="#v4-main">
+        Перейти к содержимому
+      </a>
+
+      <aside className="v4-sidebar">
+        <div className="v4-brand">
+          <span className="v4-brand__mark" aria-hidden="true" />
+          <span>UBT OS</span>
+        </div>
+        <nav aria-label="Разделы">
+          <ul className="v4-nav">
+            {SECTIONS.map(item => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="v4-nav__item"
+                  onClick={() => setSection(item.id)}
+                  aria-current={section === item.id ? 'page' : undefined}
+                >
+                  <span>{item.label}</span>
+                  {badges[item.id] ? <span className="v4-nav__badge">{badges[item.id]}</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </aside>
+
+      <div>
+        <ContextStrip
+          context={context}
+          projects={projects}
+          onSelectProject={onSelectProject}
+          onSelectSubproject={onSelectSubproject}
+        />
+        <main id="v4-main" className="v4-main" tabIndex={-1} aria-label={current.label}>
+          {typeof children === 'function' ? children(section) : children}
+        </main>
+      </div>
+    </div>
+  )
+}
