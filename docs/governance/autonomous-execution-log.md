@@ -273,3 +273,13 @@ history. Machine-readable current state is in
 - resume stays owner-only, and a pause survives an engine restart because the state lives behind the port rather than in the engine;
 - checks: 19 targeted tests; R6 control-surface and persistence suites still green (50 passed); full local suite 909 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass;
 - the parity entry stays `PLANNED`: the canonical behaviour now exists in Core, but no canonical route exposes it and the legacy route's global account pause is not equivalent.
+
+## ARL-0089 — emergency pause merged; account health assessment
+
+- emergency pause PR #84 merged into `codex/repository-first-core` as `44635ffc1bc584dcad65529084e85e451f260ecd`; exact-head push and PR CI green on `4129596`;
+- target was the `/run/account-check` parity entry. Reading the code first showed `AccountFleet` stores `AccountHealth` and `AccountSafetyState` but never derives them — whoever calls `update()` decides — so the rule "may this account publish" had no canonical form, only the legacy A14 checker against Supabase;
+- scope: `ubt_os/core/account_health.py` — typed signals in, a health and safety verdict with reasons out. No I/O, no platform named;
+- three rules, each preventing a silent failure: missing evidence never improves a verdict, so an uncollected signal withholds `HEALTHY` rather than passing the account; a routine sweep never clears a deliberate block, pause or manual review, mirroring the `_PROTECTED_STATUSES` invariant `warmup_manager` already enforces; and every verdict carries the reasons that produced it;
+- degraded and blocked stay distinct because degraded accounts may still publish, and a manual review outranks a rate limit because one is temporary and the other is not;
+- checks: 27 targeted tests; full local suite 936 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (152 files), the secret scan and `git diff --check` pass;
+- the parity entry stays `PLANNED`: the decision now has a canonical form, but nothing collects the signals and no canonical route exposes the sweep.
