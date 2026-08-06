@@ -62,6 +62,30 @@ def test_the_daily_report_route_is_not_mapped_to_the_reporting_core() -> None:
     assert "reporting_core" not in (entry.successor or "")
 
 
+MEDIA_ROUTES = ("/caption", "/tts", "/video/stock", "/video/uniqualize", "/video/delete", "/video/cleanup-expired")
+
+
+@pytest.mark.parametrize("route", MEDIA_ROUTES)
+def test_media_routes_are_not_written_off_as_legacy_only(route: str) -> None:
+    """R3 already laid the ports these routes belong to.
+
+    They were first marked LEGACY_ONLY on the reasoning that a media
+    production step is "not a control surface". That conflated two different
+    things: content_production_core defines ContentCaptionProvider,
+    ContentTTSProvider, VideoGenerationProvider, ContentStoragePort and the
+    ACCOUNT_EDITION lineage stage precisely for this work.
+    """
+    entry = PARITY_MATRIX[route]
+    assert entry.status is not ParityStatus.LEGACY_ONLY
+    assert entry.successor and "content_production_core" in entry.successor
+
+
+def test_risk_scoring_points_at_where_its_decisions_land() -> None:
+    entry = PARITY_MATRIX["/risk/run"]
+    assert entry.status is ParityStatus.PLANNED
+    assert entry.successor and "account_health" in entry.successor
+
+
 def test_route_extraction_reads_the_real_server() -> None:
     routes = declared_legacy_routes()
     assert MAIN.exists()

@@ -14,6 +14,15 @@ has designed a successor for is `LEGACY_ONLY` rather than quietly absent.
 The legacy route list is parsed from `main.py` rather than copied, so a route
 added there without a matrix entry fails a test instead of being discovered
 during the cutover it was supposed to be part of.
+
+`LEGACY_ONLY` is the easiest status to get wrong, because writing it off costs
+nothing today and everything at cutover. The first draft used it for the six
+media routes on the reasoning that a production step is "not a control
+surface" — which conflated *not being a control surface* with *having no
+canonical home*. R3 had already defined `ContentCaptionProvider`,
+`ContentTTSProvider`, `VideoGenerationProvider`, `ContentStoragePort` and the
+`ACCOUNT_EDITION` lineage stage for exactly this work. Before marking anything
+`LEGACY_ONLY`, look for the port first.
 """
 from __future__ import annotations
 
@@ -169,19 +178,54 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         successor="alerts_core digest",
         note="summarizes the dead-letter queue, not business results; the reporting core is unrelated",
     ),
-    # --- no successor designed ---
+    # --- media: R3 already laid the ports, only the adapters are missing ---
+    _entry(
+        "/caption",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_caption",
+        successor="content_production_core.ContentCaptionProvider",
+    ),
+    _entry(
+        "/tts",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_tts",
+        successor="content_production_core.ContentTTSProvider",
+    ),
+    _entry(
+        "/video/stock",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_video_stock",
+        successor="content_production_core.VideoGenerationProvider",
+        note="a stock pipeline is one adapter behind the port, not a separate concern",
+    ),
+    _entry(
+        "/video/uniqualize",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_video_uniqualize",
+        successor="content_production_core LineageStage.ACCOUNT_EDITION",
+        note="producing a per-account edition of a master is exactly what the lineage stage models",
+    ),
+    _entry(
+        "/video/delete",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_video_delete",
+        successor="content_production_core.ContentStoragePort",
+    ),
+    _entry(
+        "/video/cleanup-expired",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_video_cleanup_expired",
+        successor="content_production_core.ContentStoragePort",
+        note="cron-driven, but the deletion itself is the storage port's",
+    ),
     _entry(
         "/risk/run",
-        ParityStatus.LEGACY_ONLY,
+        ParityStatus.PLANNED,
         legacy_handler="_run_risk",
-        note="risk scoring has no canonical Core; only the pause it triggers does",
+        successor="account_health assessment + orchestrator control plane pause",
+        note="the score has no canonical Core and does not need a second one; where its decisions land does",
     ),
-    _entry("/video/stock", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_stock", note="media pipeline retires with the legacy server"),
-    _entry("/video/uniqualize", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_uniqualize", note="media pipeline retires with the legacy server"),
-    _entry("/video/cleanup-expired", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_cleanup_expired", note="cron-driven storage maintenance"),
-    _entry("/video/delete", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_delete", note="cron-driven storage maintenance"),
-    _entry("/caption", ParityStatus.LEGACY_ONLY, legacy_handler="_run_caption", note="media production step, not a control surface"),
-    _entry("/tts", ParityStatus.LEGACY_ONLY, legacy_handler="_run_tts", note="media production step, not a control surface"),
+    # --- no successor designed ---
     _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"),
     _entry("/obsidian/append", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_append", note="operator vault tooling"),
     _entry("/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"),
