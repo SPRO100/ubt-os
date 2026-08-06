@@ -18,6 +18,7 @@ from ubt_os.core.control_surface_persistence import (
     InMemoryControlSurfaceStateStore,
     Partition,
 )
+from ubt_os.core.report_presentation import Detail, RenderedReport, render
 from ubt_os.core.reporting_core import ReportConfidence, ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
 
 
@@ -133,6 +134,28 @@ class SurfaceProjection:
     #: a screen stop offering a decision the caller cannot make, and it is
     #: never the thing that enforces it.  The server re-checks every decision.
     permissions: tuple[CapabilityPermission, ...] = ()
+    error: NormalizedError | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedReportPair:
+    """One report in both forms, rendered by the same code path."""
+
+    report_id: str
+    concise: RenderedReport
+    explained: RenderedReport
+
+
+@dataclass(frozen=True, slots=True)
+class ReportProjection:
+    """Read-only reports for one project.
+
+    ``authorized`` defaults to ``False`` for the same reason it does on
+    :class:`SurfaceProjection`: an accidental construction must deny.
+    """
+
+    authorized: bool = False
+    items: tuple[RenderedReportPair, ...] = ()
     error: NormalizedError | None = None
 
 
@@ -676,6 +699,54 @@ class ControlSurfaceEngine:
             state_is_durable=self.state_is_durable(),
             permissions=self.capabilities(identity),
         )
+
+    def rendered_reports(
+        self,
+        *,
+        identity: Identity,
+        context: WorkspaceContext,
+        limit: int = 25,
+    ) -> "ReportProjection":
+        """Reports for one project, rendered both ways, as a pure read.
+
+        Both the concise and the explained form are produced here rather than
+        letting the browser re-derive the long version. A report is a claim
+        about money and coverage; two renderings assembled by different code
+        can disagree, and the one an operator expands to check the short form
+        is exactly the one that must not.
+
+        Like :meth:`projection`, this creates no state and refuses rather than
+        returning an empty page.
+        """
+        if not self._bounded_scope(identity, context):
+            return ReportProjection(error=NormalizedError("invalid_scope", "identifier is out of bounds"))
+        if not self._authorized(identity, context):
+            return ReportProjection(
+                error=NormalizedError("not_authorized", "identity may not read this project")
+            )
+
+        document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        if document is None:
+            return ReportProjection(authorized=True)
+        thread = _decode_thread(document)
+        snapshots = sorted(thread.reports.values(), key=lambda item: item.report_id)
+        bounded = max(1, min(limit, 200))
+
+        items: list[RenderedReportPair] = []
+        # Previous-period comparison only makes sense against the same period
+        # length, and `compare_periods` says so itself when it does not.
+        by_period: dict[ReportPeriod, ReportSnapshot] = {}
+        for snapshot in snapshots[:bounded]:
+            previous = by_period.get(snapshot.period)
+            items.append(
+                RenderedReportPair(
+                    report_id=snapshot.report_id,
+                    concise=render(snapshot, detail=Detail.CONCISE, previous=previous),
+                    explained=render(snapshot, detail=Detail.EXPLAINED, previous=previous),
+                )
+            )
+            by_period[snapshot.period] = snapshot
+        return ReportProjection(authorized=True, items=tuple(items))
 
     def mutate(
         self,

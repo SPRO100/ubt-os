@@ -76,6 +76,43 @@ class ProjectedAction(BaseModel):
     supersedes: str | None = None
 
 
+class ProjectedReport(BaseModel):
+    """One report in both forms.
+
+    Both come from the server so the browser never re-derives the long
+    version of a claim about money and coverage.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    report_id: str
+    period: str
+    framing: str
+    headline: str
+    lines: tuple[str, ...]
+    explained_lines: tuple[str, ...]
+    uncertainty: tuple[str, ...] = ()
+
+
+class ControlSurfaceReportsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    items: tuple[ProjectedReport, ...] = ()
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("items")
+    @classmethod
+    def bound_items(cls, value: tuple[ProjectedReport, ...]) -> tuple[ProjectedReport, ...]:
+        if len(value) > 200:
+            raise ValueError("report page exceeds bounded limit")
+        return value
+
+
 class ControlSurfaceProjectionResponse(BaseModel):
     """A read-only projection of one project for an operator screen.
 

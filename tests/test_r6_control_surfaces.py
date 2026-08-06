@@ -409,3 +409,76 @@ def test_an_approved_proposal_cannot_be_approved_twice() -> None:
     replayed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="dbl-5")
     assert replayed.error is not None and replayed.error.code == "not_pending"
     assert engine.is_paused("workspace-a") is False
+
+
+# --- rendered report projection ----------------------------------------------
+
+
+def _request_report(engine: ControlSurfaceEngine, request_id: str, period: ReportPeriod, records=()):
+    return engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=_identity(),
+        context=_context(),
+        command="report.request",
+        report_period=period,
+        records=records,
+        request_id=request_id,
+    )
+
+
+def test_reading_reports_never_creates_state() -> None:
+    store = _RecordingStore()
+    engine = ControlSurfaceEngine(store)
+    result = engine.rendered_reports(identity=_identity(), context=_context())
+    assert result.authorized is True and result.items == ()
+    assert store.writes == []
+
+
+def test_report_projection_separates_forbidden_from_empty() -> None:
+    engine = ControlSurfaceEngine()
+    assert engine.rendered_reports(identity=_identity(), context=_context()).authorized is True
+    outsider = engine.rendered_reports(identity=_identity(Role.OWNER, "project-z"), context=_context())
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+    assert outsider.items == ()
+
+
+def test_report_projection_rejects_an_unbounded_identifier() -> None:
+    engine = ControlSurfaceEngine()
+    result = engine.rendered_reports(identity=_identity(), context=WorkspaceContext("w" * 500, "project-a", None, 1))
+    assert result.authorized is False
+    assert result.error is not None and result.error.code == "invalid_scope"
+
+
+def test_both_report_forms_come_from_one_render_path() -> None:
+    """The long form is what an operator opens to check the short one.
+
+    Two renderings assembled by different code can disagree; the headline and
+    the stated uncertainty must be the same claim in both.
+    """
+    engine = ControlSurfaceEngine()
+    _request_report(engine, "rep-1", ReportPeriod.DAILY)
+    result = engine.rendered_reports(identity=_identity(), context=_context())
+    assert len(result.items) == 1
+    pair = result.items[0]
+    assert pair.concise.headline == pair.explained.headline
+    assert pair.concise.uncertainty == pair.explained.uncertainty
+    assert pair.concise.detail is not pair.explained.detail
+    # the explanation adds to the short form rather than replacing it
+    assert len(pair.explained.lines) >= len(pair.concise.lines)
+
+
+def test_a_report_with_no_records_says_so_in_the_short_form() -> None:
+    """A no-data report must not read as a report of zero."""
+    engine = ControlSurfaceEngine()
+    _request_report(engine, "rep-2", ReportPeriod.DAILY)
+    pair = engine.rendered_reports(identity=_identity(), context=_context()).items[0]
+    assert any("не найдено" in line.lower() for line in pair.concise.lines)
+
+
+def test_report_projection_is_bounded() -> None:
+    engine = ControlSurfaceEngine()
+    _request_report(engine, "rep-3", ReportPeriod.DAILY)
+    result = engine.rendered_reports(identity=_identity(), context=_context(), limit=0)
+    # a nonsense limit is clamped, never treated as "everything"
+    assert len(result.items) <= 200
