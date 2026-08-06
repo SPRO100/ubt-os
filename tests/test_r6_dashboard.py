@@ -71,6 +71,14 @@ def test_seeded_dashboard_data_is_labelled_test_only() -> None:
     assert 'data-test-only="true"' in states
 
 
+def test_no_production_source_imports_the_test_only_fixtures() -> None:
+    """The labelling only matters if fabricated data never reaches a build."""
+    for name, text in _production_sources().items():
+        assert "testOnlyFixtures" not in text, f"{name} must not import seeded fixtures"
+    root = (V4 / "V4Root.jsx").read_text(encoding="utf-8")
+    assert "createCanonicalClient" in root
+
+
 # --- R6-AC-09: canonical typed client and required screens ------------------
 
 
