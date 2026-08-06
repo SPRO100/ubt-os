@@ -26,6 +26,18 @@ from typing import Any, Protocol
 from ubt_os.core.provider_ports import NormalizedError
 
 
+class ControlSurfaceStoreUnavailable(RuntimeError):
+    """Raised by an adapter when it cannot honestly answer read/write/reserve.
+
+    This is not the same as "no document exists" — the protocol's ``None``
+    already means that.  It exists so a transient outage (a dropped
+    connection, a timeout) never gets reported as if it were an empty store:
+    the two mean opposite things to an operator, and only one of them is
+    reassuring.  A conforming adapter that cannot reach its backing store
+    raises this instead of returning ``None``.
+    """
+
+
 class Partition(StrEnum):
     """Closed set of project-scoped state partitions."""
 
@@ -167,3 +179,55 @@ class ClosedControlSurfaceStoreResolver:
 def fake_state_store_resolver() -> ClosedControlSurfaceStoreResolver:
     """Test-only resolver; the production resolver stays closed by default."""
     return ClosedControlSurfaceStoreResolver(test_only=True)
+
+
+class FailingControlSurfaceStateStore:
+    """Wraps a real store and injects outages on a fixed schedule.
+
+    This is repository evidence that the engine survives a store outage
+    honestly — it does not simulate a real backend's failure modes, and
+    ``durable`` is inherited from whatever it wraps rather than asserted.
+
+    ``fail_reads`` / ``fail_writes`` / ``fail_reserves`` count down: each
+    matching call raises :class:`ControlSurfaceStoreUnavailable` and
+    decrements its counter, so a test can express "the next two reads fail,
+    then it recovers" without a mutable flag it has to remember to unset.
+    """
+
+    def __init__(
+        self,
+        wrapped: "ControlSurfaceStateStore",
+        *,
+        fail_reads: int = 0,
+        fail_writes: int = 0,
+        fail_reserves: int = 0,
+    ) -> None:
+        self._wrapped = wrapped
+        self.store_key = wrapped.store_key
+        self.durable = wrapped.durable
+        self._fail_reads = fail_reads
+        self._fail_writes = fail_writes
+        self._fail_reserves = fail_reserves
+
+    def read(self, partition: Partition, entity_key: str) -> dict[str, Any] | None:
+        if self._fail_reads > 0:
+            self._fail_reads -= 1
+            raise ControlSurfaceStoreUnavailable("injected read failure")
+        return self._wrapped.read(partition, entity_key)
+
+    def write(self, partition: Partition, entity_key: str, document: dict[str, Any]) -> None:
+        if self._fail_writes > 0:
+            self._fail_writes -= 1
+            raise ControlSurfaceStoreUnavailable("injected write failure")
+        self._wrapped.write(partition, entity_key, document)
+
+    def reserve(self, partition: Partition, entity_key: str) -> bool:
+        if self._fail_reserves > 0:
+            self._fail_reserves -= 1
+            raise ControlSurfaceStoreUnavailable("injected reserve failure")
+        return self._wrapped.reserve(partition, entity_key)
+
+    def health(self) -> NormalizedError | None:
+        if self._fail_reads or self._fail_writes or self._fail_reserves:
+            return NormalizedError("injected_failure", "state store is configured to fail", retryable=True)
+        return self._wrapped.health()

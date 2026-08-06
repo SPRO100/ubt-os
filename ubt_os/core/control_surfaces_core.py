@@ -15,6 +15,7 @@ from typing import Any
 from ubt_os.api.control_surface_contracts import CapabilityPermission, ControlSurfaceMutationRequest, CursorPage
 from ubt_os.core.control_surface_persistence import (
     ControlSurfaceStateStore,
+    ControlSurfaceStoreUnavailable,
     InMemoryControlSurfaceStateStore,
     Partition,
 )
@@ -666,8 +667,21 @@ class ControlSurfaceEngine:
         self._store.write(Partition.THREAD, key, _encode_thread(thread))
 
     def is_paused(self, workspace_id: str) -> bool:
-        """Whether a workspace-wide emergency pause is in force."""
-        document = self._store.read(Partition.WORKSPACE_PAUSE, _key(workspace_id))
+        """Whether a workspace-wide emergency pause is in force.
+
+        Fails closed: if the store cannot answer, this reports paused rather
+        than running. The alternative — treating an outage as "not paused"
+        — would let actions proceed during exactly the moment nobody can
+        confirm whether a deliberate stop is in force. The bool-only return
+        can't also say "unknown"; a caller that needs to distinguish an
+        outage from a confirmed state should go through `dispatch` or a
+        projection, both of which surface `state_store_unavailable`
+        explicitly instead of collapsing it into this fail-closed default.
+        """
+        try:
+            document = self._store.read(Partition.WORKSPACE_PAUSE, _key(workspace_id))
+        except ControlSurfaceStoreUnavailable:
+            return True
         return bool(document and document.get("paused"))
 
     def _set_paused(self, workspace_id: str, *, paused: bool, actor: str, action: str) -> None:
@@ -716,6 +730,67 @@ class ControlSurfaceEngine:
     }
 
     def dispatch(
+        self,
+        *,
+        surface: Surface,
+        identity: Identity,
+        context: WorkspaceContext,
+        command: str,
+        request_id: str,
+        action_type: str | None = None,
+        confirmation_token: str | None = None,
+        report_period: ReportPeriod | None = None,
+        records: tuple[ReportRecord, ...] = (),
+        delivery_available: bool = True,
+        delivery_state: Lifecycle | None = None,
+        expected_sources: tuple[str, ...] = (),
+        stale: bool = False,
+        period_start: Any = None,
+        period_end: Any = None,
+        switch_confirmation_token: str | None = None,
+        revision_note: str | None = None,
+        supersedes: str | None = None,
+    ) -> SurfaceResponse:
+        """Validate and execute one command, or report an honest outage.
+
+        The actual logic lives in `_dispatch_unsafe`; this only adds the
+        boundary an adapter failure crosses through.  Wrapping here, once,
+        rather than at each of the dozen call sites `_dispatch_unsafe` makes
+        against the store, means an adapter outage can never fall through as
+        a silent `None` read partway through a command — it always resolves
+        to `Lifecycle.UNAVAILABLE`, distinct from every other rejection.
+        """
+        try:
+            return self._dispatch_unsafe(
+                surface=surface,
+                identity=identity,
+                context=context,
+                command=command,
+                request_id=request_id,
+                action_type=action_type,
+                confirmation_token=confirmation_token,
+                report_period=report_period,
+                records=records,
+                delivery_available=delivery_available,
+                delivery_state=delivery_state,
+                expected_sources=expected_sources,
+                stale=stale,
+                period_start=period_start,
+                period_end=period_end,
+                switch_confirmation_token=switch_confirmation_token,
+                revision_note=revision_note,
+                supersedes=supersedes,
+            )
+        except ControlSurfaceStoreUnavailable:
+            return SurfaceResponse(
+                surface,
+                Lifecycle.UNAVAILABLE,
+                context=context,
+                error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True),
+                trace_id=self._trace(surface, request_id),
+            )
+
+    def _dispatch_unsafe(
         self,
         *,
         surface: Surface,
@@ -964,7 +1039,17 @@ class ControlSurfaceEngine:
                 error=NormalizedError("not_authorized", "identity may not read this project"),
             )
 
-        document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        try:
+            document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+            active_context = self._active_context(self._scope_key(identity, context))
+        except ControlSurfaceStoreUnavailable:
+            # Distinct from the two errors above: those are about the
+            # caller, this is about the backend. An empty projection here
+            # would tell an authorized operator "nothing is waiting" when
+            # the honest answer is "the read failed."
+            return SurfaceProjection(
+                error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True),
+            )
         thread = _decode_thread(document) if document is not None else _Thread()
         # The pause is workspace-wide, so it is reported even when this
         # project's thread is empty: a paused workspace is the single most
@@ -995,7 +1080,7 @@ class ControlSurfaceEngine:
         return SurfaceProjection(
             authorized=True,
             context=thread.context,
-            active_context=self._active_context(self._scope_key(identity, context)),
+            active_context=active_context,
             awaiting_decision=awaiting,
             settled=settled,
             paused=paused,
@@ -1028,7 +1113,14 @@ class ControlSurfaceEngine:
                 error=NormalizedError("not_authorized", "identity may not read this project")
             )
 
-        document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        try:
+            document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        except ControlSurfaceStoreUnavailable:
+            # An empty report list here would say "nothing was produced";
+            # the honest claim is "the read failed."
+            return ReportProjection(
+                error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True)
+            )
         if document is None:
             return ReportProjection(authorized=True)
         thread = _decode_thread(document)

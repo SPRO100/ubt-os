@@ -403,3 +403,120 @@ def test_default_engine_backend_is_the_repository_adapter() -> None:
     engine = ControlSurfaceEngine()
     assert isinstance(engine.state_store, InMemoryControlSurfaceStateStore)
     assert engine.state_is_durable() is False
+
+
+# --- failure injection: the engine must never turn an outage into false success -----
+
+
+def _failing_wrapped(**failures):
+    from ubt_os.core.control_surface_persistence import FailingControlSurfaceStateStore, InMemoryControlSurfaceStateStore
+
+    return FailingControlSurfaceStateStore(InMemoryControlSurfaceStateStore(), **failures)
+
+
+def test_a_read_failure_during_dispatch_reports_unavailable_not_rejected() -> None:
+    """Unavailable is not the same as rejected: one is retryable, one is final."""
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Lifecycle, Role, Surface, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    result = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="surface.menu", request_id="f1")
+    assert result.lifecycle == Lifecycle.UNAVAILABLE
+    assert result.error is not None and result.error.code == "state_store_unavailable" and result.error.retryable
+
+
+def test_a_write_failure_during_dispatch_never_reports_success() -> None:
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Lifecycle, Role, Surface, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_writes=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    result = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="action.propose", action_type="report.preview", request_id="f2")
+    assert result.lifecycle == Lifecycle.UNAVAILABLE
+    assert result.action is None
+
+
+def test_dispatch_recovers_once_the_injected_failures_are_exhausted() -> None:
+    """The schedule counts down; it is not a permanent break."""
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Lifecycle, Role, Surface, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    first = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="surface.menu", request_id="f3")
+    second = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="surface.menu", request_id="f4")
+    assert first.lifecycle == Lifecycle.UNAVAILABLE
+    assert second.lifecycle == Lifecycle.READY
+
+
+def test_a_read_failure_during_projection_reports_unavailable_not_an_empty_queue() -> None:
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Role, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    view = engine.projection(identity=identity, context=context)
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "state_store_unavailable"
+    assert view.awaiting_decision == ()
+
+
+def test_a_second_read_failure_during_projection_is_also_caught() -> None:
+    """projection() touches the store twice; both call sites must be guarded."""
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Role, Surface, WorkspaceContext
+    from ubt_os.core.control_surface_persistence import InMemoryControlSurfaceStateStore, FailingControlSurfaceStateStore
+
+    base = InMemoryControlSurfaceStateStore()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    # establish a thread on an unwrapped store first, then read it back
+    # through a store that fails only on its second call
+    ControlSurfaceEngine(base).dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="surface.menu", request_id="f5")
+    engine = ControlSurfaceEngine(FailingControlSurfaceStateStore(base, fail_reads=2))
+    view = engine.projection(identity=identity, context=context)
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "state_store_unavailable"
+
+
+def test_a_read_failure_during_rendered_reports_reports_unavailable_not_no_reports_produced() -> None:
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Role, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    result = engine.rendered_reports(identity=identity, context=context)
+    assert result.authorized is False
+    assert result.error is not None and result.error.code == "state_store_unavailable"
+
+
+def test_is_paused_fails_closed_on_a_read_failure() -> None:
+    """An outage must never look like confirmation that nothing is paused."""
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    assert engine.is_paused("workspace-a") is True
+
+
+def test_is_paused_reports_the_real_state_once_the_store_recovers() -> None:
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reads=1))
+    assert engine.is_paused("workspace-a") is True  # the injected failure
+    assert engine.is_paused("workspace-a") is False  # recovered; genuinely unpaused
+
+
+def test_failing_store_reports_its_own_health_while_configured_to_fail() -> None:
+    store = _failing_wrapped(fail_reads=3)
+    health = store.health()
+    assert health is not None and health.code == "injected_failure" and health.retryable
+
+
+def test_a_reserve_failure_during_dispatch_reports_unavailable() -> None:
+    from ubt_os.core.control_surfaces_core import ControlSurfaceEngine, Identity, Lifecycle, Role, Surface, WorkspaceContext
+
+    engine = ControlSurfaceEngine(_failing_wrapped(fail_reserves=1))
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext("workspace-a", "project-a", None, 1)
+    result = engine.dispatch(surface=Surface.BROWSER, identity=identity, context=context, command="surface.menu", request_id="f6")
+    assert result.lifecycle == Lifecycle.UNAVAILABLE
