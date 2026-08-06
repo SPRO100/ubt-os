@@ -109,6 +109,18 @@ class _Thread:
     deliveries: dict[str, Lifecycle] = field(default_factory=dict)
 
 
+#: Identifier bound shared with the Project Brain boundary.  Keys are built
+#: from these values, so an unbounded identifier would otherwise escape the
+#: state machine as a store ``ValueError`` instead of a normalized rejection.
+MAX_IDENTIFIER_LENGTH = 200
+
+
+def _bounded_identifier(value: str | None, *, required: bool) -> bool:
+    if value is None:
+        return not required
+    return bool(value) and len(value) <= MAX_IDENTIFIER_LENGTH
+
+
 def _key(*parts: str | None) -> str:
     """Unambiguous composite key; JSON keeps separators out of the values."""
     return json.dumps(list(parts), separators=(",", ":"))
@@ -294,6 +306,16 @@ class ControlSurfaceEngine:
     def _set_active_context(self, scope_key: str, context: WorkspaceContext) -> None:
         self._store.write(Partition.ACTIVE_CONTEXT, scope_key, {"context": _encode_context(context)})
 
+    @staticmethod
+    def _bounded_scope(identity: Identity, context: WorkspaceContext) -> bool:
+        """Keys are derived from these values; unbounded input is rejected."""
+        return (
+            _bounded_identifier(identity.user_id, required=True)
+            and _bounded_identifier(context.workspace_id, required=True)
+            and _bounded_identifier(context.project_id, required=True)
+            and _bounded_identifier(context.subproject_id, required=False)
+        )
+
     def _authorized(self, identity: Identity, context: WorkspaceContext) -> bool:
         return identity.authenticated and identity.server_verified and context.project_id in identity.project_ids
 
@@ -335,6 +357,8 @@ class ControlSurfaceEngine:
             return self._reject(surface, request_id or "missing", "invalid_request_id", "request id is invalid")
         if any(ord(char) < 32 for char in command) or len(command) > 200:
             return self._reject(surface, request_id, "malicious_command", "command rejected")
+        if not self._bounded_scope(identity, context):
+            return self._reject(surface, request_id, "invalid_context_identifier", "identity or context identifier is out of bounds")
         if not self._authorized(identity, context):
             return self._reject(surface, request_id, "forbidden", "authenticated identity is not authorized for project")
         active_key = self._scope_key(identity, context)
@@ -434,7 +458,7 @@ class ControlSurfaceEngine:
         )
 
     def page_reports(self, *, identity: Identity, context: WorkspaceContext, cursor: str | None = None, limit: int = 25) -> CursorPage:
-        if not self._authorized(identity, context):
+        if not self._bounded_scope(identity, context) or not self._authorized(identity, context):
             return CursorPage(items=(), next_cursor=None)
         document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
         if document is None:

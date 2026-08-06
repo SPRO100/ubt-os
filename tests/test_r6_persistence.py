@@ -8,6 +8,7 @@ and a test below pins that honesty.
 """
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -22,14 +23,19 @@ from ubt_os.core.control_surface_persistence import (
     fake_state_store_resolver,
 )
 from ubt_os.core.control_surfaces_core import (
+    MAX_IDENTIFIER_LENGTH,
     ControlSurfaceEngine,
     Identity,
     Lifecycle,
     Role,
     Surface,
     WorkspaceContext,
+    _decode_report,
+    _decode_thread,
+    _encode_report,
+    _encode_thread,
 )
-from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
+from ubt_os.core.reporting_core import ReportPeriod, ReportRecord, ReportingCore
 
 STORE_FACTORIES = (InMemoryControlSurfaceStateStore, JsonDocumentControlSurfaceStateStore)
 
@@ -40,6 +46,16 @@ def _context(project: str = "project-a", version: int = 1) -> WorkspaceContext:
 
 def _identity(role: Role = Role.OWNER, *projects: str) -> Identity:
     return Identity.server_principal("user-1", role, frozenset(projects or {"project-a"}))
+
+
+def _records(project: str = "project-a") -> tuple[ReportRecord, ...]:
+    """Mixed currencies and an incomplete record, so the snapshot carries
+    missing_data, uncertainty and a fractional coverage worth round-tripping."""
+    moment = datetime.now(UTC)
+    return (
+        ReportRecord("one", project, moment, revenue=Money(amount=500, scale=0, currency="USDT"), cost=Money(amount=10, scale=0, currency="USD"), conversion_count=2, source="source-a"),
+        ReportRecord("two", project, moment, revenue=Money(amount=999, scale=2, currency="RUB"), conversion_count=1, source=None, complete=False),
+    )
 
 
 # --- port conformance -------------------------------------------------------
@@ -167,17 +183,99 @@ def test_engine_does_not_keep_lifecycle_state_outside_the_store() -> None:
     """A second engine on a fresh store must not see the first engine's work."""
     shared_identity = _identity()
     first_store = InMemoryControlSurfaceStateStore()
-    ControlSurfaceEngine(first_store).dispatch(
+    created = ControlSurfaceEngine(first_store).dispatch(
         surface=Surface.BROWSER,
         identity=shared_identity,
         context=_context(),
-        command="action.propose",
-        action_type="report.preview",
-        request_id="propose-1",
+        command="report.request",
+        records=_records(),
+        request_id="report-1",
     )
+    assert created.report is not None
+
+    # the work is visible through the store that recorded it ...
+    carried = ControlSurfaceEngine(first_store).page_reports(identity=shared_identity, context=_context())
+    assert len(carried.items) == 1
+    # ... and nowhere else, so no state escaped into the engine or a global
     isolated = ControlSurfaceEngine(InMemoryControlSurfaceStateStore())
-    page = isolated.page_reports(identity=shared_identity, context=_context())
-    assert page.items == ()
+    assert isolated.page_reports(identity=shared_identity, context=_context()).items == ()
+
+
+# --- codec fidelity ---------------------------------------------------------
+
+
+def test_report_snapshot_round_trip_preserves_every_field() -> None:
+    """page_reports only projects three fields; the codec must keep them all."""
+    report = ReportingCore().build(
+        report_id="report-1",
+        project_id="project-a",
+        period=ReportPeriod.ON_DEMAND,
+        records=_records(),
+    )
+    # the fixture is deliberately lossy-looking: mixed currencies, an
+    # incomplete record and an unattributed record
+    assert report.missing_data and report.uncertainty
+    assert report.coverage is not None and 0 < report.coverage < 1
+    assert len(report.revenue_by_currency) == 2
+
+    restored = _decode_report(json.loads(json.dumps(_encode_report(report))))
+    assert restored == report
+
+
+def test_thread_round_trip_preserves_actions_reports_and_ledgers() -> None:
+    store = InMemoryControlSurfaceStateStore()
+    engine = ControlSurfaceEngine(store)
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="publication.publish", request_id="p1")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="report.request", records=_records(), delivery_available=False, request_id="r1")
+
+    stored = store.read(Partition.THREAD, ControlSurfaceEngine._thread_key(_identity(), _context()))
+    assert stored is not None
+    thread = _decode_thread(stored)
+    assert thread.actions and thread.reports and thread.processed
+    assert set(thread.deliveries.values()) == {Lifecycle.RETRYABLE}
+    assert _encode_thread(thread) == stored
+
+
+# --- bounded identifiers ----------------------------------------------------
+
+
+@pytest.mark.parametrize("factory", STORE_FACTORIES)
+def test_unbounded_identifier_is_rejected_instead_of_escaping_the_state_machine(factory: type[ControlSurfaceStateStore]) -> None:
+    """Keys are derived from these values, so the store must never see them."""
+    engine = ControlSurfaceEngine(factory())
+    oversized = "p" * (MAX_IDENTIFIER_LENGTH + 1)
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({oversized}))
+    response = engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=WorkspaceContext("workspace-a", oversized, "subproject-a", 1),
+        command="surface.menu",
+        request_id="menu-1",
+    )
+    assert response.lifecycle == Lifecycle.REJECTED
+    assert response.error is not None and response.error.code == "invalid_context_identifier"
+
+
+def test_page_reports_rejects_an_unbounded_identifier_without_raising() -> None:
+    engine = ControlSurfaceEngine()
+    oversized = "p" * (MAX_IDENTIFIER_LENGTH + 1)
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({oversized}))
+    page = engine.page_reports(identity=identity, context=WorkspaceContext("workspace-a", oversized, None, 1))
+    assert page.items == () and page.next_cursor is None
+
+
+def test_identifiers_at_the_bound_are_accepted() -> None:
+    engine = ControlSurfaceEngine()
+    exact = "p" * MAX_IDENTIFIER_LENGTH
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({exact}))
+    response = engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=WorkspaceContext("workspace-a", exact, None, 1),
+        command="surface.menu",
+        request_id="menu-1",
+    )
+    assert response.lifecycle == Lifecycle.READY
 
 
 # --- context switch across one stored entity --------------------------------
@@ -256,9 +354,12 @@ def test_persisted_entities_are_project_scoped(factory: type[ControlSurfaceState
     store = factory()
     engine = ControlSurfaceEngine(store)
     identity = _identity(Role.OWNER, "project-a", "project-b")
-    engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context("project-a"), command="action.propose", action_type="report.preview", request_id="a-1")
+    engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context("project-a"), command="report.request", records=_records("project-a"), request_id="a-1")
     engine.dispatch(surface=Surface.BROWSER, identity=identity, context=_context("project-b"), command="surface.menu", request_id="b-1")
 
+    # project-a persisted a report; project-b must not observe it
+    page_a = engine.page_reports(identity=identity, context=_context("project-a"))
+    assert len(page_a.items) == 1 and page_a.items[0]["project_id"] == "project-a"
     page_b = engine.page_reports(identity=identity, context=_context("project-b"))
     assert page_b.items == ()
     # the same request id is a fresh reservation in a different project

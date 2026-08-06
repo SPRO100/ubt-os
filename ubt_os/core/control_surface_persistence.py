@@ -5,9 +5,12 @@ context and idempotency reservation crosses this port, so a runtime adapter
 (PostgreSQL, Redis or another server-owned store) is a drop-in replacement
 rather than an engine rewrite.
 
-Documents crossing the port are JSON-safe by contract: a store that cannot
-round-trip a document through bytes could never back a real server, so the
-constraint is enforced here rather than discovered during runtime integration.
+Documents crossing the port are JSON-safe by contract.  Only
+:class:`JsonDocumentControlSurfaceStateStore` enforces that contract, which is
+why the test suite runs the same conformance and lifecycle cases against it:
+a document that cannot round-trip through bytes could never back a real
+server, and the failure belongs in the repository rather than in runtime
+integration.
 
 Every adapter in this module is process-local and honestly reports
 ``durable = False``.  None of them is runtime durability evidence; they prove
@@ -61,10 +64,11 @@ class InMemoryControlSurfaceStateStore:
 
     Reads and writes are deep-copied so a caller can never mutate stored state
     through a returned reference — the same isolation a real server gives.
+    It does not verify JSON-safety; that contract is enforced by
+    :class:`JsonDocumentControlSurfaceStateStore`.
     """
 
     durable = False
-    serializable = True
 
     def __init__(self, store_key: str = "memory") -> None:
         self.store_key = store_key
