@@ -169,3 +169,15 @@ history. Machine-readable current state is in
 - self-review via a failing test: `project.propose` is record-only, so the Lab was reaching `EXECUTED`; the Lab now always yields a draft proposal, with a parametrized test covering every action it allows;
 - checks: 31 targeted tests; full local suite 724 passed, 16 skipped, 1 pre-existing environment-only failure; ruff and mypy (144 files) pass;
 - boundary: no I/O, no vendor, no database; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0080 — R6 merged; Alert Core started (Lean Core Mode)
+
+- R6 PR #76 merged into `codex/repository-first-core` as `70efe579299498e300ed2e2dd9f29c8e9a4f321d`; exact-head push and PR CI were green on `d3d62ff` before the merge;
+- new integration HEAD `70efe57` is the base for this block; branch `codex/alerts-core`;
+- gap: alerts existed only as a tuple of nine bare names in `control_surfaces_core.alerts()` — no model, severity, reason, redaction, deduplication, threshold evaluation or delivery contract, while the owner's Lean Core priority list ends with "отчётность и алерты как Core-интерфейсы без подключения внешнего Telegram/server runtime";
+- scope: `ubt_os/core/alerts_core.py` — the nine canonical kinds from v3 §18.3, severity, transport-neutral delivery classes, a sink port, deterministic tick-based deduplication and provider-neutral budget-threshold evaluation;
+- v3 §18.5 enforced at construction: credentials are redacted when the alert is built, not at the sink, so a sink that forgets to scrub cannot leak;
+- self-review via a failing test: a reason consisting only of a credential survived redaction as `Bearer [redacted]` and passed the emptiness check, producing an alert that explains nothing; the gate now strips placeholders and credential labels and rejects a reason with no meaning left, with a companion test proving terse but real reasons still pass;
+- a spend that cannot be compared to its threshold raises an alert carrying explicit uncertainty instead of being silently treated as under budget;
+- checks: 39 targeted tests; full local suite 763 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (145 files) and `git diff --check` from the integration base pass;
+- boundary: no transport, no I/O, no scheduler, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
