@@ -5,6 +5,8 @@ const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
 export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
 export const DASHBOARD_V3 = import.meta.env.VITE_DASHBOARD_V3 === "true";
+// V4 is opt-in and takes precedence over V3 when enabled; V3 stays the rollback.
+export const DASHBOARD_V4 = import.meta.env.VITE_DASHBOARD_V4 === "true";
 export const EXPANSION_V10 = import.meta.env.VITE_EXPANSION_V10 === "true";
 export const API_BASE = stripSlash(import.meta.env.VITE_API_BASE || "/api/v1");
 export const SUPABASE_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"

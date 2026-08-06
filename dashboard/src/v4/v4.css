@@ -1,0 +1,243 @@
+/*
+ * Dashboard V4 presentation.
+ *
+ * Dark card system with a single accent. Layout is fluid rather than
+ * breakpoint-locked so the same composition works from a phone to a wide
+ * desktop, and every transition is disabled outright for viewers who ask for
+ * reduced motion.
+ */
+
+.v4-app {
+  --v4-bg: #0d1117;
+  --v4-surface: rgba(255, 255, 255, 0.04);
+  --v4-border: rgba(255, 255, 255, 0.12);
+  --v4-text: #e6edf3;
+  --v4-muted: #9aa7b4;
+  --v4-accent: #4c8dff;
+  --v4-warn: #f0a020;
+  --v4-danger: #f04747;
+
+  background: var(--v4-bg);
+  color: var(--v4-text);
+  min-height: 100vh;
+  font-size: clamp(0.9rem, 0.85rem + 0.2vw, 1rem);
+}
+
+/* Keyboard users must be able to reach the content without tabbing the nav. */
+.v4-skip-link {
+  position: absolute;
+  left: -9999px;
+}
+
+.v4-skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 10;
+  padding: 0.5rem 0.75rem;
+  background: var(--v4-accent);
+  color: #fff;
+  border-radius: 6px;
+}
+
+.v4-app__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem clamp(1rem, 4vw, 2rem);
+  border-bottom: 1px solid var(--v4-border);
+}
+
+.v4-app__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-app__nav-item {
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: 999px;
+  color: var(--v4-text);
+  cursor: pointer;
+  padding: 0.4rem 0.9rem;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.v4-app__nav-item[aria-current='page'] {
+  border-color: var(--v4-accent);
+  background: rgba(76, 141, 255, 0.16);
+}
+
+.v4-app__nav-item:focus-visible,
+.v4-approval__action:focus-visible,
+.v4-cabinet__shortcuts a:focus-visible {
+  outline: 2px solid var(--v4-accent);
+  outline-offset: 2px;
+}
+
+.v4-app__main {
+  padding: clamp(1rem, 4vw, 2rem);
+}
+
+.v4-screen {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.v4-orchestrator,
+.v4-profit,
+.v4-cabinet {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.v4-orchestrator > section,
+.v4-capabilities,
+.v4-currency {
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.v4-context,
+.v4-cabinet__identity {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  margin: 0;
+}
+
+.v4-context dt,
+.v4-cabinet__identity dt {
+  color: var(--v4-muted);
+  font-size: 0.8rem;
+}
+
+.v4-currency__table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.v4-currency__table th,
+.v4-currency__table td {
+  border-bottom: 1px solid var(--v4-border);
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+}
+
+.v4-currency__uncertainty,
+.v4-capabilities__uncertainty {
+  color: var(--v4-warn);
+  font-size: 0.85rem;
+}
+
+.v4-empty,
+.v4-state__reason {
+  color: var(--v4-muted);
+}
+
+.v4-state {
+  border: 1px dashed var(--v4-border);
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.v4-state--unavailable,
+.v4-state--error {
+  border-color: var(--v4-danger);
+}
+
+.v4-state--partial,
+.v4-state--stale {
+  border-color: var(--v4-warn);
+}
+
+/* Seeded data is never allowed to look like a live result. */
+.v4-state__test-only {
+  background: rgba(240, 160, 32, 0.16);
+  border-radius: 6px;
+  color: var(--v4-warn);
+  font-weight: 600;
+  padding: 0.35rem 0.6rem;
+}
+
+.v4-approvals,
+.v4-risks,
+.v4-kpi,
+.v4-evidence,
+.v4-cabinet__shortcuts,
+.v4-capabilities ul {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-approval {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.v4-approval[data-risk='high'] .v4-approval__risk {
+  color: var(--v4-danger);
+}
+
+.v4-approval__action {
+  background: var(--v4-accent);
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  padding: 0.35rem 0.75rem;
+}
+
+.v4-approval__action:disabled {
+  background: var(--v4-surface);
+  color: var(--v4-muted);
+  cursor: not-allowed;
+}
+
+.v4-capabilities li {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.v4-capabilities li[data-maturity='unavailable'] .v4-capability__maturity {
+  color: var(--v4-danger);
+}
+
+.v4-capabilities li[data-maturity='pending_external'] .v4-capability__maturity,
+.v4-capabilities li[data-maturity='partial'] .v4-capability__maturity,
+.v4-capabilities li[data-maturity='unknown'] .v4-capability__maturity {
+  color: var(--v4-warn);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v4-app *,
+  .v4-app *::before,
+  .v4-app *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .v4-app {
+    --v4-border: rgba(255, 255, 255, 0.4);
+    --v4-muted: #c7d1db;
+  }
+}

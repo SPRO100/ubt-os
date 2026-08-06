@@ -28,6 +28,7 @@ from ubt_os.api.routers import (
     dashboard_mutations,
     expansion,
     content_v3,
+    control_surfaces,
     domain,
     health,
     orchestrator,
@@ -335,6 +336,11 @@ def create_app(
         phase8.mutation_router,
         prefix="/api/v1",
         tags=["dashboard-v3"],
+    )
+    app.include_router(
+        control_surfaces.router,
+        prefix="/api/v1",
+        tags=["control-surfaces"],
     )
     app.include_router(
         white_pilots.read_router,

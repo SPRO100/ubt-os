@@ -1,31 +1,33 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-04T12:45:00Z",
-  "currentMilestone": "R5",
-  "ralphPhase": "awaiting_external_attestations",
-  "branch": "codex/repository-first-core",
-  "baseSha": "7898d71d3502b75e213848addf73f10081a537be",
-  "implementationSha": "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b",
-  "componentImplementationShas": ["7333003fc17ac2ddd6fe99187a4e7a9c2fa180de", "366a37186638c1ada0c956f5340c33a6018d2b71", "53dcfd6be86a422e3e45a6d2c3425b058d8dcf89", "de4b79b149f098cf7da8d5feffa9e8f4021e2695", "06980cd47889ab9e1e6b8ad7488e87ceaa37d71b"],
-  "lastVerifiedSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
-  "integrationSha": "d4f03c4c8975b7adf729ae7c376b080582e07637",
+  "updatedAtUtc": "2026-08-04T14:40:00Z",
+  "currentMilestone": "R6",
+  "ralphPhase": "awaiting_owner_source_approval",
+  "branch": "codex/r06-control-surfaces-core",
+  "baseSha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "implementationSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
+  "evidenceHeadSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
+  "documentationHeadSha": "4c77766a7493766285ced3346a3e75bb1f6a392e",
+  "componentImplementationShas": ["4414baba26576eca3254dd03e957aa045ebfdb48", "a990029af194ce5db07c977468ea12030481ba7e", "8a701511a044a334f461165f0fe24658a3e17654", "cfb6104658f797f96dc12776e025b51e09faa046", "9c8cd413f222a04a231fe8c01e9420d81f7512e6", "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2"],
+  "lastVerifiedSha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
+  "integrationSha": "cf348f2956c1057c65e9353457454cd5a862e572",
   "pullRequest": {
-    "number": 74,
-    "url": "https://github.com/SPRO100/ubt-os/pull/74",
+    "number": 76,
+    "url": "https://github.com/SPRO100/ubt-os/pull/76",
     "base": "codex/repository-first-core",
-    "head": "codex/r05-attribution-economics-core",
-    "lifecycle": "merged"
+    "head": "codex/r06-control-surfaces-core",
+    "lifecycle": "draft"
   },
   "milestoneEvidence": {
     "registryPath": "docs/governance/autonomous-milestone-evidence-registry.json",
     "registrySource": "integration_base",
-    "completionReport": "docs/completion/R5-completion-report.md",
-    "manifest": "docs/completion/evidence/R5/manifest.json",
+    "completionReport": "docs/completion/R6-completion-report.md",
+    "manifest": "docs/completion/evidence/R6/manifest.json",
     "criterionIds": [
-      "R5-AC-01", "R5-AC-02", "R5-AC-03", "R5-AC-04", "R5-AC-05", "R5-AC-06", "R5-AC-07", "R5-AC-08", "R5-AC-09", "R5-AC-10", "R5-AC-11"
+      "R6-AC-01", "R6-AC-02", "R6-AC-03", "R6-AC-04", "R6-AC-05", "R6-AC-06", "R6-AC-07", "R6-AC-08", "R6-AC-09", "R6-AC-10", "R6-AC-11", "R6-AC-12", "R6-AC-13", "R6-AC-14", "R6-AC-15"
     ]
   },
-  "iteration": 1,
+  "iteration": 3,
   "milestoneRequirements": [
     "typed workspace/project/market/campaign/source/offer/publication attribution lineage with configurable windows and qualified/direct/unknown states",
     "append-only click/lead/conversion/paid/payout/reversal/cost events with deterministic idempotency and scoped corrections",
@@ -36,7 +38,7 @@
     "repository-only evidence with no DNS, providers, credentials, payouts, rates, deploy or runtime claim"
   ],
   "e1Exclusions": [
-    "R6 and later milestones",
+    "R7 and later milestones",
     "R11 SaaS Productization",
     "E2, E3 or E4 acceptance",
     "staging or production deployment",
@@ -53,15 +55,15 @@
     "failedRemediationPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821015104; clean-runner ignored-artifact test assumption",
     "failedGitMetadataPushCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821546579; .git file-versus-directory test assumption",
     "failedGitMetadataPullRequestCi": "fail: https://github.com/SPRO100/ubt-os/actions/runs/30821550368; .git file-versus-directory test assumption",
-    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909363954",
-    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30909368217",
+    "currentHeadPushCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30932818162",
+    "currentHeadPullRequestCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30932821706",
     "integrationCi": "pass: https://github.com/SPRO100/ubt-os/actions/runs/30910088231",
     "localR5Targeted": "Python 3.11 R5/source tests: 26 passed; R5/source/governance checks: 59 passed; Ruff, compileall and git diff --check pass"
   },
   "independentAuditStatus": {
-    "specification": "pending_external",
-    "architectureSecurity": "pending_external",
-    "testingEvidence": "pending_external",
+    "specification": "pending_final_review",
+    "architectureSecurity": "pending_final_review",
+    "testingEvidence": "pending_final_review",
     "auditedSha": null
   },
   "terminalAttestation": {
@@ -104,14 +106,21 @@
     "status": "unavailable_on_current_private_free_plan",
     "note": "Not claimed. Server-enforced protection remains optional hardening and requires a separate owner decision."
   },
-  "openFindings": [],
+  "openFindings": [
+    "R6-AC-08/09/10/15 blocked pending owner-approved Dashboard V4 visual sources.",
+    "R6-AC-14 blocked pending durable server-owned persistence adapter and resolver.",
+    "Independent auditors require final review on exact implementation SHA."
+  ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
     "C1 E2 remains DEFERRED BY OWNER, mandatory and unpassed",
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized"
   ],
-  "nextStep": "R5 merged into codex/repository-first-core; R6 is pending and requires a separate owner authorization. Stop before R6.",
-  "blockers": [],
+  "nextStep": "Run final exact-SHA CI and independent review; then await owner Dashboard source approval and runtime persistence adapter before closing R6. Stop before R7.",
+  "blockers": [
+    "Owner approval of concrete Dashboard V4 visual sources is required.",
+    "Durable server-owned persistence/resolver is deferred to runtime integration."
+  ],
   "productionReadiness": "NO-GO"
 }

@@ -136,3 +136,36 @@ history. Machine-readable current state is in
 - integration CI: `30910088231` PASS;
 - E1 repository-only milestone complete; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
 - next: R6 pending separate owner authorization; do not start R6.
+
+## ARL-0077 — R6-AC-14 server-owned persistence port (Lean Core Mode)
+
+- mode: Lean Core Mode — compact loop, self-review plus one independent review, no three-auditor pass and no per-block Completion Report;
+- branch: `codex/r06-control-surfaces-core`; base integration: `cf348f2956c1057c65e9353457454cd5a862e572`;
+- scope: provider-neutral `ControlSurfaceStateStore` port, in-memory and JSON repository adapters, closed resolver; `ControlSurfaceEngine` now holds no state of its own and reads/writes every thread, active context and replay reservation through the port;
+- self-review caught a regression introduced by the refactor: a same-project `context.switch` maps source and target to one stored entity, and saving the source last rolled back the switch; the source thread is now recorded first and four regression tests cover it across both adapters;
+- checks: R6 targeted 47 passed; full local suite 676 passed, 16 skipped, 1 pre-existing environment-only failure (`test_supabase_mutation_adapter_uses_service_role_and_fixed_preferences` asserts `httpx2` compact JSON separators); ruff, mypy (143 files) and `git diff --check` from the integration base pass;
+- boundary: both repository adapters report `durable = False` and `state_is_durable()` is pinned false by test; runtime durability stays deferred, E2/E3/E4 remain unpassed and production readiness remains NO-GO;
+- still blocked: `R6-AC-08/09/10/15` pending owner approval of concrete Dashboard V4 visual sources;
+- next: continue Core blocks; do not start R7 while R6 remains open.
+
+## ARL-0078 — R6-AC-08/09/10/15 Dashboard V4 Core (Lean Core Mode)
+
+- owner authorized Dashboard V4 work on 2026-08-06; the inventory now records `OWNER_APPROVED` with both sources `APPROVED` and their SHA-256 values unchanged, so silent replacement remains detectable;
+- the inventoried raster sources are not present in this repository (`binaryFilesCommitted: false`) and were not available to the implementation; the screens follow each source's recorded purpose, not a pixel reference, and this limit is recorded in `ownerApproval.note`;
+- scope: `dashboard/src/v4/` — strict canonical API client bound to `/api/v1` with a closed route map and cookie-only credentials; typed envelopes for loading/ready/empty/partial/stale/unavailable/error; Orchestrator First, Profit Center and Personal Cabinet; provider-neutral capability/maturity view; test-only fixtures stamped so seeded data cannot render as live;
+- USDT/USD/RUB are reported per currency and never summed without a confirmed rate; different scales of one currency stay separate;
+- V4 is opt-in behind `VITE_DASHBOARD_V4` (default false) and takes precedence over V3 only when enabled; V3 remains the rollback path and is untouched;
+- checks: 41 new V4 vitest cases (83 dashboard tests total), eslint, `npm run build` and `check:bff-bundle` pass; `tests/test_r6_dashboard.py` rewritten from the fail-closed gate to 13 approved-gate, forbidden-marker, accessibility, responsive and reduced-motion assertions; full local suite 692 passed, 16 skipped, 1 pre-existing environment-only failure;
+- boundary: no credentials, no direct database or provider access, no absolute endpoint, no browser business storage; E2/E3/E4 remain unpassed and production readiness remains NO-GO;
+- next: R6 acceptance criteria are now repository-covered; a Completion Report refresh and integration merge remain the owner's call.
+
+## ARL-0079 — Strategy Lab and Project Thread Core (Lean Core Mode)
+
+- gap: Strategy Lab existed only as a database-coupled Phase-3 service behind `ORCHESTRATOR_V3=false` and as a menu label; there was no provider-neutral Core for it, while the owner's Lean Core priority list ranks it second;
+- scope: `ubt_os/core/strategy_lab_core.py` — one canonical turn lifecycle for both chat kinds, typed context/identity/policy/retrieval/response contracts, retrieval and responder ports, and the closed nine-handler registry from canonical v4 §8.2;
+- enforced rules from v3 §7.2 and v4 §8.1: a Strategy Lab conversation creates no permission and can never reach an executed state, a Project Thread stays bound to one project and rejects a cross-project read, and an orchestrator response never authorizes a side effect — role, policy, autonomy, risk and cost are evaluated by the core, which ignores the response's own approval claims;
+- money boundary: a cost in a currency the threshold cannot be compared against is treated as expensive and requires approval rather than being converted at an invented rate;
+- content, publication, spending and external research handlers are absent by construction and a test pins that the deferred namespaces have not leaked in;
+- self-review via a failing test: `project.propose` is record-only, so the Lab was reaching `EXECUTED`; the Lab now always yields a draft proposal, with a parametrized test covering every action it allows;
+- checks: 31 targeted tests; full local suite 724 passed, 16 skipped, 1 pre-existing environment-only failure; ruff and mypy (144 files) pass;
+- boundary: no I/O, no vendor, no database; E2/E3/E4 remain unpassed and production readiness remains NO-GO.

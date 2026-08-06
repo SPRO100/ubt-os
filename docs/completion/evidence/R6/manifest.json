@@ -1,0 +1,34 @@
+{
+  "phase": "R6",
+  "commit_sha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
+  "base_sha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "environment": "repository-only-test",
+  "owner_accepted": false,
+  "evidence_boundary": {
+    "level": "E1",
+    "runtime_evidence_claimed": false,
+    "e2": "deferred_by_owner",
+    "e3": "pending",
+    "e4": "pending",
+    "production_readiness": "no_go"
+  },
+  "criteria": [
+    {"id":"R6-AC-01","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-02","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-03","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-04","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-05","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-06","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../ubt_os/core/reporting_core.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-07","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-08","required_level":"E1","status":"blocked","disposition":"pending_owner_dashboard_source_approval","evidence_type":"automated","artifact":"../../../../tests/test_r6_dashboard.py","notes":"Blocked by pending owner visual-source approval."},
+    {"id":"R6-AC-09","required_level":"E1","status":"blocked","disposition":"pending_owner_dashboard_source_approval","evidence_type":"automated","artifact":"../../../../tests/test_r6_dashboard.py","notes":"Blocked by pending owner visual-source approval."},
+    {"id":"R6-AC-10","required_level":"E1","status":"blocked","disposition":"pending_owner_dashboard_source_approval","evidence_type":"automated","artifact":"../../../../tests/test_r6_dashboard.py","notes":"Blocked by pending owner visual-source approval."},
+    {"id":"R6-AC-11","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-12","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../R6-completion-report.md","notes":"Repository-only completion boundary."},
+    {"id":"R6-AC-13","required_level":"E1","status":"pass","evidence_type":"automated","artifact":"../../../../tests/test_r6_control_surfaces.py","notes":"Repository-only automated evidence."},
+    {"id":"R6-AC-14","required_level":"E1","status":"blocked","disposition":"pending_runtime_persistence_adapter","evidence_type":"automated","artifact":"../../../../ubt_os/api/routers/control_surfaces.py","notes":"Typed repository boundary exists; durable server-owned persistence and resolver remain deferred and are not claimed as evidence."},
+    {"id":"R6-AC-15","required_level":"E1","status":"blocked","disposition":"pending_owner_dashboard_source_approval","evidence_type":"automated","artifact":"../../../../tests/test_r6_dashboard.py","notes":"Blocked by pending owner visual-source approval."}
+  ],
+  "blocked_items": ["Dashboard V4 owner-selected visual source approval remains pending.", "Durable server-owned persistence adapter and resolver remain pending runtime integration."],
+  "external_resources_touched": false
+}

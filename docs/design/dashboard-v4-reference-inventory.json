@@ -1,10 +1,17 @@
 {
-  "schemaVersion": "1.0",
-  "status": "PENDING_OWNER_SOURCE_APPROVAL",
+  "schemaVersion": "1.1",
+  "status": "OWNER_APPROVED",
   "generatedFrom": {
     "source": "owner-supplied UBT-OS-Codex-Package-v4.0.zip",
     "packageSha256": "76e1f8a434168db244ad4c8f767f3cd216ce0a21685ca84269c442b5c16d9be3",
     "inspectionDate": "2026-07-29"
+  },
+  "ownerApproval": {
+    "date": "2026-08-06",
+    "scope": "Dashboard V4 implementation authorized against both inventoried visual sources.",
+    "recordedFrom": "owner instruction in the Lean Core Mode working session",
+    "binariesStillUncommitted": true,
+    "note": "The raster sources are not present in this repository and were not available to the implementation. The recorded SHA-256 values remain the substitution gate: if a source is later added, its bytes must match or the inventory must be updated with explicit owner approval."
   },
   "rules": {
     "binaryFilesCommitted": false,
@@ -27,7 +34,8 @@
       "proposedDashboardScreen": "Orchestrator First / main Dashboard",
       "source": "exact visual file in the owner-supplied package",
       "availabilityStatus": "AVAILABLE_IN_SOURCE_PACKAGE_HASH_VERIFIED",
-      "ownerApprovalStatus": "PENDING",
+      "ownerApprovalStatus": "APPROVED",
+      "ownerApprovalDate": "2026-08-06",
       "replacementPolicy": "Silent replacement is prohibited. Any byte or filename change requires explicit owner approval, a new SHA-256 and an inventory update."
     },
     {
@@ -43,7 +51,8 @@
       "proposedDashboardScreen": "Personal Cabinet / visual language reference",
       "source": "exact visual file in the owner-supplied package",
       "availabilityStatus": "AVAILABLE_IN_SOURCE_PACKAGE_HASH_VERIFIED",
-      "ownerApprovalStatus": "PENDING",
+      "ownerApprovalStatus": "APPROVED",
+      "ownerApprovalDate": "2026-08-06",
       "replacementPolicy": "Silent replacement is prohibited. Any byte or filename change requires explicit owner approval, a new SHA-256 and an inventory update."
     }
   ]
