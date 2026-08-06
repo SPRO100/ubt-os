@@ -53,7 +53,30 @@ def test_dashboard_v4_inventory_records_owner_approval_and_still_pins_hashes() -
 
 def test_dashboard_v4_inventory_content_is_pinned() -> None:
     digest = hashlib.sha256(INVENTORY.read_bytes()).hexdigest()
-    assert digest == "6e7689914ec47281294d9eb36b2d3517af28f79fc28bd5ca803c105cb526645c"
+    assert digest == "42615151cfc0dc43189a32ea234871b17e6c821b7c205f6a292c30851ea6f428"
+
+
+def test_uninventoried_visual_influence_is_recorded_but_never_an_approval() -> None:
+    """The V4 screens were not built from the two approved sources.
+
+    Neither was available to the implementation. Recording what actually
+    informed the work keeps a reviewer from reading the approved hashes as the
+    provenance of the screens — but the record must not become a side door: an
+    uninventoried source stays unapproved, and promoting it into `files` is a
+    substitution that needs owner approval.
+    """
+    inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
+    influence = inventory["unInventoriedInfluence"]
+    assert influence["informedImplementation"] is True
+    assert influence["matchesAnInventoriedSource"] is False
+    assert influence["approvedAsSubstitute"] is False
+    # it must not be smuggled in as a third approved source
+    assert len(inventory["files"]) == 2
+    approved = {item["sha256"] for item in inventory["files"]}
+    assert not any(sha.startswith(influence["sourceSha256"]) for sha in approved)
+    # a truncated digest may never be presented as a full one
+    assert influence["shaIsTruncated"] is True
+    assert len(influence["sourceSha256"]) < 64
 
 
 def test_seeded_dashboard_data_is_labelled_test_only() -> None:

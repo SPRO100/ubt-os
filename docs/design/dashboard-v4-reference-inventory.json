@@ -13,6 +13,16 @@
     "binariesStillUncommitted": true,
     "note": "The raster sources are not present in this repository and were not available to the implementation. The recorded SHA-256 values remain the substitution gate: if a source is later added, its bytes must match or the inventory must be updated with explicit owner approval."
   },
+  "unInventoriedInfluence": {
+    "reason": "Recorded so the inventory does not imply the V4 screens were built from the two approved sources. They were not: neither was available. A reviewer comparing the implementation against these hashes would otherwise draw the wrong conclusion about its provenance.",
+    "sourceSha256": "e375ad45",
+    "shaIsTruncated": true,
+    "describedAs": "A dashboard reference image supplied by the owner in the Lean Core Mode working session.",
+    "matchesAnInventoriedSource": false,
+    "approvedAsSubstitute": false,
+    "informedImplementation": true,
+    "consequence": "This is not an approved visual source and does not become one by appearing here. Adding it to `files` would be a substitution and needs explicit owner approval plus a gate update."
+  },
   "rules": {
     "binaryFilesCommitted": false,
     "inventoryPresenceIsApproval": false,
