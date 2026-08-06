@@ -17,6 +17,7 @@ from ubt_os.core.parity_matrix import (
     ParityStatus,
     cutover_blockers,
     declared_legacy_routes,
+    legacy_route_handlers,
     summary,
     undeclared_routes,
 )
@@ -33,6 +34,32 @@ def test_every_legacy_route_has_an_entry() -> None:
 def test_the_matrix_describes_no_route_that_does_not_exist() -> None:
     stale = sorted(set(PARITY_MATRIX) - declared_legacy_routes())
     assert stale == [], f"parity entries for routes the server no longer has: {stale}"
+
+
+def test_every_post_entry_names_the_handler_it_actually_maps_from() -> None:
+    """Naming the handler forces the author to open it.
+
+    The first draft mapped /run/daily-report to the reporting core when its
+    handler summarizes the dead-letter queue, and called /run/pipeline a
+    compatibility alias when it is the generic entry point. Both mistakes came
+    from writing the mapping without reading the code.
+    """
+    actual = legacy_route_handlers()
+    for route, entry in sorted(PARITY_MATRIX.items()):
+        expected = actual.get(route)
+        if expected is None:
+            assert entry.legacy_handler is None, f"{route}: GET route must not name a handler"
+        else:
+            assert entry.legacy_handler == expected, (
+                f"{route}: matrix says {entry.legacy_handler!r}, server dispatches {expected!r}"
+            )
+
+
+def test_the_daily_report_route_is_not_mapped_to_the_reporting_core() -> None:
+    """Regression for the specific mis-mapping this correction fixes."""
+    entry = PARITY_MATRIX["/run/daily-report"]
+    assert entry.legacy_handler == "_run_report"
+    assert "reporting_core" not in (entry.successor or "")
 
 
 def test_route_extraction_reads_the_real_server() -> None:

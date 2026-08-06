@@ -48,6 +48,14 @@ class ParityRejected(ValueError):
 class ParityEntry:
     legacy_route: str
     status: ParityStatus
+    #: Handler this route dispatches to, verified against `main.py`.
+    #: Required for POST routes: the first draft of this matrix mapped
+    #: `/run/daily-report` to the reporting core when the handler actually
+    #: summarizes the dead-letter queue, and mislabelled `/run/pipeline` as a
+    #: compatibility alias when it is the generic entry point. Both errors came
+    #: from writing a mapping without opening the handler, so naming the handler
+    #: is now part of making the claim.
+    legacy_handler: str | None = None
     successor: str | None = None
     evidence: str | None = None
     note: str = ""
@@ -80,47 +88,105 @@ _ENTRIES: tuple[ParityEntry, ...] = (
     _entry(
         "/orchestrator/chat",
         ParityStatus.PROVEN,
+        legacy_handler="_run_orchestrator_chat",
         successor="POST /api/v1/orchestrator/chat",
         evidence="tests/test_api_gateway.py",
     ),
     _entry(
         "/health/check-all",
         ParityStatus.PARTIAL,
+        legacy_handler="_run_health_check_post",
         successor="GET /api/v1/health/ready",
         note="readiness exposes only normalized dependency states, not the legacy detail",
     ),
     _entry(
         "/agents/run",
         ParityStatus.PARTIAL,
+        legacy_handler="_run_agent",
         successor="POST /api/v1/dashboard/actions/{action}",
         note="the action proxy covers a closed enum, not every agent the legacy route accepts",
     ),
     # --- Core exists, no canonical route yet ---
-    _entry("/run/nutra", ParityStatus.PLANNED, successor="content_production_core + orchestrator control"),
-    _entry("/run/ubt", ParityStatus.PLANNED, successor="content_production_core + orchestrator control"),
-    _entry("/publish/direct", ParityStatus.PLANNED, successor="publication_core"),
-    _entry("/publish/bulk", ParityStatus.PLANNED, successor="publication_core"),
-    _entry("/analytics/sync", ParityStatus.PLANNED, successor="attribution_economics_core"),
-    _entry("/knowledge/synthesize", ParityStatus.PLANNED, successor="project_brain_core"),
-    _entry("/knowledge/kb", ParityStatus.PLANNED, successor="project_brain_core"),
-    _entry("/system/emergency-pause", ParityStatus.PLANNED, successor="orchestrator control plane"),
-    _entry("/risk/pause-accounts", ParityStatus.PLANNED, successor="orchestrator control plane"),
-    _entry("/risk/run", ParityStatus.PLANNED, successor="orchestrator control plane"),
-    _entry("/run/account-check", ParityStatus.PLANNED, successor="publication_core account fleet"),
-    _entry("/run/daily-report", ParityStatus.PLANNED, successor="reporting_core + report_presentation"),
+    _entry(
+        "/run/pipeline",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_pipeline",
+        successor="content_production_core",
+        note="generic entry point taking any vertical; nutra and ubt are its compatibility aliases",
+    ),
+    _entry(
+        "/run/nutra",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_nutra",
+        successor="content_production_core",
+        note="compatibility alias for existing n8n crons; same run_video_pipeline call",
+    ),
+    _entry(
+        "/run/ubt",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_ubt",
+        successor="content_production_core",
+        note="compatibility alias for existing n8n crons; same run_video_pipeline call",
+    ),
+    _entry("/publish/direct", ParityStatus.PLANNED, legacy_handler="_run_publish_direct", successor="publication_core"),
+    _entry("/publish/bulk", ParityStatus.PLANNED, legacy_handler="_run_publish_bulk", successor="publication_core"),
+    _entry(
+        "/analytics/sync",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_analytics_sync",
+        successor="attribution_economics_core",
+        note="ingests native per-post engagement; attribution lineage is a separate concern",
+    ),
+    _entry(
+        "/knowledge/synthesize",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_knowledge_synthesize",
+        successor="project_brain_core",
+    ),
+    _entry("/knowledge/kb", ParityStatus.PLANNED, legacy_handler="_run_kb_search", successor="project_brain_core"),
+    _entry(
+        "/system/emergency-pause",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_emergency_pause",
+        successor="orchestrator control plane",
+    ),
+    _entry(
+        "/risk/pause-accounts",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_risk_pause_accounts",
+        successor="orchestrator control plane",
+    ),
+    _entry(
+        "/run/account-check",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_checker",
+        successor="publication_core account fleet",
+    ),
+    _entry(
+        "/run/daily-report",
+        ParityStatus.PLANNED,
+        legacy_handler="_run_report",
+        successor="alerts_core digest",
+        note="summarizes the dead-letter queue, not business results; the reporting core is unrelated",
+    ),
     # --- no successor designed ---
-    _entry("/video/stock", ParityStatus.LEGACY_ONLY, note="media pipeline retires with the legacy server"),
-    _entry("/video/uniqualize", ParityStatus.LEGACY_ONLY, note="media pipeline retires with the legacy server"),
-    _entry("/video/cleanup-expired", ParityStatus.LEGACY_ONLY, note="cron-driven storage maintenance"),
-    _entry("/video/delete", ParityStatus.LEGACY_ONLY, note="cron-driven storage maintenance"),
-    _entry("/caption", ParityStatus.LEGACY_ONLY, note="media production step, not a control surface"),
-    _entry("/tts", ParityStatus.LEGACY_ONLY, note="media production step, not a control surface"),
-    _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, note="operator vault tooling"),
-    _entry("/obsidian/append", ParityStatus.LEGACY_ONLY, note="operator vault tooling"),
-    _entry("/run/obsidian-sync", ParityStatus.LEGACY_ONLY, note="operator vault tooling"),
-    _entry("/accounts/parse-file", ParityStatus.LEGACY_ONLY, note="operator import tooling"),
-    _entry("/accounts/delete-cascade", ParityStatus.LEGACY_ONLY, note="operator maintenance tooling"),
-    _entry("/run/pipeline", ParityStatus.LEGACY_ONLY, note="legacy alias retained for existing crons"),
+    _entry(
+        "/risk/run",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_risk",
+        note="risk scoring has no canonical Core; only the pause it triggers does",
+    ),
+    _entry("/video/stock", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_stock", note="media pipeline retires with the legacy server"),
+    _entry("/video/uniqualize", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_uniqualize", note="media pipeline retires with the legacy server"),
+    _entry("/video/cleanup-expired", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_cleanup_expired", note="cron-driven storage maintenance"),
+    _entry("/video/delete", ParityStatus.LEGACY_ONLY, legacy_handler="_run_video_delete", note="cron-driven storage maintenance"),
+    _entry("/caption", ParityStatus.LEGACY_ONLY, legacy_handler="_run_caption", note="media production step, not a control surface"),
+    _entry("/tts", ParityStatus.LEGACY_ONLY, legacy_handler="_run_tts", note="media production step, not a control surface"),
+    _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"),
+    _entry("/obsidian/append", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_append", note="operator vault tooling"),
+    _entry("/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"),
+    _entry("/accounts/parse-file", ParityStatus.LEGACY_ONLY, legacy_handler="_run_parse_file", note="operator import tooling"),
+    _entry("/accounts/delete-cascade", ParityStatus.LEGACY_ONLY, legacy_handler="_run_delete_account_cascade", note="operator maintenance tooling"),
     _entry("/metrics", ParityStatus.LEGACY_ONLY, note="scrape endpoint; the observability contract is separate"),
     _entry("/health/env", ParityStatus.LEGACY_ONLY, note="diagnostic endpoint, not part of the canonical surface"),
 )
@@ -128,33 +194,40 @@ _ENTRIES: tuple[ParityEntry, ...] = (
 PARITY_MATRIX: dict[str, ParityEntry] = {entry.legacy_route: entry for entry in _ENTRIES}
 
 
-def declared_legacy_routes(source: Path | None = None) -> frozenset[str]:
-    """Parse the legacy route paths out of `main.py`.
+def legacy_route_handlers(source: Path | None = None) -> dict[str, str | None]:
+    """Parse route paths and their handler names out of `main.py`.
 
     The routes live in a dict literal inside the request handler, so the file
     is read with `ast` rather than imported: importing would pull the whole
     server, and matching with a regular expression would drift the first time
-    the literal is reformatted.
+    the literal is reformatted. GET paths are dispatched by comparison and
+    have no handler name, so they map to `None`.
     """
     tree = ast.parse((source or MAIN).read_text(encoding="utf-8"))
-    found: set[str] = set()
+    found: dict[str, str | None] = {}
     for node in ast.walk(tree):
-        # POST dispatch table: routes = { "/path": handler, ... }
+        # POST dispatch table: routes = { "/path": self._handler, ... }
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
-            targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
-            if "routes" in targets:
-                found.update(
-                    key.value
-                    for key in node.value.keys
-                    if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("/")
-                )
+            if not any(isinstance(t, ast.Name) and t.id == "routes" for t in node.targets):
+                continue
+            for key, value in zip(node.value.keys, node.value.values, strict=False):
+                if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                    continue
+                if not key.value.startswith("/"):
+                    continue
+                handler = value.attr if isinstance(value, ast.Attribute) else None
+                found[key.value] = handler
         # GET dispatch: if clean_path == "/path":
         if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "clean_path":
             for comparator in node.comparators:
                 if isinstance(comparator, ast.Constant) and isinstance(comparator.value, str):
                     if comparator.value.startswith("/"):
-                        found.add(comparator.value)
-    return frozenset(found)
+                        found.setdefault(comparator.value, None)
+    return found
+
+
+def declared_legacy_routes(source: Path | None = None) -> frozenset[str]:
+    return frozenset(legacy_route_handlers(source))
 
 
 def undeclared_routes(source: Path | None = None) -> frozenset[str]:
