@@ -173,3 +173,73 @@ def test_the_module_names_no_platform() -> None:
     source = Path("ubt_os/core/account_health.py").read_text(encoding="utf-8").lower()
     for platform in ("tiktok", "instagram", "facebook", "youtube", "pinterest", "telegram", "publer"):
         assert platform not in source
+
+
+# --- integration with the fleet ---------------------------------------------
+
+
+def _fleet_with(health=AccountHealth.HEALTHY, safety=AccountSafetyState.NORMAL):
+    from ubt_os.core.publication_core import AccountFleet, AccountRecord
+
+    fleet = AccountFleet()
+    fleet.register(
+        AccountRecord(
+            account_id="acc-1",
+            workspace_id="workspace-a",
+            project_id="project-a",
+            subproject_id=None,
+            capabilities=frozenset({"publish"}),
+            health=health,
+            safety=safety,
+        )
+    )
+    return fleet
+
+
+def _apply(fleet, signals, **overrides):
+    from ubt_os.core.account_health import apply_to_fleet
+
+    kwargs = {"workspace_id": "workspace-a", "project_id": "project-a"}
+    kwargs.update(overrides)
+    return apply_to_fleet(fleet, "acc-1", signals, **kwargs)
+
+
+def test_a_verdict_is_written_back_to_the_fleet() -> None:
+    fleet = _fleet_with()
+    record, verdict = _apply(fleet, _all_ok(proxy=SignalState.FAILING))
+    assert verdict.health is AccountHealth.DEGRADED
+    assert record.health is AccountHealth.DEGRADED
+    stored = fleet.get("acc-1", workspace_id="workspace-a", project_id="project-a")
+    assert stored.health is AccountHealth.DEGRADED
+
+
+def test_a_deliberately_blocked_account_is_left_untouched() -> None:
+    """The sweep reports; it does not reopen what somebody closed."""
+    fleet = _fleet_with(health=AccountHealth.BLOCKED)
+    record, verdict = _apply(fleet, _all_ok())
+    assert verdict.preserved_existing is True
+    assert record.health is AccountHealth.BLOCKED
+    assert fleet.get("acc-1", workspace_id="workspace-a", project_id="project-a").health is AccountHealth.BLOCKED
+
+
+def test_an_unchanged_verdict_writes_nothing() -> None:
+    fleet = _fleet_with()
+    record, verdict = _apply(fleet, _all_ok())
+    assert verdict.health is AccountHealth.HEALTHY
+    assert record.health is AccountHealth.HEALTHY
+
+
+def test_an_assessment_aimed_at_the_wrong_project_is_refused() -> None:
+    """A boundary violation must fail rather than rewrite a neighbour."""
+    from ubt_os.core.publication_core import BoundaryViolation
+
+    fleet = _fleet_with()
+    with pytest.raises(BoundaryViolation):
+        _apply(fleet, _all_ok(), project_id="project-b")
+
+
+def test_the_account_boundary_is_preserved_by_the_write() -> None:
+    fleet = _fleet_with()
+    record, _ = _apply(fleet, _all_ok(engagement=SignalState.FAILING))
+    assert (record.workspace_id, record.project_id, record.subproject_id) == ("workspace-a", "project-a", None)
+    assert record.safety is AccountSafetyState.MANUAL_REVIEW

@@ -283,3 +283,13 @@ history. Machine-readable current state is in
 - degraded and blocked stay distinct because degraded accounts may still publish, and a manual review outranks a rate limit because one is temporary and the other is not;
 - checks: 27 targeted tests; full local suite 936 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (152 files), the secret scan and `git diff --check` pass;
 - the parity entry stays `PLANNED`: the decision now has a canonical form, but nothing collects the signals and no canonical route exposes the sweep.
+
+## ARL-0090 — account health merged; wired into the fleet
+
+- account health PR #85 merged into `codex/repository-first-core` as `8c516ad6d797ea5123617563e09b13b6533f0916`; exact-head push and PR CI green on `d24645d`;
+- the planned next block was a signal-collection port, but that would have been a port for a port. The higher-value gap was that the assessment just built was not used by anything: `AccountFleet` did not know about it;
+- scope: `apply_to_fleet` assesses one registered account and writes the verdict back. It lives in `account_health` rather than on `AccountFleet` to keep the dependency pointing one way — the fleet stores accounts and knows nothing about how a verdict is reached;
+- the account is fetched through `fleet.get`, so the workspace and project boundary is enforced before anything is assessed: an assessment aimed at the wrong project fails instead of silently rewriting a neighbour's account;
+- a verdict that preserved a deliberate state writes nothing, and an unchanged verdict writes nothing;
+- checks: 32 targeted tests; full local suite 941 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (152 files), the secret scan and `git diff --check` pass;
+- open for the owner, recorded rather than assumed: whether the media pipeline, risk scoring and operator tooling entries currently marked `legacy_only` should instead gain canonical Cores. Those are product decisions and the matrix records the current assumption, not a verdict.

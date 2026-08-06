@@ -26,10 +26,15 @@ silent:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
-from ubt_os.core.publication_core import AccountHealth, AccountSafetyState
+from ubt_os.core.publication_core import (
+    AccountFleet,
+    AccountHealth,
+    AccountRecord,
+    AccountSafetyState,
+)
 
 
 class SignalState(StrEnum):
@@ -163,3 +168,38 @@ def assess(
         reasons.append("all_signals_ok")
 
     return HealthVerdict(health=health, safety=safety, reasons=tuple(reasons))
+
+
+def apply_to_fleet(
+    fleet: AccountFleet,
+    account_id: str,
+    signals: AccountSignals,
+    *,
+    workspace_id: str,
+    project_id: str,
+    subproject_id: str | None = None,
+) -> tuple[AccountRecord, HealthVerdict]:
+    """Assess one registered account and write the verdict back to the fleet.
+
+    This lives here rather than on `AccountFleet` to keep the dependency
+    pointing one way: the fleet stores accounts and knows nothing about how a
+    verdict is reached, and this module knows how to reach one.
+
+    The account is fetched through `fleet.get`, so the workspace and project
+    boundary is enforced before anything is assessed — an assessment aimed at
+    the wrong project must fail, not silently rewrite a neighbour's account.
+    A verdict that preserved a deliberate state writes nothing.
+    """
+    account = fleet.get(
+        account_id,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        subproject_id=subproject_id,
+    )
+    verdict = assess(signals, current_health=account.health, current_safety=account.safety)
+    if verdict.preserved_existing:
+        return account, verdict
+    if (account.health, account.safety) == (verdict.health, verdict.safety):
+        return account, verdict
+    updated = fleet.update(replace(account, health=verdict.health, safety=verdict.safety))
+    return updated, verdict
