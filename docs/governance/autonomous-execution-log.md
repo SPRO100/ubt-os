@@ -181,3 +181,14 @@ history. Machine-readable current state is in
 - a spend that cannot be compared to its threshold raises an alert carrying explicit uncertainty instead of being silently treated as under budget;
 - checks: 39 targeted tests; full local suite 763 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (145 files) and `git diff --check` from the integration base pass;
 - boundary: no transport, no I/O, no scheduler, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0081 — Alert Core merged; report presentation (Lean Core Mode)
+
+- Alert Core PR #77 merged into `codex/repository-first-core` as `cfd5d95edc27929aadcb31e5f132575a7ee5b5eb`; exact-head push and PR CI were green on `c2bae6e` before the merge;
+- new integration HEAD `cfd5d95` is the base for this block; branch `codex/reporting-presentation`;
+- gap: the previous block claimed the owner's "отчётность и алерты" priority but delivered only alerts. `reporting_core` builds snapshots and stops there; v3 §18.4 also requires daily operational versus weekly strategic framing, concise by default and an explanation on request;
+- scope: `ubt_os/core/report_presentation.py` — framing bound to period, two detail levels, bounded concise form, and a weekly trend against the previous comparable period;
+- honesty rules: a stale, partial, no-data or mixed-currency state is stated in the concise form rather than only in the explanation nobody opens, and currencies are listed separately with no combined figure;
+- a previous period that is a different project, a different period length or empty is declared incomparable with its reason instead of producing a trend that looks real;
+- checks: 18 targeted tests; full local suite 781 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (146 files) and `git diff --check` from the integration base pass;
+- boundary: no I/O, no transport, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
