@@ -214,3 +214,16 @@ history. Machine-readable current state is in
 - fixed the blind spot in the scanner rather than in the process: it now lists tracked files plus untracked ones Git would not ignore, so a credential in an unstaged file is caught before the commit instead of after it;
 - the two detection fixtures carry explicit markers, and a behavioural test writes a real unstaged file and asserts the scan reports it;
 - checks: 39 targeted tests; full local suite 820 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (148 files) and a dependency-free run all pass.
+
+## ARL-0084 — secret scan merged; failure model and observability contract (R7)
+
+- secret scan PR #79 merged into `codex/repository-first-core` as `21a25a8a09739d440d5964f27af39de877032e80`; exact-head push and PR CI were green on `6a7bfbf` after the untracked-file remediation;
+- new integration HEAD `21a25a8` is the base; branch `codex/failure-observability`;
+- gap: R7 lists failure models and observability contracts, and neither existed — no maturity registry, no typed failure classes, no degradation policy and no component observation shape;
+- scope: `ubt_os/core/failure_model.py` — v3 §13.4 maturity (`EXPERIMENTAL`/`CANARY`/`STABLE`/`DEGRADED`/`DISABLED`), typed failure classes with retryability, an explicit degradation policy per component, and a provider-neutral observation;
+- §13.4 rule enforced directly: an undeclared integration is `EXPERIMENTAL`, `CANARY` and `STABLE` require recorded evidence, and evidence that was never runtime-verified or recorded no successful operation does not support either. An adapter appearing in the tree cannot become a dependency production traffic is routed to;
+- graceful degradation is a choice, not a default: a broken required dependency fails closed unless the component declared `DEGRADE`, and an unreported dependency is `UNKNOWN` rather than healthy, so a component cannot claim to serve on the strength of silence;
+- retryability is bound to failure class: only transient and dependency failures retry, because repeating a contract or authorization rejection hides the cause behind an attempt count;
+- failure messages are redacted at construction through the shared secret patterns, and a test pins that the module names no metrics backend;
+- checks: 31 targeted tests; full local suite 851 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (149 files), bandit, the secret scan and `git diff --check` pass;
+- boundary: no I/O, no vendor, no metrics client; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
