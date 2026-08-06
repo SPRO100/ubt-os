@@ -129,6 +129,10 @@ class SurfaceProjection:
     settled: tuple[ActionProposal, ...] = ()
     paused: bool = False
     state_is_durable: bool = False
+    #: What this identity may decide, per action type.  Advisory only: it lets
+    #: a screen stop offering a decision the caller cannot make, and it is
+    #: never the thing that enforces it.  The server re-checks every decision.
+    permissions: tuple[CapabilityPermission, ...] = ()
     error: NormalizedError | None = None
 
 
@@ -638,6 +642,7 @@ class ControlSurfaceEngine:
             settled=settled,
             paused=paused,
             state_is_durable=self.state_is_durable(),
+            permissions=self.capabilities(identity),
         )
 
     def mutate(

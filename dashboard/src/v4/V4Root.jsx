@@ -152,6 +152,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
               data: { items: view.awaiting_decision || [] },
             })
           : projection || NOT_YET_SERVED,
+      // Advisory only. It stops the UI offering a decision the server would
+      // refuse; the server still decides. An unread projection yields no
+      // permissions, which leaves the controls untouched rather than
+      // greying out a screen for a reason we cannot state.
+      permissions: view ? view.permissions || [] : null,
       dependencies: dependencies || NOT_YET_SERVED,
     }
   }, [session, dependencies, projection])

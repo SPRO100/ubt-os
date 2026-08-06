@@ -97,6 +97,10 @@ class ControlSurfaceProjectionResponse(BaseModel):
     state_is_durable: bool = False
     awaiting_decision: tuple[ProjectedAction, ...] = ()
     settled: tuple[ProjectedAction, ...] = ()
+    #: What the caller may decide, per action type. A screen uses this to stop
+    #: offering a decision that would only be refused; it is not the thing
+    #: that refuses it. Every decision is re-checked server-side.
+    permissions: tuple[CapabilityPermission, ...] = ()
     error_code: str | None = None
     error_message: str | None = None
 

@@ -46,6 +46,7 @@ export default function Approvals({
   pending = null,
   alerts = null,
   audit = null,
+  permissions = null,
   onApprove = null,
   onRevise = null,
   onReject = null,
@@ -85,6 +86,7 @@ export default function Approvals({
                     ) : (
                       <Decisions
                         item={item}
+                        permissions={permissions}
                         onApprove={onApprove}
                         onRevise={onRevise ? target => setRevising(target.action_id) : null}
                         onReject={onReject}

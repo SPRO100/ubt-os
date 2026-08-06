@@ -95,15 +95,38 @@ export function MoneyRow({ label, entries = [] }) {
  * own action rather than folded into reject: the author's next step differs,
  * and the core keeps them as separate states.
  */
-export function Decisions({ item, onApprove = null, onRevise = null, onReject = null }) {
+/**
+ * Whether the caller may decide this action type.
+ *
+ * Absent permissions mean unknown, and unknown must not read as allowed —
+ * but neither should it silently grey out every control on a screen whose
+ * permission list simply has not loaded. So: no list at all leaves the
+ * buttons as they were, and a list that exists is believed, including when
+ * it omits the action type. The server is what actually enforces this; the
+ * only thing at stake here is whether the operator is offered a decision
+ * that would be refused.
+ */
+function mayDecide(permissions, actionType) {
+  if (!permissions || !permissions.length) return { allowed: true, reason: null }
+  const entry = permissions.find(item => item.capability === actionType)
+  if (!entry) return { allowed: false, reason: 'capability_unknown' }
+  return { allowed: entry.available === true, reason: entry.reason || 'capability_unavailable' }
+}
+
+export function Decisions({ item, permissions = null, onApprove = null, onRevise = null, onReject = null }) {
   const pending = item.state === ActionLifecycle.PROPOSED
+  const { allowed, reason } = mayDecide(permissions, item.action_type)
+  // "Not yours to decide" is a different message from "already decided", and
+  // an operator who cannot act deserves to know which one they are looking at.
+  const title = allowed ? undefined : `Недоступно для вашей роли: ${reason}`
   return (
-    <div className="v4-decisions">
+    <div className="v4-decisions" data-decidable={allowed ? 'true' : 'false'}>
       <button
         type="button"
         className="v4-decision v4-decision--approve"
         onClick={() => onApprove && onApprove(item)}
-        disabled={!onApprove || !pending}
+        disabled={!onApprove || !pending || !allowed}
+        title={title}
       >
         Одобрить
       </button>
@@ -111,7 +134,8 @@ export function Decisions({ item, onApprove = null, onRevise = null, onReject = 
         type="button"
         className="v4-decision v4-decision--revise"
         onClick={() => onRevise && onRevise(item)}
-        disabled={!onRevise || !pending}
+        disabled={!onRevise || !pending || !allowed}
+        title={title}
       >
         Изменить
       </button>
@@ -119,7 +143,8 @@ export function Decisions({ item, onApprove = null, onRevise = null, onReject = 
         type="button"
         className="v4-decision v4-decision--reject"
         onClick={() => onReject && onReject(item)}
-        disabled={!onReject || !pending}
+        disabled={!onReject || !pending || !allowed}
+        title={title}
       >
         Отклонить
       </button>

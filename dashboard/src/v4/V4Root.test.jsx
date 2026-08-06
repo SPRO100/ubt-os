@@ -104,3 +104,46 @@ describe('V4Root projection binding', () => {
     expect(container.textContent).not.toContain('Тестовые данные')
   })
 })
+
+describe('decision permissions', () => {
+  const proposal = { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' }
+
+  function renderWith(permissions) {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, {
+        data: { paused: false, awaiting_decision: [proposal], settled: [], permissions },
+      }),
+    })
+    return render(
+      <V4Root client={client} initialSection="approvals" />,
+    )
+  }
+
+  it('does not offer a decision the caller may not make', async () => {
+    const { container } = renderWith([
+      { capability: 'publication.publish', available: false, reason: 'capability_unavailable', allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('false')
+    for (const button of container.querySelectorAll('.v4-decision')) {
+      expect(button.disabled).toBe(true)
+    }
+  })
+
+  it('treats an action the permission list never mentions as not permitted', async () => {
+    const { container } = renderWith([
+      { capability: 'report.preview', available: true, reason: null, allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('false')
+  })
+
+  it('offers the decision when the caller may make it', async () => {
+    const { container } = renderWith([
+      { capability: 'publication.publish', available: true, reason: null, allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('true')
+  })
+})

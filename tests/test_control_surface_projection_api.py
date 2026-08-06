@@ -90,6 +90,7 @@ class _EngineResolver:
                 )
                 for action in view.settled
             ),
+            permissions=view.permissions,
             error_code=view.error.code if view.error else None,
             error_message=view.error.message if view.error else None,
         )
@@ -252,3 +253,33 @@ def test_projection_requires_a_session() -> None:
         response = client.get(_url(), headers=_headers())
 
     assert response.status_code in {401, 403}
+
+
+def test_projection_tells_the_screen_what_the_caller_may_decide() -> None:
+    """An editor should not be offered an approval the server will refuse."""
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}), role=Role.EDITOR)
+    with _client(resolver) as client:
+        body = client.get(_url(), headers=_headers()).json()
+
+    by_capability = {entry["capability"]: entry for entry in body["permissions"]}
+    # editors may prepare proposals but never make final decisions
+    assert by_capability["publication.publish"]["available"] is False
+    assert by_capability["publication.publish"]["reason"]
+
+    owner_resolver = _EngineResolver(engine, projects=frozenset({"project-a"}), role=Role.OWNER)
+    with _client(owner_resolver) as client:
+        owner_body = client.get(_url(), headers=_headers()).json()
+    owner_caps = {entry["capability"]: entry for entry in owner_body["permissions"]}
+    assert owner_caps["publication.publish"]["available"] is True
+
+
+def test_a_refused_projection_carries_no_permissions() -> None:
+    """Being told what you could decide is itself something to withhold."""
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(_url("project-secret"), headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["permissions"] == []

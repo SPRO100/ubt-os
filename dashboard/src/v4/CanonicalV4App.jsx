@@ -71,6 +71,7 @@ export default function CanonicalV4App({
               pending={pick('attention')}
               alerts={pick('alerts')}
               audit={pick('audit')}
+              permissions={data.permissions || null}
               onApprove={handlers.onApprove || null}
               onRevise={handlers.onRevise || null}
               onReject={handlers.onReject || null}
