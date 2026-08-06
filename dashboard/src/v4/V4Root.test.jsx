@@ -429,15 +429,13 @@ describe('requesting an on-demand report', () => {
     expect(first).not.toBe(second)
   })
 
-  it('reports a refused report request rather than pretending the click did nothing', async () => {
+  it('shows a refused report request on the card rather than pretending the click did nothing', async () => {
     const client = clientForReportRequest(envelope(DataState.UNAVAILABLE, { reason: 'report_request_denied' }))
     const { container } = render(<V4Root client={client} initialSection="reports" />)
     await waitFor(() => expect(container.querySelector('.v4-decision')).toBeTruthy())
     fireEvent.click(container.querySelector('.v4-decision'))
-    await waitFor(() => expect(client.mutate).toHaveBeenCalled())
-    // the request completed; a real UI surface for this failure is a
-    // follow-up, not silently swallowed
-    expect(client.mutate).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('report_request_denied')
   })
 
   it('does not offer the button when there is no project scope', async () => {

@@ -106,7 +106,7 @@ export default function CanonicalV4App({
           ) : null}
 
           {section === 'reports' ? (
-            <Reports reports={pick('reports')} onRequest={handlers.onRequestReport || null} />
+            <Reports reports={pick('reports')} onRequest={handlers.onRequestReport || null} decision={decision} />
           ) : null}
 
           {section === 'system' ? (
