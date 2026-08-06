@@ -1172,9 +1172,41 @@ class ControlSurfaceEngine:
         identity: Identity,
         context: WorkspaceContext,
     ) -> SurfaceResponse:
-        """Apply a validated server-owned request; payload cannot forge state."""
+        """Apply a validated server-owned request; payload cannot forge state.
+
+        A decision (`action.confirm`/`action.revise`/`action.reject`) is
+        named by the caller through ``payload["action_id"]``, never through a
+        confirmation token — the projection deliberately never hands the
+        token out (:class:`ProjectedAction` omits it), because seeing a
+        queue must not confer the power to clear it. This is where that id
+        gets resolved back into the token `dispatch` actually requires,
+        by looking it up in the caller's own thread rather than trusting
+        anything the browser could have supplied directly.
+
+        An unknown or absent `action_id` resolves no token; `dispatch`'s own
+        commands then reject with `confirmation_required` exactly as they
+        would for any other request that never had one, so an invalid id
+        fails the same honest way a missing token always has.
+        """
         if request.workspace_id != context.workspace_id or request.project_id != context.project_id:
             return self._reject(surface, request.trace_id, "context_mismatch", "request context does not match server context")
+        confirmation_token: str | None = None
+        action_id = request.payload.get("action_id")
+        try:
+            if isinstance(action_id, str) and action_id:
+                _, thread = self._thread(identity, context)
+                action = thread.actions.get(action_id)
+                if action is not None:
+                    confirmation_token = action.confirmation_token
+        except ControlSurfaceStoreUnavailable:
+            return SurfaceResponse(
+                surface,
+                Lifecycle.UNAVAILABLE,
+                context=context,
+                error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True),
+                trace_id=self._trace(surface, request.idempotency_key),
+            )
+        revision_note = request.payload.get("revision_note")
         response = self.dispatch(
             surface=surface,
             identity=identity,
@@ -1182,5 +1214,7 @@ class ControlSurfaceEngine:
             command=request.command,
             request_id=request.idempotency_key,
             action_type=str(request.payload.get("action_type")) if request.payload.get("action_type") else None,
+            confirmation_token=confirmation_token,
+            revision_note=str(revision_note) if isinstance(revision_note, str) and revision_note else None,
         )
         return replace(response, trace_id=request.trace_id)
