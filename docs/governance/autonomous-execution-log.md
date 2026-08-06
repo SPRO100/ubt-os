@@ -227,3 +227,15 @@ history. Machine-readable current state is in
 - failure messages are redacted at construction through the shared secret patterns, and a test pins that the module names no metrics backend;
 - checks: 31 targeted tests; full local suite 851 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (149 files), bandit, the secret scan and `git diff --check` pass;
 - boundary: no I/O, no vendor, no metrics client; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0085 — failure model merged; feature-flag dependency graph (R9 cutover)
+
+- failure model PR #80 merged into `codex/repository-first-core` as `3850dc5c3576c40c5e30a83c8df1d5b75dab8856`; exact-head push and PR CI green on `e5bc0b9`;
+- R7 survey: CI, migrations and RLS are already covered (14 migration test files, RLS migration with rollback), and secret scans, failure models and observability contracts landed in the previous two blocks, so R7's named scope is complete;
+- next block chosen against the owner's stated goal — fastest path to a private-first core that can launch once a server is connected — which is R9 cutover preparation, specifically the flag dependency graph;
+- gap: eighteen rollout flags gate the system and `feature_flags` reads each independently. That is safe while everything is off and unsafe at cutover, where the wrong order produces a half-migrated system that looks like it started correctly;
+- scope: `ubt_os/core/flag_graph.py` — every gated flag declares required flags, environment values, HTTPS-only values and its migration; whole configurations are validated together; enablement order is derived topologically rather than remembered; `dependents_of` shows the blast radius of switching a flag off;
+- two failure shapes encoded explicitly, both matching outages this project already reasoned about in its ADRs: a client bundle must never lead its server (`DASHBOARD_V3`/`V4` require the gateway, V4 also the session boundary), and a flag that hardens a protocol must not precede the callers it breaks (`WEBHOOK_SIGNATURE_V2`);
+- the graph is kept honest by deriving its expected coverage from `FeatureFlags` rather than repeating a list, so a flag added on one side only fails the test instead of surfacing at cutover;
+- checks: 24 targeted tests; full local suite 875 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (150 files), the secret scan and `git diff --check` pass;
+- boundary: no I/O, no vendor, no flag actually enabled; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
