@@ -38,6 +38,13 @@ class Lifecycle(StrEnum):
     PROPOSED = "proposed"
     APPROVED = "approved"
     REJECTED = "rejected"
+    #: Sent back to its author with a note. Distinct from REJECTED on purpose:
+    #: "no" and "not like this" call for different next steps, and collapsing
+    #: them loses the only information the author needs. Canonical v3 §7.5
+    #: enumerates execution states and does not name this one; it is a
+    #: repository Core state for the approval decision, and the canonical
+    #: specification files are unchanged.
+    REVISION_REQUESTED = "revision_requested"
     RETRYABLE = "retryable"
     DLQ = "dlq"
     DUPLICATE = "duplicate"
@@ -83,6 +90,10 @@ class ActionProposal:
     executed: bool = False
     confirmation_token: str = ""
     risk: str = "standard"
+    #: What the approver asked to be changed. Empty unless revision was asked.
+    revision_note: str = ""
+    #: The proposal this one replaces, when an author answered a revision.
+    supersedes: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +170,8 @@ def _encode_action(action: ActionProposal) -> dict[str, Any]:
         "executed": action.executed,
         "confirmation_token": action.confirmation_token,
         "risk": action.risk,
+        "revision_note": action.revision_note,
+        "supersedes": action.supersedes,
     }
 
 
@@ -176,6 +189,8 @@ def _decode_action(document: dict[str, Any]) -> ActionProposal:
         executed=document["executed"],
         confirmation_token=document["confirmation_token"],
         risk=document["risk"],
+        revision_note=document.get("revision_note", ""),
+        supersedes=document.get("supersedes"),
     )
 
 
@@ -368,6 +383,8 @@ class ControlSurfaceEngine:
         period_start: Any = None,
         period_end: Any = None,
         switch_confirmation_token: str | None = None,
+        revision_note: str | None = None,
+        supersedes: str | None = None,
     ) -> SurfaceResponse:
         trace = self._trace(surface, request_id)
         if not request_id or not re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", request_id):
@@ -422,8 +439,17 @@ class ControlSurfaceEngine:
             # A pause that still lets work be proposed is not a pause.
             if action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
                 return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
+            superseded = None
+            if supersedes is not None:
+                superseded = thread.actions.get(supersedes)
+                if superseded is None or superseded.state is not Lifecycle.REVISION_REQUESTED:
+                    # only a proposal actually sent back may be replaced this
+                    # way; otherwise a rejected action could be resurrected
+                    return self._reject(surface, request_id, "not_awaiting_revision", "referenced proposal is not awaiting revision")
+                if superseded.action_type != action_type:
+                    return self._reject(surface, request_id, "revision_changes_action", "a revision may not change the action type")
             action_id = hashlib.sha256(f"{identity.user_id}:{request_id}".encode()).hexdigest()[:24]
-            proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[2])
+            proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[2], supersedes=supersedes if superseded else None)
             thread.actions[action_id] = proposal
             self._save_thread(thread_key, thread)
             return SurfaceResponse(surface, Lifecycle.PROPOSED, context=context, action=proposal, trace_id=trace)
@@ -438,6 +464,10 @@ class ControlSurfaceEngine:
                 return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
             if action.action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
                 return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
+            if action.state is Lifecycle.REVISION_REQUESTED:
+                # the author was asked to change it; approving the version that
+                # was sent back would silently discard the request
+                return self._reject(surface, request_id, "awaiting_revision", "proposal was sent back for revision")
             approved = replace(action, state=Lifecycle.APPROVED)
             thread.actions[action.action_id] = approved
             self._save_thread(thread_key, thread)
@@ -447,6 +477,29 @@ class ControlSurfaceEngine:
             elif action.action_type == self._RESUME_ACTION:
                 self._set_paused(context.workspace_id, paused=False, actor=identity.user_id, action=action.action_type)
             return SurfaceResponse(surface, Lifecycle.APPROVED, context=context, action=approved, trace_id=trace)
+        if command == "action.revise":
+            # Sending back is an approval-level decision: whoever could say yes
+            # is the one who may say "not like this".
+            if not confirmation_token:
+                return self._reject(surface, request_id, "confirmation_required", "explicit confirmation token is required")
+            note = (revision_note or "").strip()
+            if not note or len(note) > 1000 or any(ord(char) < 32 and char not in "\n\t" for char in note):
+                return self._reject(surface, request_id, "revision_note_required", "a revision must say what to change")
+            action = next((item for item in thread.actions.values() if item.confirmation_token == confirmation_token), None)
+            if action is None or action.context != context:
+                return self._reject(surface, request_id, "stale_confirmation", "confirmation token is stale or invalid")
+            policy = self._ACTION_POLICIES.get(action.action_type)
+            if policy is None or identity.role not in policy[1]:
+                return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
+            # Sending back is a decision, so the pause covers it too.
+            if action.action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
+                return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
+            if action.state is not Lifecycle.PROPOSED:
+                return self._reject(surface, request_id, "not_pending", "only a pending proposal may be sent back")
+            revised = replace(action, state=Lifecycle.REVISION_REQUESTED, revision_note=note)
+            thread.actions[action.action_id] = revised
+            self._save_thread(thread_key, thread)
+            return SurfaceResponse(surface, Lifecycle.REVISION_REQUESTED, context=context, action=revised, trace_id=trace)
         if command == "report.request":
             period = report_period or ReportPeriod.ON_DEMAND
             report_id = hashlib.sha256(f"{identity.user_id}:{context.project_id}:{period}".encode()).hexdigest()[:24]
