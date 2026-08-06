@@ -27,6 +27,7 @@ export { SECTIONS, sectionFromHash } from './Shell'
 export default function CanonicalV4App({
   data = {},
   handlers = {},
+  decision = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -72,6 +73,7 @@ export default function CanonicalV4App({
               alerts={pick('alerts')}
               audit={pick('audit')}
               permissions={data.permissions || null}
+              decision={decision}
               onApprove={handlers.onApprove || null}
               onRevise={handlers.onRevise || null}
               onReject={handlers.onReject || null}

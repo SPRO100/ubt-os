@@ -322,3 +322,90 @@ def test_projection_carries_whether_its_state_would_survive_a_restart() -> None:
 
 def test_a_default_constructed_projection_denies_rather_than_discloses() -> None:
     assert SurfaceProjection().authorized is False
+
+
+# --- action.reject: the third canonical decision -----------------------------
+
+
+def _propose(engine: ControlSurfaceEngine, request_id: str, action_type: str = "report.preview"):
+    response = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type=action_type, request_id=request_id)
+    assert response.action is not None
+    return response.action
+
+
+def test_rejecting_a_proposal_closes_it() -> None:
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-1")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-2")
+    assert result.lifecycle == Lifecycle.REJECTED
+    assert result.action is not None and result.action.state is Lifecycle.REJECTED
+
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert projection.awaiting_decision == ()
+    assert [item.action_id for item in projection.settled] == [action.action_id]
+
+
+def test_a_rejected_proposal_cannot_then_be_approved() -> None:
+    """Rejection is final; a second look must not resurrect it."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-3")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-4")
+    revived = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=action.confirmation_token, request_id="rj-5")
+    assert revived.error is not None
+    assert revived.lifecycle is not Lifecycle.APPROVED
+
+
+def test_a_proposal_sent_back_for_revision_may_still_be_rejected() -> None:
+    """Asking for a change does not commit the approver to accepting it."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-6")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.revise", confirmation_token=action.confirmation_token, revision_note="слишком широко", request_id="rj-7")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-8")
+    assert result.lifecycle == Lifecycle.REJECTED
+
+
+def test_rejecting_requires_approval_authority() -> None:
+    """Saying no is an approval-level decision, not a lesser one."""
+    engine = ControlSurfaceEngine()
+    action = _propose(engine, "rj-9", action_type="publication.publish")
+    editor = Identity.server_principal("user-1", Role.EDITOR, frozenset({"project-a"}))
+    result = engine.dispatch(surface=Surface.BROWSER, identity=editor, context=_context(), command="action.reject", confirmation_token=action.confirmation_token, request_id="rj-10")
+    assert result.error is not None and result.error.code == "approval_forbidden"
+
+
+def test_rejecting_without_a_token_is_refused() -> None:
+    engine = ControlSurfaceEngine()
+    _propose(engine, "rj-11")
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", request_id="rj-12")
+    assert result.error is not None and result.error.code == "confirmation_required"
+
+
+def test_a_paused_workspace_stops_rejections_too() -> None:
+    """Otherwise the pause is a half-measure some decisions slip past."""
+    engine = ControlSurfaceEngine()
+    target = _propose(engine, "rj-13")
+    pause = _propose(engine, "rj-14", action_type="orchestrator.pause")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="rj-15")
+
+    result = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.reject", confirmation_token=target.confirmation_token, request_id="rj-16")
+    assert result.error is not None and result.error.code == "workspace_paused"
+
+
+def test_an_approved_proposal_cannot_be_approved_twice() -> None:
+    """Re-approving re-fires the side effect.
+
+    For a pausing action that means re-pausing a workspace someone has since
+    deliberately resumed.
+    """
+    engine = ControlSurfaceEngine()
+    pause = _propose(engine, "dbl-1", action_type="orchestrator.pause")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="dbl-2")
+    assert engine.is_paused("workspace-a") is True
+
+    resume = _propose(engine, "dbl-3", action_type="orchestrator.resume")
+    engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=resume.confirmation_token, request_id="dbl-4")
+    assert engine.is_paused("workspace-a") is False
+
+    replayed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.confirm", confirmation_token=pause.confirmation_token, request_id="dbl-5")
+    assert replayed.error is not None and replayed.error.code == "not_pending"
+    assert engine.is_paused("workspace-a") is False

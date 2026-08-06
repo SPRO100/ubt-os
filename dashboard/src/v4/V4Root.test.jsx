@@ -6,7 +6,7 @@
  * quietly reports "nothing waiting" or "active" on absent data is worse than
  * one that admits it does not know.
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import V4Root from './V4Root'
 import { DataState, envelope } from './contracts'
@@ -145,5 +145,85 @@ describe('decision permissions', () => {
     ])
     await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
     expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('true')
+  })
+})
+
+describe('sending a decision', () => {
+  const proposal = { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' }
+  const permissions = [
+    { capability: 'publication.publish', available: true, reason: null, allowed_roles: ['owner'] },
+  ]
+
+  function clientForDecision(mutateResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { paused: false, awaiting_decision: [proposal], settled: [], permissions },
+        }),
+      ),
+      mutate: vi.fn().mockResolvedValue(mutateResult),
+    }
+  }
+
+  it('names the proposal by id and never sends a confirmation token', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+
+    await waitFor(() => expect(client.mutate).toHaveBeenCalled())
+    const call = client.mutate.mock.calls[0][0]
+    expect(call.command).toBe('action.confirm')
+    expect(call.payload).toEqual({ action_id: 'a1' })
+    expect(JSON.stringify(call)).not.toContain('confirmation_token')
+  })
+
+  it('re-reads the projection instead of flipping the row locally', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(client.projection).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(client.projection).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a refused decision on the row rather than swallowing it', async () => {
+    const client = clientForDecision(envelope(DataState.UNAVAILABLE, { reason: 'approval_forbidden' }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('approval_forbidden')
+  })
+
+  it('uses a different idempotency key for a different decision', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-decision--reject'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(2))
+
+    const [first, second] = client.mutate.mock.calls.map(call => call[0].idempotencyKey)
+    expect(first).not.toBe(second)
+    for (const key of [first, second]) {
+      expect(key.length).toBeGreaterThanOrEqual(8)
+      expect(key.length).toBeLessThanOrEqual(200)
+    }
+  })
+
+  it('leaves the controls inert when there is no project scope', async () => {
+    const client = {
+      session: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } })),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn(),
+      mutate: vi.fn(),
+    }
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.mutate).not.toHaveBeenCalled()
+    expect(container.querySelector('.v4-decision--approve')).toBeFalsy()
   })
 })

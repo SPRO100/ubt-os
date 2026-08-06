@@ -44,11 +44,20 @@ const UNSERVED_KEYS = [
   'capabilities',
 ]
 
+/** Commands the decision controls may send. Closed on purpose. */
+const DECISION_COMMANDS = Object.freeze({
+  approve: 'action.confirm',
+  revise: 'action.revise',
+  reject: 'action.reject',
+})
+
 export default function V4Root({ client = null, initialSection = 'today' }) {
   const canonical = useMemo(() => client || createCanonicalClient(), [client])
   const [session, setSession] = useState(null)
   const [dependencies, setDependencies] = useState(null)
   const [projection, setProjection] = useState(null)
+  const [reload, setReload] = useState(0)
+  const [decision, setDecision] = useState(null)
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
@@ -80,6 +89,51 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     return () => {
       active = false
       controller.abort()
+    }
+  }, [canonical, scope, reload])
+
+  /**
+   * Send one decision, then re-read rather than patching local state.
+   *
+   * The server is the authority on what a decision did — it may have been
+   * refused, deduplicated, or overtaken. Optimistically flipping the row
+   * would show an approval that never happened.
+   *
+   * The browser sends the action's id, never a confirmation token: it names
+   * which proposal it means and the server proves it may act on it. The
+   * idempotency key is derived from the command and the action, so a
+   * double-click is one decision while a genuinely different decision on the
+   * same proposal is a new one.
+   */
+  const decide = useMemo(() => {
+    if (!scope) return null
+    return async (kind, item, note = null) => {
+      const command = DECISION_COMMANDS[kind]
+      if (!command || !item || !item.action_id) return
+      setDecision({ state: 'sending', actionId: item.action_id })
+      try {
+        const result = await canonical.mutate({
+          ...scope,
+          command,
+          idempotencyKey: `${kind}-${item.action_id}`.slice(0, 200),
+          traceId: `v4-${kind}-${item.action_id}`,
+          payload: note ? { action_id: item.action_id, revision_note: note } : { action_id: item.action_id },
+        })
+        if (result.state === DataState.READY) {
+          setDecision(null)
+        } else {
+          // A refused decision has to be visible. Silently reloading would
+          // look like the click simply did nothing.
+          setDecision({ state: 'failed', actionId: item.action_id, reason: result.reason || 'decision_failed' })
+        }
+      } catch (error) {
+        setDecision({
+          state: 'failed',
+          actionId: item.action_id,
+          reason: (error && error.code) || 'decision_failed',
+        })
+      }
+      setReload(value => value + 1)
     }
   }, [canonical, scope])
 
@@ -161,5 +215,23 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [session, dependencies, projection])
 
-  return <CanonicalV4App data={data} handlers={{}} initialSection={initialSection} />
+  const handlers = useMemo(() => {
+    // No scope means no decision can be addressed to a project, so the
+    // controls stay disabled rather than sending a request nobody can route.
+    if (!decide) return {}
+    return {
+      onApprove: item => decide('approve', item),
+      onRevise: (item, note) => decide('revise', item, note),
+      onReject: item => decide('reject', item),
+    }
+  }, [decide])
+
+  return (
+    <CanonicalV4App
+      data={data}
+      handlers={handlers}
+      decision={decision}
+      initialSection={initialSection}
+    />
+  )
 }

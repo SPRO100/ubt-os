@@ -493,6 +493,13 @@ class ControlSurfaceEngine:
                 # the author was asked to change it; approving the version that
                 # was sent back would silently discard the request
                 return self._reject(surface, request_id, "awaiting_revision", "proposal was sent back for revision")
+            if action.state is not Lifecycle.PROPOSED:
+                # A decided proposal stays decided.  Without this, replaying a
+                # confirmation resurrects a rejected action, and re-approving
+                # an approved one fires its side effect a second time — which
+                # for a pausing action means re-pausing a workspace someone
+                # has since resumed.
+                return self._reject(surface, request_id, "not_pending", "only a pending proposal may be approved")
             approved = replace(action, state=Lifecycle.APPROVED)
             thread.actions[action.action_id] = approved
             self._save_thread(thread_key, thread)
@@ -525,6 +532,31 @@ class ControlSurfaceEngine:
             thread.actions[action.action_id] = revised
             self._save_thread(thread_key, thread)
             return SurfaceResponse(surface, Lifecycle.REVISION_REQUESTED, context=context, action=revised, trace_id=trace)
+        if command == "action.reject":
+            # The third canonical decision. Saying no is an approval-level
+            # call, like the other two, and it is final: a rejected proposal
+            # is closed, not returned for another attempt.
+            if not confirmation_token:
+                return self._reject(surface, request_id, "confirmation_required", "explicit confirmation token is required")
+            action = next((item for item in thread.actions.values() if item.confirmation_token == confirmation_token), None)
+            if action is None or action.context != context:
+                return self._reject(surface, request_id, "stale_confirmation", "confirmation token is stale or invalid")
+            policy = self._ACTION_POLICIES.get(action.action_type)
+            if policy is None or identity.role not in policy[1]:
+                return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
+            # A pause stops decisions, and refusing is a decision.  Rejecting
+            # is harmless in itself, but exempting it would make the pause a
+            # half-measure that some decisions slip past.
+            if action.action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
+                return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
+            # A proposal sent back for revision may still be rejected outright:
+            # asking for a change does not commit the approver to accepting it.
+            if action.state not in (Lifecycle.PROPOSED, Lifecycle.REVISION_REQUESTED):
+                return self._reject(surface, request_id, "not_pending", "only a pending proposal may be rejected")
+            rejected = replace(action, state=Lifecycle.REJECTED)
+            thread.actions[action.action_id] = rejected
+            self._save_thread(thread_key, thread)
+            return SurfaceResponse(surface, Lifecycle.REJECTED, context=context, action=rejected, trace_id=trace)
         if command == "report.request":
             period = report_period or ReportPeriod.ON_DEMAND
             report_id = hashlib.sha256(f"{identity.user_id}:{context.project_id}:{period}".encode()).hexdigest()[:24]

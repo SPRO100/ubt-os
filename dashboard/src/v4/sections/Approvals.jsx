@@ -47,6 +47,7 @@ export default function Approvals({
   alerts = null,
   audit = null,
   permissions = null,
+  decision = null,
   onApprove = null,
   onRevise = null,
   onReject = null,
@@ -71,6 +72,14 @@ export default function Approvals({
                       </span>
                       {item.revision_note ? (
                         <span className="v4-row__meta">Просили изменить: {item.revision_note}</span>
+                      ) : null}
+                      {/* A refused decision must say so on the row it was
+                          made on. Without this the click looks like it
+                          simply did nothing. */}
+                      {decision && decision.actionId === item.action_id && decision.state === 'failed' ? (
+                        <span className="v4-row__meta" role="alert" data-decision="failed">
+                          Решение не применено: {decision.reason}
+                        </span>
                       ) : null}
                     </div>
                     <span className="v4-row__spacer" />
