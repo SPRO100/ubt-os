@@ -6,7 +6,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from ubt_os.api.control_surface_contracts import ControlSurfaceMutationRequest, ControlSurfaceMutationResponse
+from ubt_os.api.control_surface_contracts import (
+    ControlSurfaceMutationRequest,
+    ControlSurfaceMutationResponse,
+    ControlSurfaceProjectionResponse,
+)
 from ubt_os.api.dependencies import require_dashboard_session, require_new_api_enabled, require_trusted_origin
 from ubt_os.api.errors import trace_id_for
 from ubt_os.services.supabase_auth import AuthenticatedUser
@@ -15,6 +19,39 @@ router = APIRouter(
     prefix="/workspaces/{workspace_id}/control-surfaces",
     dependencies=[Depends(require_trusted_origin), Depends(require_new_api_enabled)],
 )
+
+
+@router.get("/projection", response_model=ControlSurfaceProjectionResponse)
+async def projection(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ControlSurfaceProjectionResponse:
+    """Return one project's operator view, or say plainly that it cannot.
+
+    Like the mutation path, authorization is resolved server-side and fails
+    closed: with no resolver installed this reports `authorized=False` rather
+    than an empty projection, because an empty one reads as "nothing is
+    waiting" and would hide a queue the operator cannot see.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "project"):
+        return ControlSurfaceProjectionResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.project(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
+        auth_user=user,
+        trace_id=trace,
+    )
 
 
 @router.post("/mutations", response_model=ControlSurfaceMutationResponse)

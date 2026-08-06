@@ -1,0 +1,232 @@
+/**
+ * V4Root binds the canonical client to the shell.
+ *
+ * The interesting behaviour is not what it renders when everything works —
+ * it is what it refuses to claim when something is missing. A screen that
+ * quietly reports "nothing waiting" or "active" on absent data is worse than
+ * one that admits it does not know.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import V4Root from './V4Root'
+import { DataState, envelope } from './contracts'
+
+function clientWith({ session, projection = null, health = null }) {
+  return {
+    session: vi.fn().mockResolvedValue(session),
+    health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+    projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+    integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+  }
+}
+
+const SCOPED_SESSION = envelope(DataState.READY, {
+  data: { user: { id: 'user-1', email: 'owner@example.com', workspace_id: 'w-1', project_id: 'p-1' } },
+})
+
+describe('V4Root projection binding', () => {
+  it('reads the projection with the server-supplied scope only', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    render(<V4Root client={client} />)
+    await waitFor(() => expect(client.projection).toHaveBeenCalled())
+    const call = client.projection.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+  })
+
+  it('does not guess a scope when the session has no project', async () => {
+    const client = clientWith({
+      session: envelope(DataState.READY, { data: { user: { id: 'user-1', email: 'o@e.com' } } }),
+    })
+    render(<V4Root client={client} />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.projection).not.toHaveBeenCalled()
+  })
+
+  it('shows pending proposals from the projection on Approvals', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, {
+        data: {
+          paused: false,
+          awaiting_decision: [
+            { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' },
+          ],
+          settled: [],
+        },
+      }),
+    })
+    render(<V4Root client={client} initialSection="approvals" />)
+    expect(await screen.findByText('publication.publish')).toBeTruthy()
+  })
+
+  it('reports a refused projection instead of an empty approval queue', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+    expect(container.textContent).not.toContain('Ничего не ждёт решения')
+  })
+
+  it('never claims the workspace is active while the pause state is unknown', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }),
+    })
+    const { container } = render(<V4Root client={client} />)
+    await waitFor(() => expect(container.textContent).toContain('Статус неизвестен'))
+    expect(container.textContent).not.toContain('Активен')
+  })
+
+  it('reports a confirmed pause as stopped', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, { data: { paused: true, awaiting_decision: [], settled: [] } }),
+    })
+    const { container } = render(<V4Root client={client} />)
+    await waitFor(() => expect(container.textContent).toContain('Работа остановлена'))
+  })
+
+  it('reports a confirmed running workspace as active', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, { data: { paused: false, awaiting_decision: [], settled: [] } }),
+    })
+    const { container } = render(<V4Root client={client} />)
+    await waitFor(() => expect(container.textContent).toContain('Активен'))
+  })
+
+  it('never renders seeded fixtures', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    const { container } = render(<V4Root client={client} />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(container.textContent).not.toContain('Тестовые данные')
+  })
+})
+
+describe('decision permissions', () => {
+  const proposal = { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' }
+
+  function renderWith(permissions) {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, {
+        data: { paused: false, awaiting_decision: [proposal], settled: [], permissions },
+      }),
+    })
+    return render(
+      <V4Root client={client} initialSection="approvals" />,
+    )
+  }
+
+  it('does not offer a decision the caller may not make', async () => {
+    const { container } = renderWith([
+      { capability: 'publication.publish', available: false, reason: 'capability_unavailable', allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('false')
+    for (const button of container.querySelectorAll('.v4-decision')) {
+      expect(button.disabled).toBe(true)
+    }
+  })
+
+  it('treats an action the permission list never mentions as not permitted', async () => {
+    const { container } = renderWith([
+      { capability: 'report.preview', available: true, reason: null, allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('false')
+  })
+
+  it('offers the decision when the caller may make it', async () => {
+    const { container } = renderWith([
+      { capability: 'publication.publish', available: true, reason: null, allowed_roles: ['owner'] },
+    ])
+    await waitFor(() => expect(container.querySelector('.v4-decisions')).toBeTruthy())
+    expect(container.querySelector('.v4-decisions').getAttribute('data-decidable')).toBe('true')
+  })
+})
+
+describe('sending a decision', () => {
+  const proposal = { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' }
+  const permissions = [
+    { capability: 'publication.publish', available: true, reason: null, allowed_roles: ['owner'] },
+  ]
+
+  function clientForDecision(mutateResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { paused: false, awaiting_decision: [proposal], settled: [], permissions },
+        }),
+      ),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      mutate: vi.fn().mockResolvedValue(mutateResult),
+    }
+  }
+
+  it('names the proposal by id and never sends a confirmation token', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+
+    await waitFor(() => expect(client.mutate).toHaveBeenCalled())
+    const call = client.mutate.mock.calls[0][0]
+    expect(call.command).toBe('action.confirm')
+    expect(call.payload).toEqual({ action_id: 'a1' })
+    expect(JSON.stringify(call)).not.toContain('confirmation_token')
+  })
+
+  it('re-reads the projection instead of flipping the row locally', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(client.projection).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(client.projection).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a refused decision on the row rather than swallowing it', async () => {
+    const client = clientForDecision(envelope(DataState.UNAVAILABLE, { reason: 'approval_forbidden' }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('approval_forbidden')
+  })
+
+  it('uses a different idempotency key for a different decision', async () => {
+    const client = clientForDecision(envelope(DataState.READY, { data: { state: 'approved' } }))
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision--approve'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-decision--reject'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(2))
+
+    const [first, second] = client.mutate.mock.calls.map(call => call[0].idempotencyKey)
+    expect(first).not.toBe(second)
+    for (const key of [first, second]) {
+      expect(key.length).toBeGreaterThanOrEqual(8)
+      expect(key.length).toBeLessThanOrEqual(200)
+    }
+  })
+
+  it('leaves the controls inert when there is no project scope', async () => {
+    const client = {
+      session: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } })),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn(),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      mutate: vi.fn(),
+    }
+    const { container } = render(<V4Root client={client} initialSection="approvals" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.mutate).not.toHaveBeenCalled()
+    expect(container.querySelector('.v4-decision--approve')).toBeFalsy()
+  })
+})

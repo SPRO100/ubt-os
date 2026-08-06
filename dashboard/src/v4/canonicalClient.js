@@ -15,7 +15,11 @@ const API_ROOT = '/api/v1'
 const ROUTES = Object.freeze({
   session: () => `${API_ROOT}/auth/session`,
   health: () => `${API_ROOT}/health/live`,
+  integrations: () => `${API_ROOT}/health/integrations`,
   mutations: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/mutations`,
+  projection: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -105,6 +109,48 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
 
     async health({ signal = null } = {}) {
       return request(ROUTES.health(), { signal, fetchImpl })
+    },
+
+    /**
+     * Read declared integration maturity.
+     *
+     * A deployment where nothing was ever assessed is reported as `empty`,
+     * not `ready` with an empty list. Otherwise an unassessed system renders
+     * exactly like a healthy one.
+     */
+    async integrations({ signal = null } = {}) {
+      const result = await request(ROUTES.integrations(), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.declared !== true) {
+        return envelope(DataState.EMPTY, { reason: 'nothing_declared', traceId: result.traceId })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { items: result.data.items || [] },
+      })
+    },
+
+    /**
+     * Read one project's operator view.
+     *
+     * A refused projection is reported as `unavailable` with the server's
+     * reason, never as an empty one. The two look identical on a screen that
+     * only counts rows, and they mean opposite things: "nothing is waiting"
+     * versus "you cannot see what is waiting".
+     */
+    async projection({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'projection requires a workspace and a project')
+      }
+      const result = await request(ROUTES.projection(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return result
     },
 
     /**

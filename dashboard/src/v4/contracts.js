@@ -26,6 +26,9 @@ export const ActionLifecycle = Object.freeze({
   PROPOSED: 'proposed',
   APPROVED: 'approved',
   REJECTED: 'rejected',
+  // Sent back to its author with a note. Distinct from rejected: the author's
+  // next step differs, and the client must not collapse the two.
+  REVISION_REQUESTED: 'revision_requested',
   RETRYABLE: 'retryable',
   DLQ: 'dlq',
   DUPLICATE: 'duplicate',

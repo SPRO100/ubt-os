@@ -1,0 +1,285 @@
+"""Contract tests for the read-only control-surface projection endpoint.
+
+The projection is the first canonical *read* the V4 screens can bind to, and
+a read has its own failure mode: an empty view is indistinguishable from a
+forbidden one unless the contract keeps them apart. These tests hold that
+line, and hold the line that a listing never hands out the power to approve.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from ubt_os.api.app import create_app
+from ubt_os.api.control_surface_contracts import ControlSurfaceProjectionResponse, ProjectedAction
+from ubt_os.api.dependencies import require_dashboard_session
+from ubt_os.api.settings import GatewaySettings
+from ubt_os.core.control_surfaces_core import (
+    ControlSurfaceEngine,
+    Identity,
+    Lifecycle,
+    Role,
+    Surface,
+    WorkspaceContext,
+)
+from ubt_os.services.health import DependencyHealth
+from ubt_os.services.supabase_auth import AuthenticatedUser
+
+WORKSPACE = "11111111-1111-1111-1111-111111111111"
+
+
+def _settings(**overrides: str) -> GatewaySettings:
+    environ = {
+        "SECURITY_STRICT_AUTH": "true",
+        "NEW_API_ENABLED": "true",
+        "AGENTS_API_TOKEN": "gateway-token",
+        "CORS_ALLOW_ORIGINS": "https://app.example.com",
+        "MAX_REQUEST_BODY_BYTES": "4096",
+        "LEGACY_API_BASE_URL": "http://legacy.internal:8080",
+    }
+    environ.update(overrides)
+    return GatewaySettings.from_env(environ)
+
+
+class _EngineResolver:
+    """Minimal server-side resolver over the repository engine.
+
+    It stands in for the runtime adapter: it decides the caller's role and
+    project scope itself and never takes them from the request, which is the
+    property the endpoint depends on.
+    """
+
+    def __init__(self, engine: ControlSurfaceEngine, *, projects: frozenset[str], role: Role = Role.OWNER) -> None:
+        self.engine = engine
+        self.projects = projects
+        self.role = role
+
+    async def project(
+        self, *, workspace_id: str, project_id: str, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceProjectionResponse:
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        context = WorkspaceContext(workspace_id, project_id, None, 1)
+        view = self.engine.projection(identity=identity, context=context)
+        return ControlSurfaceProjectionResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            paused=view.paused,
+            state_is_durable=view.state_is_durable,
+            awaiting_decision=tuple(
+                ProjectedAction(
+                    action_id=action.action_id,
+                    action_type=action.action_type,
+                    state=str(action.state),
+                    risk=action.risk,
+                    approval_required=action.approval_required,
+                    revision_note=action.revision_note or None,
+                    supersedes=action.supersedes,
+                )
+                for action in view.awaiting_decision
+            ),
+            settled=tuple(
+                ProjectedAction(
+                    action_id=action.action_id,
+                    action_type=action.action_type,
+                    state=str(action.state),
+                    risk=action.risk,
+                    approval_required=action.approval_required,
+                )
+                for action in view.settled
+            ),
+            permissions=view.permissions,
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+def _client(resolver: Any | None = None) -> TestClient:
+    app = create_app(
+        _settings(),
+        dependency_checker=lambda: DependencyHealth(supabase="ok", redis="ok"),
+    )
+    if resolver is not None:
+        app.state.control_surface_resolver = resolver
+    app.dependency_overrides[require_dashboard_session] = lambda: AuthenticatedUser(
+        id="user-1", email="owner@example.com"
+    )
+    return TestClient(app)
+
+
+def _headers() -> dict[str, str]:
+    return {"Origin": "https://app.example.com"}
+
+
+def _url(project: str = "project-a") -> str:
+    return f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/projection?project_id={project}"
+
+
+def test_projection_without_a_resolver_denies_instead_of_looking_empty() -> None:
+    """Repository-only mode must not answer a read with a reassuring blank."""
+    with _client() as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["awaiting_decision"] == []
+
+
+def test_a_resolver_without_a_read_path_is_not_treated_as_one() -> None:
+    """A mutation-only resolver must not be called for a projection."""
+
+    class _MutationOnly:
+        async def mutate(self, **_: Any) -> None:  # pragma: no cover - never called
+            raise AssertionError("mutate must not serve a read")
+
+    with _client(_MutationOnly()) as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert response.json()["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_projection_lists_what_is_waiting_for_a_decision() -> None:
+    engine = ControlSurfaceEngine()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext(WORKSPACE, "project-a", None, 1)
+    proposed = engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=context,
+        command="action.propose",
+        action_type="publication.publish",
+        request_id="api-1",
+    )
+    assert proposed.action is not None
+
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url(), headers=_headers())
+
+    body = response.json()
+    assert body["authorized"] is True
+    assert len(body["awaiting_decision"]) == 1
+    entry = body["awaiting_decision"][0]
+    assert entry["action_type"] == "publication.publish"
+    assert entry["state"] == Lifecycle.PROPOSED.value
+    assert entry["risk"] == "high"
+
+
+def test_a_listing_never_hands_out_the_power_to_approve() -> None:
+    """Seeing a queue must not confer the token that clears it."""
+    engine = ControlSurfaceEngine()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext(WORKSPACE, "project-a", None, 1)
+    proposed = engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=context,
+        command="action.propose",
+        action_type="publication.publish",
+        request_id="api-2",
+    )
+    assert proposed.action is not None and proposed.action.confirmation_token
+
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert proposed.action.confirmation_token not in response.text
+    assert "confirmation_token" not in response.text
+
+
+def test_a_project_outside_the_callers_scope_is_refused_not_emptied() -> None:
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url("project-secret"), headers=_headers())
+
+    body = response.json()
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"
+    assert body["awaiting_decision"] == []
+
+
+def test_projection_reports_a_workspace_pause() -> None:
+    engine = ControlSurfaceEngine()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext(WORKSPACE, "project-a", None, 1)
+    proposed = engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=context,
+        command="action.propose",
+        action_type="orchestrator.pause",
+        request_id="api-3",
+    )
+    assert proposed.action is not None
+    engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=context,
+        command="action.confirm",
+        confirmation_token=proposed.action.confirmation_token,
+        request_id="api-4",
+    )
+
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert response.json()["paused"] is True
+
+
+def test_projection_admits_that_repository_state_is_not_durable() -> None:
+    """A volatile view must not be presented as settled fact."""
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert response.json()["state_is_durable"] is False
+
+
+def test_projection_requires_a_session() -> None:
+    """Without the dashboard session the read must not answer at all."""
+    app = create_app(
+        _settings(),
+        dependency_checker=lambda: DependencyHealth(supabase="ok", redis="ok"),
+    )
+    with TestClient(app) as client:
+        response = client.get(_url(), headers=_headers())
+
+    assert response.status_code in {401, 403}
+
+
+def test_projection_tells_the_screen_what_the_caller_may_decide() -> None:
+    """An editor should not be offered an approval the server will refuse."""
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}), role=Role.EDITOR)
+    with _client(resolver) as client:
+        body = client.get(_url(), headers=_headers()).json()
+
+    by_capability = {entry["capability"]: entry for entry in body["permissions"]}
+    # editors may prepare proposals but never make final decisions
+    assert by_capability["publication.publish"]["available"] is False
+    assert by_capability["publication.publish"]["reason"]
+
+    owner_resolver = _EngineResolver(engine, projects=frozenset({"project-a"}), role=Role.OWNER)
+    with _client(owner_resolver) as client:
+        owner_body = client.get(_url(), headers=_headers()).json()
+    owner_caps = {entry["capability"]: entry for entry in owner_body["permissions"]}
+    assert owner_caps["publication.publish"]["available"] is True
+
+
+def test_a_refused_projection_carries_no_permissions() -> None:
+    """Being told what you could decide is itself something to withhold."""
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(_url("project-secret"), headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["permissions"] == []

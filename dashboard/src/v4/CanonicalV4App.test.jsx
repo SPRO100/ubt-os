@@ -1,114 +1,319 @@
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import CanonicalV4App, { screenFromHash } from './CanonicalV4App'
-import { DataState, envelope } from './contracts'
-import {
-  testOnlyCabinetEnvelope,
-  testOnlyCapabilityEnvelope,
-  testOnlyOrchestratorEnvelope,
-  testOnlyProfitEnvelope,
-} from './testOnlyFixtures'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import CanonicalV4App, { SECTIONS, sectionFromHash } from './CanonicalV4App'
+import { ActionLifecycle, DataState, envelope } from './contracts'
+import { testOnlyDashboard } from './testOnlyFixtures'
 
-describe('Dashboard V4 shell', () => {
-  it('renders the three canonical screens', () => {
-    render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    for (const label of ['Orchestrator First', 'Profit Center', 'Personal Cabinet']) {
-      expect(screen.getByRole('button', { name: label })).toBeTruthy()
+function renderApp(overrides = {}, handlers = {}, initialSection = 'today') {
+  const data = { ...testOnlyDashboard(), ...overrides }
+  return render(<CanonicalV4App data={data} handlers={handlers} initialSection={initialSection} />)
+}
+
+function goTo(section) {
+  const label = SECTIONS.find(item => item.id === section).label
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }))
+}
+
+describe('shell', () => {
+  it('offers every canonical section', () => {
+    renderApp()
+    for (const section of SECTIONS) {
+      expect(screen.getByRole('button', { name: new RegExp(section.label) })).toBeTruthy()
     }
-    expect(screen.getByRole('heading', { level: 2, name: 'Orchestrator First' })).toBeTruthy()
+    expect(SECTIONS).toHaveLength(9)
   })
 
-  it('falls back to the orchestrator screen for an unknown hash', () => {
-    expect(screenFromHash('#/profit')).toBe('profit')
-    expect(screenFromHash('#/nonsense')).toBe('orchestrator')
-    expect(screenFromHash(undefined)).toBe('orchestrator')
+  it('falls back to Today for an unknown hash', () => {
+    expect(sectionFromHash('#/profit')).toBe('profit')
+    expect(sectionFromHash('#/nonsense')).toBe('today')
+    expect(sectionFromHash(undefined)).toBe('today')
   })
 
-  it('shows a loading state instead of an empty panel when data is missing', () => {
-    render(<CanonicalV4App />)
-    expect(screen.getByRole('status').textContent).toContain('Загружаем')
+  it('marks exactly one section as current', () => {
+    const { container } = renderApp()
+    expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+  })
+
+  it('switches section on click', () => {
+    renderApp()
+    goTo('profit')
+    expect(screen.getByRole('heading', { name: 'Экономика' })).toBeTruthy()
   })
 
   it('exposes a skip link and a focusable main region', () => {
-    const { container } = render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
+    const { container } = renderApp()
     expect(container.querySelector('.v4-skip-link')).toBeTruthy()
     expect(container.querySelector('main#v4-main')).toBeTruthy()
   })
 
-  it('marks the active nav item for assistive technology', () => {
-    const { container } = render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    const current = container.querySelectorAll('[aria-current="page"]')
-    expect(current).toHaveLength(1)
-    expect(current[0].textContent).toBe('Orchestrator First')
+  it('badges the sections that are waiting on the operator', () => {
+    const { container } = renderApp()
+    expect(container.querySelector('.v4-nav__badge').textContent).toBe('2')
+  })
+
+  it('says the context is not loaded rather than inventing a project', () => {
+    renderApp({ context: envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_endpoint' }) })
+    expect(screen.getByText('Контекст не загружен')).toBeTruthy()
+  })
+
+  it('reports a paused workspace in the context strip', () => {
+    const context = testOnlyDashboard().context
+    renderApp({ context: { ...context, data: { ...context.data, paused: true } } })
+    expect(screen.getByText('Работа остановлена')).toBeTruthy()
   })
 })
 
-describe('Orchestrator First screen', () => {
-  it('shows context, recommendation, approvals, risk, KPI, evidence and audit together', () => {
-    render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    for (const heading of ['Активный контекст', 'Рекомендация', 'Ожидают решения', 'Риски', 'KPI', 'Доказательства', 'Аудит решений']) {
-      expect(screen.getByRole('heading', { level: 3, name: heading })).toBeTruthy()
+describe('project and subproject switcher', () => {
+  it('reports a project choice upward instead of changing the view itself', () => {
+    const onSelectProject = vi.fn()
+    renderApp({}, { onSelectProject })
+    fireEvent.change(screen.getByLabelText('Активный проект'), { target: { value: 'project-test-only' } })
+    expect(onSelectProject).toHaveBeenCalledWith('project-test-only')
+  })
+
+  it('offers the whole project as a subproject choice', () => {
+    renderApp()
+    const select = screen.getByLabelText('Подпроект')
+    expect(within(select).getByText('Весь проект')).toBeTruthy()
+  })
+
+  it('disables the switcher when no handler was supplied', () => {
+    renderApp()
+    expect(screen.getByLabelText('Активный проект').disabled).toBe(true)
+  })
+})
+
+describe('Today', () => {
+  it('leads with what needs a decision', () => {
+    renderApp()
+    expect(screen.getByRole('heading', { name: 'Требуют вашего решения' })).toBeTruthy()
+    expect(screen.getByText('Опубликовать тестовый материал')).toBeTruthy()
+  })
+
+  it('shows KPI with their movement', () => {
+    const { container } = renderApp()
+    expect(screen.getByText('Лиды')).toBeTruthy()
+    expect(container.querySelector('[data-direction="up"]')).toBeTruthy()
+    expect(container.querySelector('[data-direction="down"]')).toBeTruthy()
+    expect(container.querySelectorAll('.v4-sparkline').length).toBeGreaterThan(0)
+  })
+
+  it('says so when nothing is waiting', () => {
+    renderApp({ attention: envelope(DataState.READY, { data: { items: [] } }) })
+    expect(screen.getByText('Ничего не ждёт решения.')).toBeTruthy()
+  })
+})
+
+describe('Strategy Lab', () => {
+  it('states that a Lab conversation creates no permission', () => {
+    renderApp({}, {}, 'strategy')
+    expect(screen.getByText(/не создаёт разрешений/)).toBeTruthy()
+  })
+
+  it('names a Project Thread differently and states its limit', () => {
+    renderApp({ threadKind: 'project_thread' }, {}, 'strategy')
+    expect(screen.getByRole('heading', { name: 'Project Thread' })).toBeTruthy()
+    expect(screen.getByText(/активной политики/)).toBeTruthy()
+  })
+
+  it('shows the reasoning beside the recommendation', () => {
+    renderApp({}, {}, 'strategy')
+    for (const facet of ['Почему', 'Ожидаемый эффект', 'Стоимость', 'Риск', 'Доказательства']) {
+      expect(screen.getByText(facet)).toBeTruthy()
     }
   })
 
-  it('labels seeded data so it cannot be read as a live result', () => {
-    const { container } = render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    const marker = container.querySelector('[data-test-only="true"]')
-    expect(marker).toBeTruthy()
-    expect(marker.textContent).toContain('Тестовые данные')
+  it('sends a message through the supplied handler', () => {
+    const onSend = vi.fn()
+    renderApp({}, { onSend }, 'strategy')
+    fireEvent.change(screen.getByLabelText('Сообщение оркестратору'), { target: { value: 'что нового?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }))
+    expect(onSend).toHaveBeenCalledWith('что нового?')
   })
 
-  it('surfaces the action lifecycle and risk of every pending approval', () => {
-    const { container } = render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    const approval = container.querySelector('.v4-approval')
-    expect(approval.getAttribute('data-risk')).toBe('high')
-    expect(within(approval).getByText('Предложено')).toBeTruthy()
-  })
-
-  it('disables the approval control when no handler was supplied', () => {
-    const { container } = render(<CanonicalV4App orchestrator={testOnlyOrchestratorEnvelope()} />)
-    expect(container.querySelector('.v4-approval__action').disabled).toBe(true)
-  })
-
-  it('reports an outage with its reason rather than an empty screen', () => {
-    render(<CanonicalV4App orchestrator={envelope(DataState.UNAVAILABLE, { reason: 'network_unreachable' })} />)
-    expect(screen.getByText('Источник недоступен')).toBeTruthy()
-    expect(screen.getByText('network_unreachable')).toBeTruthy()
+  it('refuses to send an empty message', () => {
+    const onSend = vi.fn()
+    renderApp({}, { onSend }, 'strategy')
+    expect(screen.getByRole('button', { name: 'Отправить' }).disabled).toBe(true)
   })
 })
 
-describe('Profit Center screen', () => {
-  it('keeps currencies apart and states the mixed-currency uncertainty', () => {
-    const { container } = render(<CanonicalV4App profit={testOnlyProfitEnvelope()} initialScreen="profit" />)
-    expect(screen.getByText('500 USDT')).toBeTruthy()
-    expect(screen.getByText('9.99 RUB')).toBeTruthy()
-    expect(screen.getByText('10 USD')).toBeTruthy()
-    expect(container.querySelector('[data-uncertainty="mixed_currency_requires_exchange_rate"]')).toBeTruthy()
+describe('decisions', () => {
+  it('offers all three answers the core supports', () => {
+    renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
+    expect(screen.getAllByRole('button', { name: 'Одобрить' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Изменить' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Отклонить' }).length).toBeGreaterThan(0)
   })
 
-  it('never prints a combined cross-currency total', () => {
-    const { container } = render(<CanonicalV4App profit={testOnlyProfitEnvelope()} initialScreen="profit" />)
-    expect(container.textContent).not.toContain('Итого:')
-    expect(container.textContent).toContain('Полнота данных: 50%')
+  it('requires a note before a revision can be sent, like the core does', () => {
+    const onRevise = vi.fn()
+    renderApp({}, { onApprove: vi.fn(), onRevise, onReject: vi.fn() }, 'approvals')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Изменить' })[0])
+    const send = screen.getByRole('button', { name: 'Вернуть' })
+    expect(send.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Что изменить в предложении'), { target: { value: 'снизить лимит' } })
+    fireEvent.click(send)
+    expect(onRevise).toHaveBeenCalled()
+    expect(onRevise.mock.calls[0][1]).toBe('снизить лимит')
+  })
+
+  it('shows the note a returned proposal already carries', () => {
+    renderApp({}, {}, 'approvals')
+    expect(screen.getByText(/Просили изменить: Уточнить границы бюджета/)).toBeTruthy()
+  })
+
+  it('disables decisions on a proposal that is not pending', () => {
+    const { container } = renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
+    const rows = container.querySelectorAll('.v4-row')
+    const returned = [...rows].find(row => row.textContent.includes('На доработке'))
+    expect(within(returned).getByRole('button', { name: 'Одобрить' }).disabled).toBe(true)
+  })
+
+  it('labels a returned proposal distinctly from a rejected one', () => {
+    renderApp({}, {}, 'approvals')
+    expect(screen.getByText(/На доработке/)).toBeTruthy()
+    expect(ActionLifecycle.REVISION_REQUESTED).not.toBe(ActionLifecycle.REJECTED)
   })
 })
 
-describe('Personal Cabinet screen', () => {
-  it('shows identity, activity and shortcuts', () => {
-    render(<CanonicalV4App cabinet={testOnlyCabinetEnvelope()} initialScreen="cabinet" />)
-    expect(screen.getByText('Тестовый пользователь')).toBeTruthy()
-    expect(screen.getByRole('navigation', { name: 'Быстрые переходы' })).toBeTruthy()
+describe('content pipeline', () => {
+  it('shows the canonical lineage stages', () => {
+    const { container } = renderApp({}, {}, 'content')
+    // scoped to the stage counters: the same labels also appear as row values
+    const counters = container.querySelectorAll('[data-stage]')
+    expect([...counters].map(node => node.getAttribute('data-stage'))).toEqual([
+      'blueprint',
+      'master',
+      'revision',
+      'platform_variant',
+      'account_edition',
+    ])
+    for (const stage of ['Блюпринт', 'Правка', 'Вариант под платформу', 'Издание под аккаунт']) {
+      expect(within(container.querySelector('.v4-stats')).getByText(stage)).toBeTruthy()
+    }
   })
 
-  it('labels every capability, including the ones the server never mentioned', () => {
-    const { container } = render(
-      <CanonicalV4App cabinet={testOnlyCabinetEnvelope()} capabilities={testOnlyCapabilityEnvelope()} initialScreen="cabinet" />,
-    )
+  it('shows the calendar without offering to publish', () => {
+    const { container } = renderApp({}, {}, 'content')
+    expect(screen.getByRole('heading', { name: 'Календарь публикаций' })).toBeTruthy()
+    expect(container.textContent).not.toContain('Опубликовать сейчас')
+  })
+})
+
+describe('account fleet', () => {
+  it('shows why each account is in its state', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.getByText(/Вовлечённость обрушилась/)).toBeTruthy()
+    expect(screen.getByText(/Сигнал не собран: proxy/)).toBeTruthy()
+  })
+
+  it('marks a deliberate stop as deliberate', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.getByText(/выставлено вручную/)).toBeTruthy()
+  })
+
+  it('keeps degraded and blocked distinct', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.getByText('Деградировал')).toBeTruthy()
+    expect(screen.getByText('Заблокирован')).toBeTruthy()
+  })
+})
+
+describe('project brain', () => {
+  it('gives knowledge gaps their own panel', () => {
+    renderApp({}, {}, 'brain')
+    expect(screen.getByRole('heading', { name: 'Пробелы в знаниях' })).toBeTruthy()
+    expect(screen.getByText(/сезонности спроса/)).toBeTruthy()
+  })
+
+  it('shows a conflict unresolved rather than picking a winner', () => {
+    renderApp({}, {}, 'brain')
+    expect(screen.getByText('Источник A: 5 дней')).toBeTruthy()
+    expect(screen.getByText('Источник B: 12 дней')).toBeTruthy()
+  })
+
+  it('shows provenance for each knowledge entry', () => {
+    renderApp({}, {}, 'brain')
+    expect(screen.getByText('test-only://source/1')).toBeTruthy()
+  })
+})
+
+describe('profit center', () => {
+  it('lists currencies separately and never sums them', () => {
+    const { container } = renderApp({}, {}, 'profit')
+    const revenue = [...container.querySelectorAll('.v4-row')].find(row => row.textContent.includes('Выручка'))
+    expect(revenue.textContent).toContain('500 USDT')
+    expect(revenue.textContent).toContain('9.99 RUB')
+    expect(revenue.textContent).not.toContain('509')
+  })
+
+  it('states the mixed-currency uncertainty', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getByText('mixed_currency_requires_exchange_rate')).toBeTruthy()
+  })
+
+  it('shows attribution coverage beside the money', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getByText('Покрытие')).toBeTruthy()
+    expect(screen.getByText('50%')).toBeTruthy()
+  })
+
+  it('reports what rounding discarded', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getByText('rounded_down_by_33/100_minor_units')).toBeTruthy()
+  })
+})
+
+describe('reports', () => {
+  it('is concise by default and explains on request', () => {
+    renderApp({}, {}, 'reports')
+    expect(screen.queryByText('Достоверность: средняя')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Объяснить' }))
+    expect(screen.getByText('Достоверность: средняя')).toBeTruthy()
+  })
+
+  it('states a degraded report state in the short form', () => {
+    renderApp({}, {}, 'reports')
+    expect(screen.getByText(/Данные неполные/)).toBeTruthy()
+  })
+})
+
+describe('system health', () => {
+  it('does not treat an unreported dependency as healthy', () => {
+    renderApp({}, {}, 'system')
+    expect(screen.getByText('Не отчиталась')).toBeTruthy()
+  })
+
+  it('does not treat an undeclared integration as stable', () => {
+    renderApp({}, {}, 'system')
+    expect(screen.getByText('Экспериментальная')).toBeTruthy()
+    expect(screen.getByText('not_declared')).toBeTruthy()
+  })
+
+  it('lists every capability, including the ones the server never mentioned', () => {
+    const { container } = renderApp({}, {}, 'system')
     expect(container.querySelector('[data-capability="publication"]').getAttribute('data-maturity')).toBe(
       'pending_external',
     )
-    expect(container.querySelector('[data-capability="messaging"]').getAttribute('data-maturity')).toBe('unavailable')
     expect(container.querySelector('[data-capability="research"]').getAttribute('data-maturity')).toBe('unknown')
-    expect(container.querySelector('[data-capability="storage"]').getAttribute('data-maturity')).toBe('partial')
+  })
+})
+
+describe('honesty', () => {
+  it('labels seeded data so it cannot be read as a live result', () => {
+    const { container } = renderApp()
+    expect(container.querySelector('[data-test-only="true"]')).toBeTruthy()
+  })
+
+  it('reports an outage with its reason rather than an empty panel', () => {
+    renderApp({ kpi: envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_endpoint' }) })
+    expect(screen.getAllByText('Источник недоступен').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('no_canonical_endpoint').length).toBeGreaterThan(0)
+  })
+
+  it('shows loading rather than empty when a section has no envelope yet', () => {
+    render(<CanonicalV4App data={{}} handlers={{}} />)
+    expect(screen.getAllByRole('status').length).toBeGreaterThan(0)
   })
 })

@@ -104,3 +104,80 @@ describe('canonical client mutations', () => {
     expect(result.traceId).toBe('tr-9')
   })
 })
+
+describe('projection read', () => {
+  const PROJECTION = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  it('builds the route from the closed map and escapes both identifiers', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: true, awaiting_decision: [] }))
+    await createCanonicalClient({ fetchImpl }).projection({ workspaceId: 'a/../b', projectId: 'p 1&x=2' })
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/api/v1/workspaces/a%2F..%2Fb/control-surfaces/projection?project_id=p%201%26x%3D2',
+    )
+  })
+
+  it('refuses to build a request without a full context', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.projection({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.projection({ projectId: 'p' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('reports a refused projection as unavailable, not as an empty queue', async () => {
+    // an empty list and a forbidden read look identical to a screen that only
+    // counts rows, and they mean opposite things
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(response(200, { authorized: false, error_code: 'not_authorized', awaiting_decision: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).projection(PROJECTION)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('not_authorized')
+  })
+
+  it('does not mistake a missing authorized flag for permission', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { awaiting_decision: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).projection(PROJECTION)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+
+  it('passes an authorized projection through with its data intact', async () => {
+    const body = {
+      authorized: true,
+      paused: false,
+      state_is_durable: false,
+      awaiting_decision: [{ action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' }],
+      settled: [],
+    }
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, body))
+    const result = await createCanonicalClient({ fetchImpl }).projection(PROJECTION)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.awaiting_decision).toHaveLength(1)
+  })
+})
+
+describe('integration maturity read', () => {
+  it('reports an unassessed deployment as empty, not as healthy', async () => {
+    // an empty list from a registry nobody filled in renders exactly like a
+    // clean bill of health unless the two are kept apart
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { declared: false, items: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.reason).toBe('nothing_declared')
+  })
+
+  it('passes declared integrations through', async () => {
+    const body = {
+      declared: true,
+      items: [{ integration: 'video-generation', maturity: 'experimental', may_take_production_traffic: false }],
+    }
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, body))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.items).toHaveLength(1)
+  })
+
+  it('does not treat a missing declared flag as an assessment', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { items: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).integrations()
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+})
