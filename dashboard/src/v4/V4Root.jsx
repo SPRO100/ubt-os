@@ -23,7 +23,6 @@ const UNSERVED_KEYS = [
   'projects',
   'health',
   'kpi',
-  'attention',
   'risks',
   'thread',
   'recommendation',
@@ -49,6 +48,40 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const canonical = useMemo(() => client || createCanonicalClient(), [client])
   const [session, setSession] = useState(null)
   const [dependencies, setDependencies] = useState(null)
+  const [projection, setProjection] = useState(null)
+
+  const scope = useMemo(() => {
+    if (!session || session.state !== DataState.READY) return null
+    const user = session.data.user || session.data
+    // Both identifiers must come from the server. Guessing either one would
+    // read a project the operator was never scoped to.
+    if (!user.workspace_id || !user.project_id) return null
+    return { workspaceId: user.workspace_id, projectId: user.project_id }
+  }, [session])
+
+  useEffect(() => {
+    if (!scope) {
+      // No server-supplied scope is not the same as an empty project: say
+      // which, rather than showing a queue that looks reassuringly clear.
+      setProjection(envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }))
+      return undefined
+    }
+    const controller = new AbortController()
+    let active = true
+    canonical
+      .projection({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setProjection(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setProjection(envelope(DataState.ERROR, { reason: 'projection_failed' }))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [canonical, scope])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -94,6 +127,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const data = useMemo(() => {
     const unserved = Object.fromEntries(UNSERVED_KEYS.map(key => [key, NOT_YET_SERVED]))
     const user = session && session.state === DataState.READY ? session.data.user || session.data : null
+    const view = projection && projection.state === DataState.READY ? projection.data : null
     return {
       ...unserved,
       context: user
@@ -104,13 +138,23 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
               subproject_id: null,
               period: '—',
               goal: '—',
-              paused: false,
+              // The pause is only ever reported by the server. Defaulting it
+              // to false would tell an operator the workspace is running at
+              // exactly the moment we cannot confirm that it is.
+              paused: view ? view.paused === true : null,
             },
           })
         : session || NOT_YET_SERVED,
+      attention:
+        projection && projection.state === DataState.READY
+          ? envelope(DataState.READY, {
+              traceId: projection.traceId,
+              data: { items: view.awaiting_decision || [] },
+            })
+          : projection || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
     }
-  }, [session, dependencies])
+  }, [session, dependencies, projection])
 
   return <CanonicalV4App data={data} handlers={{}} initialSection={initialSection} />
 }

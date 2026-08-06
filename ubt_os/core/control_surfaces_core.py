@@ -111,6 +111,27 @@ class SurfaceResponse:
     dashboard_link: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SurfaceProjection:
+    """A read-only view of one project for an operator screen.
+
+    ``authorized`` defaults to ``False`` so a projection built by accident —
+    or by a future branch that forgets to set it — denies rather than
+    discloses.  ``state_is_durable`` travels with the data because a view
+    assembled from a non-durable store is a different claim than one that
+    survived a restart, and the screen has to be able to say which it is.
+    """
+
+    authorized: bool = False
+    context: "WorkspaceContext | None" = None
+    active_context: "WorkspaceContext | None" = None
+    awaiting_decision: tuple[ActionProposal, ...] = ()
+    settled: tuple[ActionProposal, ...] = ()
+    paused: bool = False
+    state_is_durable: bool = False
+    error: NormalizedError | None = None
+
+
 @dataclass(slots=True)
 class _Thread:
     context: WorkspaceContext | None = None
@@ -551,6 +572,73 @@ class ControlSurfaceEngine:
         bounded = max(1, min(limit, 200))
         page = rows[start : start + bounded]
         return CursorPage(items=tuple({"report_id": row.report_id, "project_id": row.project_id, "state": row.state} for row in page), next_cursor=page[-1].report_id if len(rows) > start + bounded else None)
+
+    def projection(
+        self,
+        *,
+        identity: Identity,
+        context: WorkspaceContext,
+    ) -> SurfaceProjection:
+        """The operator's current view of one project, as a pure read.
+
+        This deliberately does not go through :meth:`_thread`, which creates a
+        thread and seeds the active context as a side effect.  Reading a
+        screen must never bring state into existence: if it did, opening a
+        dashboard would silently author the very context the operator was
+        trying to inspect, and a project nobody has worked in would become
+        indistinguishable from one they had.
+
+        An unauthorized caller is told so rather than handed an empty view.
+        Empty and forbidden lead an operator to opposite conclusions — "there
+        is nothing to approve" versus "you cannot see what is waiting" — and
+        collapsing them is how a stalled queue goes unnoticed.
+        """
+        if not self._bounded_scope(identity, context):
+            return SurfaceProjection(
+                error=NormalizedError("invalid_scope", "identifier is out of bounds"),
+            )
+        if not self._authorized(identity, context):
+            return SurfaceProjection(
+                error=NormalizedError("not_authorized", "identity may not read this project"),
+            )
+
+        document = self._store.read(Partition.THREAD, self._thread_key(identity, context))
+        thread = _decode_thread(document) if document is not None else _Thread()
+        # The pause is workspace-wide, so it is reported even when this
+        # project's thread is empty: a paused workspace is the single most
+        # important thing on the screen, and an untouched project must not
+        # look unaffected by it.
+        paused = self.is_paused(context.workspace_id)
+
+        awaiting = tuple(
+            sorted(
+                (
+                    action
+                    for action in thread.actions.values()
+                    if action.state in (Lifecycle.PROPOSED, Lifecycle.REVISION_REQUESTED)
+                ),
+                key=lambda action: action.action_id,
+            )
+        )
+        settled = tuple(
+            sorted(
+                (
+                    action
+                    for action in thread.actions.values()
+                    if action.state not in (Lifecycle.PROPOSED, Lifecycle.REVISION_REQUESTED)
+                ),
+                key=lambda action: action.action_id,
+            )
+        )
+        return SurfaceProjection(
+            authorized=True,
+            context=thread.context,
+            active_context=self._active_context(self._scope_key(identity, context)),
+            awaiting_decision=awaiting,
+            settled=settled,
+            paused=paused,
+            state_is_durable=self.state_is_durable(),
+        )
 
     def mutate(
         self,

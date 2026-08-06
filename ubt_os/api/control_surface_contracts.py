@@ -54,3 +54,60 @@ class CursorPage(BaseModel):
         if len(value) > 200:
             raise ValueError("page exceeds bounded limit")
         return value
+
+
+class ProjectedAction(BaseModel):
+    """One proposal as a screen may see it.
+
+    The confirmation token is deliberately absent.  A read is not a grant:
+    handing the token out with the listing would let anything that can view a
+    queue also approve from it, which is precisely the separation the
+    propose/confirm split exists to enforce.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action_id: str
+    action_type: str
+    state: str
+    risk: str
+    approval_required: bool
+    revision_note: str | None = None
+    supersedes: str | None = None
+
+
+class ControlSurfaceProjectionResponse(BaseModel):
+    """A read-only projection of one project for an operator screen.
+
+    ``authorized`` is carried explicitly rather than being implied by an
+    empty list, because "nothing is waiting" and "you may not see what is
+    waiting" call for opposite reactions from an operator.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    paused: bool = False
+    #: False when the projection came from a store that would not survive a
+    #: restart. The screen has to be able to say so rather than presenting
+    #: volatile state as settled fact.
+    state_is_durable: bool = False
+    awaiting_decision: tuple[ProjectedAction, ...] = ()
+    settled: tuple[ProjectedAction, ...] = ()
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("awaiting_decision", "settled")
+    @classmethod
+    def bound_actions(cls, value: tuple[ProjectedAction, ...]) -> tuple[ProjectedAction, ...]:
+        """A projection is a screen, not an export.
+
+        An unbounded listing turns one read into an arbitrarily large
+        response; the screen shows a page either way.
+        """
+        if len(value) > 200:
+            raise ValueError("projection exceeds bounded limit")
+        return value

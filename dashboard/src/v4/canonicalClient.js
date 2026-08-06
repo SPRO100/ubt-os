@@ -16,6 +16,9 @@ const ROUTES = Object.freeze({
   session: () => `${API_ROOT}/auth/session`,
   health: () => `${API_ROOT}/health/live`,
   mutations: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/mutations`,
+  projection: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -105,6 +108,29 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
 
     async health({ signal = null } = {}) {
       return request(ROUTES.health(), { signal, fetchImpl })
+    },
+
+    /**
+     * Read one project's operator view.
+     *
+     * A refused projection is reported as `unavailable` with the server's
+     * reason, never as an empty one. The two look identical on a screen that
+     * only counts rows, and they mean opposite things: "nothing is waiting"
+     * versus "you cannot see what is waiting".
+     */
+    async projection({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'projection requires a workspace and a project')
+      }
+      const result = await request(ROUTES.projection(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return result
     },
 
     /**

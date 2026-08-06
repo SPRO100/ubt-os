@@ -97,10 +97,15 @@ function ContextStrip({ context, projects, onSelectProject, onSelectSubproject }
 
       <ContextField label="Период">{value.period || '—'}</ContextField>
       <ContextField label="Цель">{value.goal || '—'}</ContextField>
-      {value.paused ? (
+      {/* Three states, not two. `null` means the server has not told us
+          whether the workspace is paused, and rendering that as "Активен"
+          would assert the one thing we cannot confirm. */}
+      {value.paused === true ? (
         <span className="v4-pill v4-pill--danger">Работа остановлена</span>
-      ) : (
+      ) : value.paused === false ? (
         <span className="v4-pill v4-pill--ok">Активен</span>
+      ) : (
+        <span className="v4-pill v4-pill--warn">Статус неизвестен</span>
       )}
     </div>
   )
