@@ -802,3 +802,21 @@ def test_attribution_coverage_counts_conversions_and_unattributed() -> None:
     assert view.attribution.conversions == 2
     assert view.attribution.unattributed == 1
     assert view.attribution.coverage == 0.5
+
+
+def test_fleet_view_clamps_an_out_of_range_limit_instead_of_raising() -> None:
+    """AccountFleet.page() raises on a bad limit; a caller-supplied query
+    parameter is not guaranteed to be in range, so this must not propagate
+    that as an unhandled 500."""
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+    zero = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=0)
+    assert zero.authorized is True and len(zero.accounts) == 1
+
+    negative = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=-5)
+    assert negative.authorized is True
+
+    huge = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=10_000_000)
+    assert huge.authorized is True

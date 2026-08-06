@@ -228,12 +228,19 @@ def fleet_view(
     if not (identity.authenticated and identity.server_verified and project_id in identity.project_ids):
         return FleetProjection(error=NormalizedError("not_authorized", "identity may not read this project"))
 
+    # AccountFleet.page() raises on an out-of-range limit rather than
+    # clamping it — appropriate for a method callers are expected to use
+    # correctly, but this one is reached from an HTTP query parameter with
+    # no range validation of its own. Clamping here, the same way the other
+    # reads in this module already do, means a bad `limit` still resolves to
+    # a page rather than an unhandled 500.
+    bounded_limit = max(1, min(limit, AccountFleet.MAX_PAGE_SIZE))
     page = fleet.page(
         workspace_id=workspace_id,
         project_id=project_id,
         subproject_id=subproject_id,
         cursor=cursor,
-        limit=limit,
+        limit=bounded_limit,
     )
 
     total = 0
