@@ -7,8 +7,14 @@ The scan is repository-native on purpose: a third-party scanning action would
 add supply-chain surface to the one job whose whole point is trust, and its
 rules would be harder to audit than the ones in `secret_patterns`.
 
-It walks Git-tracked files only, so build output, caches and virtualenvs are
-out of scope by construction rather than by an exclusion list that drifts.
+It walks everything Git would consider part of the working tree — tracked
+files plus untracked ones that are not ignored — so build output, caches and
+virtualenvs stay out of scope by construction rather than by an exclusion list
+that drifts.
+
+Untracked files are included deliberately. A credential in a file that has not
+been staged yet is the case worth catching early, and scanning only the index
+would report it for the first time in CI, after the commit already exists.
 """
 from __future__ import annotations
 
@@ -34,14 +40,15 @@ SKIP_PREFIXES = ("dashboard-static/", "dashboard/dist/", "dashboard/dist-bff/", 
 MAX_FILE_BYTES = 2_000_000
 
 
-def tracked_files() -> list[str]:
+def scannable_files() -> list[str]:
+    """Tracked files plus untracked ones Git would not ignore."""
     result = subprocess.run(  # nosec B603 - fixed argv, shell disabled
-        ["git", "ls-files", "-z"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
         capture_output=True,
         check=True,
     )
-    return [name for name in result.stdout.decode("utf-8", "replace").split("\0") if name]
+    return sorted({name for name in result.stdout.decode("utf-8", "replace").split("\0") if name})
 
 
 def _should_scan(name: str) -> bool:
@@ -52,7 +59,7 @@ def _should_scan(name: str) -> bool:
 
 def scan_repository(names: list[str] | None = None) -> dict[str, list[Finding]]:
     findings: dict[str, list[Finding]] = {}
-    for name in names if names is not None else tracked_files():
+    for name in names if names is not None else scannable_files():
         if not _should_scan(name):
             continue
         path = ROOT / name
@@ -72,7 +79,7 @@ def scan_repository(names: list[str] | None = None) -> dict[str, list[Finding]]:
 def main() -> int:
     findings = scan_repository()
     if not findings:
-        print("Secret scan: no credentials found in tracked files.")
+        print("Secret scan: no credentials found in the working tree.")
         return 0
     total = sum(len(items) for items in findings.values())
     print(f"Secret scan: {total} finding(s) in {len(findings)} file(s).", file=sys.stderr)

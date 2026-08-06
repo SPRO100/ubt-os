@@ -206,3 +206,11 @@ history. Machine-readable current state is in
 - CI: `Committed secret scan` added to the security job; a test asserts the tracked repository is clean, so a future commit carrying a credential fails the build;
 - checks: 37 targeted tests; full local suite 818 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (148 files), bandit and `git diff --check` pass;
 - boundary: no external service, no credential, no network; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0083 — secret scan CI failure remediated
+
+- push CI `31104642891` and PR CI `31104664797` failed red on `3631120`: the scan flagged a detection fixture in its own test file;
+- root cause was in the verification, not the rule. `scan_repository` listed `git ls-files` only, so a brand-new unstaged test file was invisible to the local run and reported clean; CI saw it once the commit existed;
+- fixed the blind spot in the scanner rather than in the process: it now lists tracked files plus untracked ones Git would not ignore, so a credential in an unstaged file is caught before the commit instead of after it;
+- the two detection fixtures carry explicit markers, and a behavioural test writes a real unstaged file and asserts the scan reports it;
+- checks: 39 targeted tests; full local suite 820 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (148 files) and a dependency-free run all pass.

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from ubt_os.cli.secret_scan import _should_scan, scan_repository
+from ubt_os.cli.secret_scan import ROOT, _should_scan, scan_repository, scannable_files
 from ubt_os.secret_patterns import ALLOW_MARKER, redact, scan_text
 
 PRIVATE_KEY = "-----BEGIN RSA PRIVATE KEY-----"  # secret-scan: allow — detection fixture
@@ -45,7 +45,7 @@ def test_high_confidence_credentials_are_found(text: str, rule: str) -> None:
 
 
 def test_a_named_assignment_with_an_entropic_value_is_found() -> None:
-    findings = scan_text('API_KEY = "Xk7$mQ2vLp9wZr4T"')
+    findings = scan_text('API_KEY = "Xk7$mQ2vLp9wZr4T"')  # secret-scan: allow — detection fixture
     assert "named_credential_assignment" in {item.rule for item in findings}
 
 
@@ -145,6 +145,28 @@ def test_source_and_configuration_are_scanned(name: str) -> None:
 # --- the repository itself --------------------------------------------------
 
 
-def test_the_tracked_repository_contains_no_committed_credentials() -> None:
+def test_the_working_tree_contains_no_credentials() -> None:
     findings = scan_repository()
-    assert findings == {}, f"committed credentials found: {sorted(findings)}"
+    assert findings == {}, f"credentials found: {sorted(findings)}"
+
+
+def test_an_unstaged_file_is_scanned_before_it_is_ever_committed() -> None:
+    """Scanning only the index once let a fixture reach CI.
+
+    The file was new, so `git ls-files` did not list it and the local run
+    reported clean; the first report came from CI, after the commit existed.
+    """
+    scratch = ROOT / "unstaged_secret_probe.tmp.py"
+    scratch.write_text('API_KEY = "Xk7$mQ2vLp9wZr4T"\n', encoding="utf-8")  # secret-scan: allow — detection fixture
+    try:
+        assert scratch.name in scannable_files()
+        findings = scan_repository()
+        assert scratch.name in findings
+        assert findings[scratch.name][0].rule == "named_credential_assignment"
+    finally:
+        scratch.unlink()
+
+
+def test_ignored_paths_stay_out_of_the_listing() -> None:
+    listed = scannable_files()
+    assert not any(name.startswith(("node_modules/", "dashboard/dist/")) for name in listed)
