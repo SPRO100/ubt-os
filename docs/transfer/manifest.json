@@ -1,0 +1,67 @@
+{
+  "schema": "ubt-os-claude-handoff-1",
+  "repository": "SPRO100/ubt-os",
+  "branch": "codex/r06-control-surfaces-core",
+  "head_sha": "1a2abcfde36cecd334bd929b86bd9b40abdfb723",
+  "component_implementation_sha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
+  "base_integration_sha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "pull_request": {
+    "number": 76,
+    "url": "https://github.com/SPRO100/ubt-os/pull/76",
+    "state": "OPEN",
+    "draft": true,
+    "base": "codex/repository-first-core"
+  },
+  "ci": {
+    "push": "https://github.com/SPRO100/ubt-os/actions/runs/30933139789",
+    "pull_request": "https://github.com/SPRO100/ubt-os/actions/runs/30933142754",
+    "result": "success"
+  },
+  "phase": {
+    "milestone": "R6",
+    "e1": "PARTIAL_BLOCKED",
+    "e2": "DEFERRED_BY_OWNER",
+    "e3": "PENDING",
+    "e4": "PENDING",
+    "production_readiness": "NO-GO",
+    "next_milestone": "R7_BLOCKED"
+  },
+  "blocked_criteria": [
+    "R6-AC-08",
+    "R6-AC-09",
+    "R6-AC-10",
+    "R6-AC-14",
+    "R6-AC-15"
+  ],
+  "required_reading": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "UBT-OS-Codex-Spec-v3.0-2026-07-25.md",
+    "UBT-OS-Codex-Completion-Spec-v4.0-2026-07-27.md",
+    "docs/governance/repository-first-governing-spec.md",
+    "docs/governance/repository-first-roadmap.md",
+    "docs/governance/deferred-infrastructure-register.md",
+    "docs/governance/autonomous-ralph-loop-protocol.md",
+    "docs/governance/autonomous-execution-state.json",
+    "docs/completion/R6-completion-report.md",
+    "docs/completion/evidence/R6/manifest.json"
+  ],
+  "prohibited": [
+    "main merge",
+    "deploy or external infrastructure",
+    "credentials or secrets",
+    "real provider side effects",
+    "feature flag activation",
+    "paid resources",
+    "E2/E3/E4 claims from repository-only evidence",
+    "canonical specification changes",
+    "legacy deletion"
+  ],
+  "handoff_integrity": {
+    "secrets_included": false,
+    "credentials_included": false,
+    "production_data_included": false,
+    "external_side_effects": false,
+    "owner_acceptance_required": true
+  }
+}
