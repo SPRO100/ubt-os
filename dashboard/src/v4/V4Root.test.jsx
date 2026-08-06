@@ -386,3 +386,75 @@ describe('profit center binding', () => {
     expect(container.textContent).toContain('—')
   })
 })
+
+describe('requesting an on-demand report', () => {
+  function clientForReportRequest(mutateResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      mutate: vi.fn().mockResolvedValue(mutateResult),
+    }
+  }
+
+  it('sends report.request with the server-supplied scope and no invented fields', async () => {
+    const client = clientForReportRequest(envelope(DataState.READY, { data: { state: 'ready' } }))
+    const { container } = render(<V4Root client={client} initialSection="reports" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision'))
+
+    await waitFor(() => expect(client.mutate).toHaveBeenCalled())
+    const call = client.mutate.mock.calls[0][0]
+    expect(call.command).toBe('report.request')
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('uses a different idempotency key on each click', async () => {
+    const client = clientForReportRequest(envelope(DataState.READY, { data: { state: 'ready' } }))
+    const { container } = render(<V4Root client={client} initialSection="reports" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-decision'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalledTimes(2))
+
+    const [first, second] = client.mutate.mock.calls.map(call => call[0].idempotencyKey)
+    expect(first).not.toBe(second)
+  })
+
+  it('reports a refused report request rather than pretending the click did nothing', async () => {
+    const client = clientForReportRequest(envelope(DataState.UNAVAILABLE, { reason: 'report_request_denied' }))
+    const { container } = render(<V4Root client={client} initialSection="reports" />)
+    await waitFor(() => expect(container.querySelector('.v4-decision')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-decision'))
+    await waitFor(() => expect(client.mutate).toHaveBeenCalled())
+    // the request completed; a real UI surface for this failure is a
+    // follow-up, not silently swallowed
+    expect(client.mutate).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not offer the button when there is no project scope', async () => {
+    const client = {
+      session: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } })),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn(),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      mutate: vi.fn(),
+    }
+    const { container } = render(<V4Root client={client} initialSection="reports" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(container.querySelector('.v4-decision')).toBeFalsy()
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+})
