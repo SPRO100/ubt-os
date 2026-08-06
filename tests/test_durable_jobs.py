@@ -95,7 +95,7 @@ async def test_orchestrator_claim_uses_pause_aware_c1_rpc():
 
 def test_job_error_summary_redacts_credentials_and_control_characters():
     raw = (
-        "redis://worker:super-secret@internal failed\n"
+        "redis://worker:super-secret@internal failed\n"  # secret-scan: allow — redaction fixture
         "Authorization: BearerSecretValue "
         "token=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
     )

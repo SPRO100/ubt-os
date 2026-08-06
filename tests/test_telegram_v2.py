@@ -175,7 +175,7 @@ def test_update_parser_rejects_invalid_ids_and_ignores_non_text_updates():
 def test_sanitizer_removes_secret_shaped_values():
     text = sanitize_telegram_text(
         "api_key=private-value Authorization: Bearer abcdefghijklmnop "
-        "https://user:password@example.com/path"
+        "https://user:password@example.com/path"  # secret-scan: allow — redaction fixture
     )
     assert "private-value" not in text
     assert "abcdefghijklmnop" not in text

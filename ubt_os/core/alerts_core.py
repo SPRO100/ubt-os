@@ -24,6 +24,19 @@ from typing import Protocol
 
 from ubt_os.api.money_contracts import Money, compare_costs
 from ubt_os.core.control_surfaces_core import MAX_IDENTIFIER_LENGTH
+from ubt_os.secret_patterns import redact
+
+__all__ = [
+    "Alert",
+    "AlertCore",
+    "AlertKind",
+    "AlertRejected",
+    "AlertSeverity",
+    "AlertSinkPort",
+    "DeliveryClass",
+    "RecordingAlertSink",
+    "redact",
+]
 
 
 class AlertKind(StrEnum):
@@ -59,24 +72,6 @@ _ALWAYS_IMMEDIATE = frozenset(
     {AlertKind.AUTO_PAUSE, AlertKind.AUTH_FAILURE, AlertKind.BACKUP_FAILURE, AlertKind.POLICY_CONFLICT}
 )
 
-_REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # order matters: URL credentials before the generic key/value rule
-    (re.compile(r"([a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@"), r"\1[redacted]@"),
-    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE), "Bearer [redacted]"),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "[redacted-jwt]"),
-    (re.compile(r"\b(?:sk|pk|rk|sb)[_-][A-Za-z0-9_-]{12,}"), "[redacted-key]"),
-    (
-        re.compile(
-            r"\b([A-Za-z_]*(?:token|secret|password|passwd|api[_-]?key|apikey|authorization)[A-Za-z_]*)"
-            r"\s*[=:]\s*\"?'?([^\s\"',;]+)",
-            re.IGNORECASE,
-        ),
-        r"\1=[redacted]",
-    ),
-    # long opaque blobs are treated as credentials even when unlabelled
-    (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), "[redacted-digest]"),
-)
-
 MAX_REASON_LENGTH = 500
 MAX_DETAIL_LENGTH = 2000
 
@@ -86,14 +81,6 @@ _CREDENTIAL_LABEL = re.compile(
     re.IGNORECASE,
 )
 _MEANINGLESS = re.compile(r"[\W_]+", re.UNICODE)
-
-
-def redact(text: str) -> str:
-    """Strip anything that looks like a credential from operator-facing text."""
-    cleaned = text
-    for pattern, replacement in _REDACTIONS:
-        cleaned = pattern.sub(replacement, cleaned)
-    return cleaned
 
 
 def _carries_meaning(reason: str) -> bool:
