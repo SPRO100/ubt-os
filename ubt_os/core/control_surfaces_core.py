@@ -299,6 +299,18 @@ class ControlSurfaceEngine:
     def _save_thread(self, key: str, thread: _Thread) -> None:
         self._store.write(Partition.THREAD, key, _encode_thread(thread))
 
+    def is_paused(self, workspace_id: str) -> bool:
+        """Whether a workspace-wide emergency pause is in force."""
+        document = self._store.read(Partition.WORKSPACE_PAUSE, _key(workspace_id))
+        return bool(document and document.get("paused"))
+
+    def _set_paused(self, workspace_id: str, *, paused: bool, actor: str, action: str) -> None:
+        self._store.write(
+            Partition.WORKSPACE_PAUSE,
+            _key(workspace_id),
+            {"paused": paused, "actor": actor, "action": action},
+        )
+
     def _active_context(self, scope_key: str) -> WorkspaceContext | None:
         document = self._store.read(Partition.ACTIVE_CONTEXT, scope_key)
         return _decode_context(document["context"]) if document is not None else None
@@ -318,6 +330,11 @@ class ControlSurfaceEngine:
 
     def _authorized(self, identity: Identity, context: WorkspaceContext) -> bool:
         return identity.authenticated and identity.server_verified and context.project_id in identity.project_ids
+
+    #: Approving one of these puts the workspace into emergency pause.
+    _PAUSING_ACTIONS = frozenset({"orchestrator.pause", "orchestrator.stop"})
+    #: The only action that may be proposed or approved while paused.
+    _RESUME_ACTION = "orchestrator.resume"
 
     # proposal roles are intentionally broader than approval roles.  Editors
     # may prepare proposals, but may never make final decisions.
@@ -402,6 +419,9 @@ class ControlSurfaceEngine:
                 return self._reject(surface, request_id, "unregistered_action", "action type is not in the closed registry")
             if identity.role not in policy[0]:
                 return self._reject(surface, request_id, "proposal_forbidden", "role cannot create this proposal")
+            # A pause that still lets work be proposed is not a pause.
+            if action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
+                return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
             action_id = hashlib.sha256(f"{identity.user_id}:{request_id}".encode()).hexdigest()[:24]
             proposal = ActionProposal(action_id, context, action_type, "owner policy review required", True, confirmation_token=self._token(action_id, context.version), risk=policy[2])
             thread.actions[action_id] = proposal
@@ -416,9 +436,16 @@ class ControlSurfaceEngine:
             policy = self._ACTION_POLICIES.get(action.action_type)
             if policy is None or identity.role not in policy[1]:
                 return self._reject(surface, request_id, "approval_forbidden", "only owner or admin may approve")
+            if action.action_type != self._RESUME_ACTION and self.is_paused(context.workspace_id):
+                return self._reject(surface, request_id, "workspace_paused", "workspace is under emergency pause")
             approved = replace(action, state=Lifecycle.APPROVED)
             thread.actions[action.action_id] = approved
             self._save_thread(thread_key, thread)
+            # The approval is what takes effect; a proposal never pauses.
+            if action.action_type in self._PAUSING_ACTIONS:
+                self._set_paused(context.workspace_id, paused=True, actor=identity.user_id, action=action.action_type)
+            elif action.action_type == self._RESUME_ACTION:
+                self._set_paused(context.workspace_id, paused=False, actor=identity.user_id, action=action.action_type)
             return SurfaceResponse(surface, Lifecycle.APPROVED, context=context, action=approved, trace_id=trace)
         if command == "report.request":
             period = report_period or ReportPeriod.ON_DEMAND
