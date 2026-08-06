@@ -1,0 +1,132 @@
+"""Legacy-to-canonical parity matrix.
+
+The point of the matrix is that the distance to cutover stays countable. The
+test that matters most parses the legacy server and fails when a route has no
+entry — a matrix maintained by hand would drift silently, and drift is exactly
+what a cutover checklist cannot survive.
+"""
+from __future__ import annotations
+
+import pytest
+
+from ubt_os.core.parity_matrix import (
+    MAIN,
+    PARITY_MATRIX,
+    ParityEntry,
+    ParityRejected,
+    ParityStatus,
+    cutover_blockers,
+    declared_legacy_routes,
+    summary,
+    undeclared_routes,
+)
+
+
+# --- the matrix tracks the server it describes ------------------------------
+
+
+def test_every_legacy_route_has_an_entry() -> None:
+    missing = sorted(undeclared_routes())
+    assert missing == [], f"legacy routes with no parity entry: {missing}"
+
+
+def test_the_matrix_describes_no_route_that_does_not_exist() -> None:
+    stale = sorted(set(PARITY_MATRIX) - declared_legacy_routes())
+    assert stale == [], f"parity entries for routes the server no longer has: {stale}"
+
+
+def test_route_extraction_reads_the_real_server() -> None:
+    routes = declared_legacy_routes()
+    assert MAIN.exists()
+    # a handful of anchors that must be present for the parse to be trusted
+    for anchor in ("/run/nutra", "/health/live", "/publish/direct", "/metrics"):
+        assert anchor in routes
+
+
+def test_route_extraction_survives_reformatting() -> None:
+    """AST parsing, not text matching: layout changes must not lose a route."""
+    reformatted = (
+        "def do_POST(self):\n"
+        "    routes = {\n"
+        '        "/run/nutra":\n'
+        "            self._run_nutra,\n"
+        '        "/publish/direct": self._publish,\n'
+        "    }\n"
+        "def do_GET(self):\n"
+        '    if clean_path == "/metrics":\n'
+        "        pass\n"
+    )
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as directory:
+        scratch = Path(directory) / "fake_main.py"
+        scratch.write_text(reformatted, encoding="utf-8")
+        assert declared_legacy_routes(scratch) == frozenset({"/run/nutra", "/publish/direct", "/metrics"})
+
+
+# --- proven cannot be declared ----------------------------------------------
+
+
+def test_proven_requires_a_successor_and_evidence() -> None:
+    with pytest.raises(ParityRejected):
+        ParityEntry("/x", ParityStatus.PROVEN, successor="POST /api/v1/x")
+    with pytest.raises(ParityRejected):
+        ParityEntry("/x", ParityStatus.PROVEN, evidence="tests/test_x.py")
+
+
+def test_partial_and_planned_require_a_named_successor() -> None:
+    for status in (ParityStatus.PARTIAL, ParityStatus.PLANNED):
+        with pytest.raises(ParityRejected):
+            ParityEntry("/x", status)
+
+
+def test_legacy_only_must_not_name_a_successor() -> None:
+    """Naming one would imply a plan that does not exist."""
+    with pytest.raises(ParityRejected):
+        ParityEntry("/x", ParityStatus.LEGACY_ONLY, successor="POST /api/v1/x")
+
+
+def test_a_valid_proven_entry_is_accepted() -> None:
+    entry = ParityEntry("/x", ParityStatus.PROVEN, successor="POST /api/v1/x", evidence="tests/test_x.py")
+    assert entry.blocks_cutover is False
+
+
+# --- the matrix is honest about the distance --------------------------------
+
+
+def test_every_evidence_reference_points_at_a_file_that_exists() -> None:
+    """A non-empty string is not evidence.
+
+    The first draft of this matrix cited two test files that did not exist;
+    checking only that the field was populated let the fabrication through.
+    """
+    root = MAIN.resolve().parents[1]
+    for entry in PARITY_MATRIX.values():
+        if entry.evidence:
+            assert (root / entry.evidence).is_file(), f"{entry.legacy_route}: missing {entry.evidence}"
+
+
+def test_every_declared_proven_entry_carries_evidence() -> None:
+    for entry in PARITY_MATRIX.values():
+        if entry.status is ParityStatus.PROVEN:
+            assert entry.evidence, entry.legacy_route
+
+
+def test_unreconciled_routes_are_reported_as_cutover_blockers() -> None:
+    blockers = cutover_blockers()
+    assert blockers, "a matrix with no blockers would mean cutover is ready"
+    assert all(entry.blocks_cutover for entry in blockers)
+
+
+def test_most_of_the_legacy_surface_is_still_unreconciled() -> None:
+    """Recorded as a fact, not a target: this is the real cutover distance."""
+    counts = summary()
+    assert counts[ParityStatus.PROVEN] < counts[ParityStatus.LEGACY_ONLY] + counts[ParityStatus.PLANNED]
+    assert sum(counts.values()) == len(PARITY_MATRIX)
+
+
+def test_no_entry_claims_proven_without_a_canonical_successor_path() -> None:
+    for entry in PARITY_MATRIX.values():
+        if entry.status is ParityStatus.PROVEN:
+            assert entry.successor and "/api/v1" in entry.successor, entry.legacy_route

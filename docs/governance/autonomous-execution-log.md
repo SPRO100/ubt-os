@@ -239,3 +239,15 @@ history. Machine-readable current state is in
 - the graph is kept honest by deriving its expected coverage from `FeatureFlags` rather than repeating a list, so a flag added on one side only fails the test instead of surfacing at cutover;
 - checks: 24 targeted tests; full local suite 875 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (150 files), the secret scan and `git diff --check` pass;
 - boundary: no I/O, no vendor, no flag actually enabled; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
+
+## ARL-0086 — flag graph merged; legacy-to-canonical parity matrix (R9)
+
+- flag dependency graph PR #81 merged into `codex/repository-first-core` as `dfee80518b8f7be557053371f1b151e4ef716554`; exact-head push and PR CI green on `0746934`;
+- new integration HEAD `dfee805` is the base; branch `codex/parity-matrix`;
+- scope: `ubt_os/core/parity_matrix.py` — every legacy webhook route mapped to its canonical successor with a status, plus cutover blockers and a summary;
+- the legacy route list is parsed from `main.py` with `ast` rather than copied: importing would pull the whole server and a regular expression would drift the first time the dict literal is reformatted. A route added without a matrix entry now fails a test instead of surfacing during the cutover it was meant to be part of;
+- `PROVEN` follows the maturity-registry discipline: it requires a named canonical successor and a recorded evidence reference, and `LEGACY_ONLY` may not name a successor because doing so would imply a plan that does not exist;
+- the recorded picture is deliberately unflattering and is asserted as a fact: of 30 legacy routes, 2 proven, 2 partial, 12 planned, 14 legacy-only. That distance is the point of the module;
+- self-review caught a fabrication in the first draft: both `PROVEN` entries cited test files that do not exist, and the test only checked that the evidence field was populated. Evidence references are now verified to point at real files, and the corrected citations are `tests/test_api_gateway.py`;
+- checks: 13 targeted tests; full local suite 888 passed, 16 skipped, 1 pre-existing environment-only failure; ruff, mypy (151 files), the secret scan and `git diff --check` pass;
+- boundary: no I/O beyond reading the repository's own source, no vendor; E2/E3/E4 remain unpassed and production readiness remains NO-GO.
