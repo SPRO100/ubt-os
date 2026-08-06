@@ -15,6 +15,7 @@ const LIFECYCLE_LABELS = {
   [ActionLifecycle.PROPOSED]: 'Предложено',
   [ActionLifecycle.APPROVED]: 'Одобрено',
   [ActionLifecycle.REJECTED]: 'Отклонено',
+  [ActionLifecycle.REVISION_REQUESTED]: 'На доработке',
   [ActionLifecycle.RETRYABLE]: 'Повтор возможен',
   [ActionLifecycle.DLQ]: 'В очереди разбора',
   [ActionLifecycle.DUPLICATE]: 'Дубликат',
