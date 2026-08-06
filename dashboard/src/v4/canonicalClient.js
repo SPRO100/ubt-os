@@ -20,6 +20,9 @@ const ROUTES = Object.freeze({
   projection: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  reports: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/reports` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -123,6 +126,31 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       if (result.state !== DataState.READY) return result
       if (result.data.declared !== true) {
         return envelope(DataState.EMPTY, { reason: 'nothing_declared', traceId: result.traceId })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { items: result.data.items || [] },
+      })
+    },
+
+    /**
+     * Read one project's reports.
+     *
+     * A refused read is `unavailable`, never an empty list: "no reports were
+     * produced" says something about the system, and "you may not see them"
+     * says something about the caller.
+     */
+    async reports({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'reports require a workspace and a project')
+      }
+      const result = await request(ROUTES.reports(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
       }
       return envelope(DataState.READY, {
         traceId: result.traceId,

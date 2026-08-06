@@ -10,6 +10,7 @@ from ubt_os.api.control_surface_contracts import (
     ControlSurfaceMutationRequest,
     ControlSurfaceMutationResponse,
     ControlSurfaceProjectionResponse,
+    ControlSurfaceReportsResponse,
 )
 from ubt_os.api.dependencies import require_dashboard_session, require_new_api_enabled, require_trusted_origin
 from ubt_os.api.errors import trace_id_for
@@ -47,6 +48,39 @@ async def projection(
             error_message="server authorization resolver is unavailable",
         )
     return await resolver.project(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.get("/reports", response_model=ControlSurfaceReportsResponse)
+async def reports(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ControlSurfaceReportsResponse:
+    """Return one project's reports, or refuse plainly.
+
+    Fails closed exactly like the projection: no resolver means
+    `authorized=False`, not an empty report list. An empty list reads as
+    "no reports were produced", which is a claim about the system rather
+    than about the caller's access.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "reports"):
+        return ControlSurfaceReportsResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.reports(
         workspace_id=str(workspace_id),
         project_id=project_id,
         auth_user=user,

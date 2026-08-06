@@ -12,7 +12,12 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from ubt_os.api.app import create_app
-from ubt_os.api.control_surface_contracts import ControlSurfaceProjectionResponse, ProjectedAction
+from ubt_os.api.control_surface_contracts import (
+    ControlSurfaceProjectionResponse,
+    ControlSurfaceReportsResponse,
+    ProjectedAction,
+    ProjectedReport,
+)
 from ubt_os.api.dependencies import require_dashboard_session
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.core.control_surfaces_core import (
@@ -23,6 +28,7 @@ from ubt_os.core.control_surfaces_core import (
     Surface,
     WorkspaceContext,
 )
+from ubt_os.core.reporting_core import ReportPeriod
 from ubt_os.services.health import DependencyHealth
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
@@ -283,3 +289,89 @@ def test_a_refused_projection_carries_no_permissions() -> None:
 
     assert body["authorized"] is False
     assert body["permissions"] == []
+
+
+# --- reports -----------------------------------------------------------------
+
+
+class _ReportResolver(_EngineResolver):
+    async def reports(
+        self, *, workspace_id: str, project_id: str, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceReportsResponse:
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        context = WorkspaceContext(workspace_id, project_id, None, 1)
+        view = self.engine.rendered_reports(identity=identity, context=context)
+        return ControlSurfaceReportsResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            items=tuple(
+                ProjectedReport(
+                    report_id=pair.report_id,
+                    period=str(pair.concise.period),
+                    framing=str(pair.concise.framing),
+                    headline=pair.concise.headline,
+                    lines=pair.concise.lines,
+                    explained_lines=pair.explained.lines,
+                    uncertainty=pair.concise.uncertainty,
+                )
+                for pair in view.items
+            ),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+REPORTS_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/reports"
+
+
+def test_reports_without_a_resolver_deny_rather_than_look_empty() -> None:
+    """"No reports produced" is a claim about the system, not about access."""
+    with _client() as client:
+        body = client.get(f"{REPORTS_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["items"] == []
+
+
+def test_a_projection_only_resolver_does_not_serve_reports() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_EngineResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{REPORTS_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_reports_carry_both_forms_of_every_entry() -> None:
+    engine = ControlSurfaceEngine()
+    identity = Identity.server_principal("user-1", Role.OWNER, frozenset({"project-a"}))
+    context = WorkspaceContext(WORKSPACE, "project-a", None, 1)
+    engine.dispatch(
+        surface=Surface.BROWSER,
+        identity=identity,
+        context=context,
+        command="report.request",
+        report_period=ReportPeriod.DAILY,
+        request_id="rep-api-1",
+    )
+
+    with _client(_ReportResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{REPORTS_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is True
+    entry = body["items"][0]
+    assert entry["headline"]
+    assert entry["lines"] and entry["explained_lines"]
+    assert len(entry["explained_lines"]) >= len(entry["lines"])
+
+
+def test_reports_outside_the_callers_scope_are_refused() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_ReportResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{REPORTS_URL}?project_id=project-secret", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"
+    assert body["items"] == []

@@ -39,7 +39,6 @@ const UNSERVED_KEYS = [
   'economics',
   'attribution',
   'rounding',
-  'reports',
   'capabilities',
 ]
 
@@ -56,6 +55,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [dependencies, setDependencies] = useState(null)
   const [projection, setProjection] = useState(null)
   const [integrations, setIntegrations] = useState(null)
+  const [reports, setReports] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -72,7 +72,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (!scope) {
       // No server-supplied scope is not the same as an empty project: say
       // which, rather than showing a queue that looks reassuringly clear.
-      setProjection(envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }))
+      const unscoped = envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' })
+      setProjection(unscoped)
+      setReports(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -85,6 +87,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setProjection(envelope(DataState.ERROR, { reason: 'projection_failed' }))
+      })
+
+    canonical
+      .reports({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setReports(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setReports(envelope(DataState.ERROR, { reason: 'reports_failed' }))
       })
     return () => {
       active = false
@@ -223,8 +235,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       permissions: view ? view.permissions || [] : null,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
+      reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations])
+  }, [session, dependencies, projection, integrations, reports])
 
   const handlers = useMemo(() => {
     // No scope means no decision can be addressed to a project, so the
