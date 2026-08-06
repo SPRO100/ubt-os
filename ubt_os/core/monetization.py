@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ubt_os.api.money_contracts import Money, compare_costs
+from ubt_os.core.money_rounding import RoundingPolicy, apply_share
 
 
 class MonetizationModelKey(StrEnum):
@@ -65,6 +66,11 @@ class CalculationResult:
     profit: Money | None = None
     reason: str | None = None
     source_event_id: str | None = None
+    #: What rounding discarded, when the calculation was not exact. A share of
+    #: 33.33% is not a whole number of minor units, and a result that reports
+    #: only the rounded figure hides the difference instead of accounting for
+    #: it. `None` means the calculation was exact.
+    rounding_note: str | None = None
 
 
 _SPECS = {
@@ -90,8 +96,12 @@ def _spec(key: MonetizationModelKey) -> MonetizationModelSpec:
 class MonetizationRegistry:
     """Closed, versioned registry; providers cannot add model semantics."""
 
-    def __init__(self, *, test_only: bool = False) -> None:
+    def __init__(self, *, test_only: bool = False, rounding_policy: RoundingPolicy = RoundingPolicy.FLOOR) -> None:
         self.test_only = test_only
+        #: Chosen explicitly rather than implied by an operator. FLOOR is the
+        #: default because it is what this registry already did; the owner can
+        #: change it before real financial operation without a code change.
+        self.rounding_policy = rounding_policy
         self._models = {key.value: _spec(key) for key in _SPECS}
 
     @property
@@ -154,17 +164,22 @@ class MonetizationRegistry:
                 if impressions < 1000:
                     return self._partial("impressions_below_cpm_unit", source_event_id)
             revenue = Money(amount=event.unit_amount.amount * multiplier, scale=event.unit_amount.scale, currency=event.unit_amount.currency)
+        rounding_note: str | None = None
         if spec.calculation_kind == "revenue_share":
             if event.share_bps is None or not 0 <= event.share_bps <= 10_000:
                 return self._partial("share_rate_missing", source_event_id)
             assert revenue is not None
-            revenue = Money(amount=revenue.amount * event.share_bps // 10_000, scale=revenue.scale, currency=revenue.currency)
+            # Same arithmetic as before — FLOOR keeps every existing number —
+            # but the remainder is now reported instead of vanishing.
+            share = apply_share(revenue, event.share_bps, policy=self.rounding_policy)
+            revenue = share.amount
+            rounding_note = share.remainder_note
         profit = None
         if spec.calculation_kind == "margin" and revenue is not None and event.cost is not None:
             if revenue.scale != event.cost.scale:
                 return self._partial("mixed_scale_requires_normalization", source_event_id)
             profit = Money(amount=revenue.amount - event.cost.amount, scale=revenue.scale, currency=revenue.currency)
-        return CalculationResult(CalculationStatus.CALCULATED, revenue=revenue, cost=event.cost, profit=profit, source_event_id=source_event_id)
+        return CalculationResult(CalculationStatus.CALCULATED, revenue=revenue, cost=event.cost, profit=profit, source_event_id=source_event_id, rounding_note=rounding_note)
 
 
 PRODUCTION_MONETIZATION_REGISTRY = MonetizationRegistry()
