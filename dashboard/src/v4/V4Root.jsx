@@ -28,14 +28,15 @@ const UNSERVED_KEYS = [
   'recommendation',
   'alerts',
   'audit',
-  'calendar',
-  'knowledge',
   'gaps',
   'conflicts',
   'brainRuns',
   'rounding',
   'capabilities',
 ]
+
+/** Nothing searched yet reads as "no records", the same as a real empty result -- never as an error or an outage. */
+const NO_KNOWLEDGE_SEARCH_YET = envelope(DataState.READY, { data: { items: [] } })
 
 /** Commands the decision controls may send. Closed on purpose. */
 const DECISION_COMMANDS = Object.freeze({
@@ -53,7 +54,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [reports, setReports] = useState(null)
   const [fleet, setFleet] = useState(null)
   const [pipeline, setPipeline] = useState(null)
+  const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
+  const [knowledgeSearch, setKnowledgeSearch] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -75,6 +78,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setReports(unscoped)
       setFleet(unscoped)
       setPipeline(unscoped)
+      setCalendar(unscoped)
       setProfitCenter(unscoped)
       return undefined
     }
@@ -118,6 +122,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setPipeline(envelope(DataState.ERROR, { reason: 'pipeline_failed' }))
+      })
+
+    canonical
+      .calendar({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setCalendar(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setCalendar(envelope(DataState.ERROR, { reason: 'calendar_failed' }))
       })
 
     canonical
@@ -218,6 +232,26 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Search Project Brain's verified knowledge for this project.
+   *
+   * Unlike the other reads, nothing is fetched until the operator asks: the
+   * server has no "list everything" read here, only a search, so there is
+   * no honest default page to show before a query exists.
+   */
+  const searchKnowledge = useMemo(() => {
+    if (!scope) return null
+    return async query => {
+      setKnowledgeSearch(envelope(DataState.LOADING))
+      try {
+        const result = await canonical.knowledgeSearch({ ...scope, query })
+        setKnowledgeSearch(result)
+      } catch (error) {
+        setKnowledgeSearch(envelope(DataState.ERROR, { reason: (error && error.code) || 'knowledge_search_failed' }))
+      }
+    }
+  }, [canonical, scope])
+
   useEffect(() => {
     const controller = new AbortController()
     let active = true
@@ -311,6 +345,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           ? envelope(DataState.READY, { traceId: fleet.traceId, data: fleet.data.summary || {} })
           : fleet || NOT_YET_SERVED,
       pipeline: pipeline || NOT_YET_SERVED,
+      calendar: calendar || NOT_YET_SERVED,
+      knowledge: knowledgeSearch || NO_KNOWLEDGE_SEARCH_YET,
       economics:
         profitCenter && profitCenter.state === DataState.READY
           ? envelope(DataState.READY, {
@@ -333,19 +369,21 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       integrations: integrations || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, reports, fleet, pipeline, profitCenter])
+  }, [session, dependencies, projection, integrations, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch])
 
   const handlers = useMemo(() => {
+    const base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
-    if (!decide) return {}
+    if (!decide) return base
     return {
+      ...base,
       onApprove: item => decide('approve', item),
       onRevise: (item, note) => decide('revise', item, note),
       onReject: item => decide('reject', item),
       onRequestReport: requestReport,
     }
-  }, [decide, requestReport])
+  }, [decide, requestReport, searchKnowledge])
 
   return (
     <CanonicalV4App

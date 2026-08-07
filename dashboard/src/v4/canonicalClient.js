@@ -32,6 +32,9 @@ const ROUTES = Object.freeze({
   calendar: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/calendar` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  knowledgeSearch: (workspaceId, projectId, query) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/knowledge/search` +
+    `?query=${encodeURIComponent(query)}`,
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -251,6 +254,32 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { slots: result.data.slots || [] },
+      })
+    },
+
+    /**
+     * Search one project's verified knowledge.
+     *
+     * Unlike the control-surface reads, this hits the mature, separately
+     * gated Project Brain API (`ProjectBrainStore`) directly -- it is not a
+     * projection assembled from repository-only Core objects, and it has no
+     * "list everything" read, only a search. A query shorter than two
+     * characters is rejected before any request is made, matching the
+     * server's own bound.
+     */
+    async knowledgeSearch({ workspaceId, projectId, query, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'knowledge search requires a workspace and a project')
+      }
+      const trimmed = (query || '').trim()
+      if (trimmed.length < 2) {
+        throw new CanonicalClientError('invalid_request', 'knowledge search requires a query of at least two characters')
+      }
+      const result = await request(ROUTES.knowledgeSearch(workspaceId, projectId, trimmed), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { items: result.data.items || [] },
       })
     },
 

@@ -10,19 +10,53 @@
  * Conflicts are shown unresolved. Picking a winner silently would turn a
  * disagreement between sources into a fact.
  */
+import { useState } from 'react'
 import { Envelope } from '../states'
 import { Card, Empty } from '../ui'
 
+/**
+ * `KnowledgeStatus` from the Project Brain API (`candidate`/`active`/
+ * `verified`/`rejected`) -- not the richer vocabulary an earlier revision of
+ * this screen assumed. That vocabulary belonged to `project_brain_core.py`,
+ * a second, less mature engine for the same data this screen never actually
+ * reads; wiring this screen to the real, separately-gated `ProjectBrainStore`
+ * meant matching its real states instead.
+ */
 const STATE_LABELS = Object.freeze({
-  accepted: 'Принято',
-  changed: 'Изменилось',
-  pending: 'Ожидает проверки',
+  candidate: 'Ожидает проверки',
+  active: 'Действует',
+  verified: 'Принято',
   rejected: 'Отклонено',
-  superseded: 'Заменено',
-  conflict: 'Конфликт',
 })
 
-export default function ProjectBrain({ knowledge = null, gaps = null, conflicts = null, runs = null }) {
+function KnowledgeSearch({ onSearchKnowledge }) {
+  const [query, setQuery] = useState('')
+  if (!onSearchKnowledge) return null
+  return (
+    <form
+      className="v4-thread__composer"
+      onSubmit={event => {
+        event.preventDefault()
+        if (query.trim().length >= 2) onSearchKnowledge(query.trim())
+      }}
+    >
+      <input
+        className="v4-thread__input"
+        type="search"
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        placeholder="Искать в знаниях проекта…"
+        aria-label="Поиск по знаниям проекта"
+        minLength={2}
+      />
+      <button type="submit" className="v4-thread__send" disabled={query.trim().length < 2}>
+        Искать
+      </button>
+    </form>
+  )
+}
+
+export default function ProjectBrain({ knowledge = null, gaps = null, conflicts = null, runs = null, onSearchKnowledge = null }) {
   return (
     <div className="v4-grid">
       <Card title="Пробелы в знаниях" hint="То, чего система не знает">
@@ -68,11 +102,12 @@ export default function ProjectBrain({ knowledge = null, gaps = null, conflicts 
         </Envelope>
       </Card>
 
-      <Card title="Знания проекта" wide hint="Источник и свежесть указаны для каждой записи">
+      <Card title="Знания проекта" wide hint="Поиск по подтверждённым знаниям; источник и свежесть указаны для каждой записи">
+        <KnowledgeSearch onSearchKnowledge={onSearchKnowledge} />
         <Envelope value={knowledge}>
           {data => {
             const items = (data && data.items) || []
-            if (!items.length) return <Empty>Записей нет.</Empty>
+            if (!items.length) return <Empty>{onSearchKnowledge ? 'Ничего не найдено.' : 'Записей нет.'}</Empty>
             return (
               <div className="v4-table-wrap">
                 <table className="v4-table">
@@ -87,12 +122,15 @@ export default function ProjectBrain({ knowledge = null, gaps = null, conflicts 
                   </thead>
                   <tbody>
                     {items.map(item => (
-                      <tr key={item.candidate_id}>
-                        <td style={{ whiteSpace: 'normal' }}>{item.summary}</td>
-                        <td>{STATE_LABELS[item.state] || item.state}</td>
+                      <tr key={item.id}>
+                        <td style={{ whiteSpace: 'normal' }}>{item.title}</td>
+                        <td>
+                          {STATE_LABELS[item.status] || item.status}
+                          {item.conflict_status ? ` · ${item.conflict_status}` : ''}
+                        </td>
                         <td>{item.confidence ?? '—'}</td>
-                        <td>{item.source_ref || '—'}</td>
-                        <td>{item.observed_at || '—'}</td>
+                        <td>{item.source_title || item.source_reference || '—'}</td>
+                        <td>{item.captured_at || '—'}</td>
                       </tr>
                     ))}
                   </tbody>

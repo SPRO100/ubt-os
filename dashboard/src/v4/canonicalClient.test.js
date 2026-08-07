@@ -294,6 +294,44 @@ describe('calendar read', () => {
   })
 })
 
+describe('knowledge search', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  it('escapes both identifiers and the query in the route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { items: [], sources_included: true }))
+    await createCanonicalClient({ fetchImpl }).knowledgeSearch({ ...SCOPE, query: 'a b&c' })
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/api/v1/workspaces/workspace-1/projects/project-1/knowledge/search?query=a%20b%26c',
+    )
+  })
+
+  it('trims the query before sending it', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { items: [] }))
+    await createCanonicalClient({ fetchImpl }).knowledgeSearch({ ...SCOPE, query: '  term  ' })
+    expect(fetchImpl.mock.calls[0][0]).toContain('query=term')
+  })
+
+  it('rejects a query shorter than two characters without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.knowledgeSearch({ ...SCOPE, query: 'a' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.knowledgeSearch({ ...SCOPE, query: '  ' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a denied search as unavailable via the generic error path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error_code: 'workspace_role_denied' }))
+    const result = await createCanonicalClient({ fetchImpl }).knowledgeSearch({ ...SCOPE, query: 'term' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_role_denied')
+  })
+
+  it('requires a full scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.knowledgeSearch({ workspaceId: 'w', query: 'term' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+})
+
 describe('profit center read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

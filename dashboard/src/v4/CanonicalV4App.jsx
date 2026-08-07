@@ -94,6 +94,7 @@ export default function CanonicalV4App({
               gaps={pick('gaps')}
               conflicts={pick('conflicts')}
               runs={pick('brainRuns')}
+              onSearchKnowledge={handlers.onSearchKnowledge || null}
             />
           ) : null}
 

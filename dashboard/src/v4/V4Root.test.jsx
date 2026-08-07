@@ -20,6 +20,7 @@ function clientWith({ session, projection = null, health = null }) {
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
     profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
   }
 }
@@ -172,6 +173,7 @@ describe('sending a decision', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
@@ -233,6 +235,7 @@ describe('sending a decision', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn(),
     }
@@ -253,6 +256,7 @@ describe('account fleet binding', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     }
   }
@@ -289,7 +293,7 @@ describe('account fleet binding', () => {
 })
 
 describe('content pipeline binding', () => {
-  function clientWithPipeline(pipelineResult) {
+  function clientWithPipeline(pipelineResult, calendarResult = envelope(DataState.READY, { data: { slots: [] } })) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
@@ -298,6 +302,7 @@ describe('content pipeline binding', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
+      calendar: vi.fn().mockResolvedValue(calendarResult),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     }
   }
@@ -322,10 +327,37 @@ describe('content pipeline binding', () => {
     expect(container.textContent).not.toContain('В конвейере пусто')
   })
 
-  it('leaves the calendar reporting no canonical endpoint rather than inventing fields', async () => {
-    const client = clientWithPipeline(envelope(DataState.READY, { data: { items: [], by_stage: {} } }))
+  it('shows a scheduled slot from one calendar read', async () => {
+    const client = clientWithPipeline(
+      envelope(DataState.READY, { data: { items: [], by_stage: {} } }),
+      envelope(DataState.READY, {
+        data: {
+          slots: [
+            {
+              slot_id: 'slot-1',
+              account_id: 'acc-1',
+              scheduled_at: '2026-08-07T12:00:00Z',
+              platform: 'tiktok',
+              artifact_id: 'art-1',
+              state: 'scheduled',
+            },
+          ],
+        },
+      }),
+    )
     const { container } = render(<V4Root client={client} initialSection="content" />)
-    await waitFor(() => expect(container.textContent).toContain('no_canonical_endpoint'))
+    await waitFor(() => expect(container.textContent).toContain('acc-1'))
+    expect(container.textContent).toContain('tiktok')
+  })
+
+  it('reports a refused calendar read instead of an empty schedule', async () => {
+    const client = clientWithPipeline(
+      envelope(DataState.READY, { data: { items: [], by_stage: {} } }),
+      envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="content" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+    expect(container.textContent).not.toContain('Запланированных публикаций нет')
   })
 })
 
@@ -339,6 +371,7 @@ describe('profit center binding', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
     }
   }
@@ -397,6 +430,7 @@ describe('requesting an on-demand report', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
@@ -447,6 +481,7 @@ describe('requesting an on-demand report', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn(),
     }
