@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from ubt_os.core.failure_model import (
+    Capability,
     ComponentContract,
     DegradationPolicy,
     DependencyState,
@@ -217,3 +218,67 @@ def test_the_module_names_no_metrics_backend() -> None:
     source = Path("ubt_os/core/failure_model.py").read_text(encoding="utf-8").lower()
     for vendor in ("prometheus", "datadog", "statsd", "opentelemetry", "sentry", "grafana"):
         assert vendor not in source
+
+
+# --- capability snapshot -----------------------------------------------------
+
+
+def test_every_closed_capability_appears_even_when_nothing_was_declared() -> None:
+    snapshot = IntegrationMaturityRegistry().capability_snapshot()
+    assert set(snapshot) == set(Capability)
+    for capability in Capability:
+        assert snapshot[capability].available is False
+        assert snapshot[capability].requires_external is True
+        assert snapshot[capability].reason == "no_integration_registered"
+        assert snapshot[capability].blocking == ()
+
+
+def test_a_capability_is_available_once_one_integration_is_production_ready() -> None:
+    registry = IntegrationMaturityRegistry()
+    registry.declare("anthropic", Maturity.STABLE, evidence=_evidence(), capabilities=frozenset({Capability.LANGUAGE}))
+    snapshot = registry.capability_snapshot()
+    assert snapshot[Capability.LANGUAGE].available is True
+    assert snapshot[Capability.LANGUAGE].blocking == ()
+    assert snapshot[Capability.LANGUAGE].requires_external is False
+
+
+def test_a_capability_served_only_by_experimental_integrations_is_unavailable_with_blockers_named() -> None:
+    registry = IntegrationMaturityRegistry()
+    registry.declare("higgsfield", Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA}))
+    snapshot = registry.capability_snapshot()
+    assert snapshot[Capability.MEDIA].available is False
+    assert snapshot[Capability.MEDIA].requires_external is True
+    assert snapshot[Capability.MEDIA].blocking == ("higgsfield",)
+    assert snapshot[Capability.MEDIA].reason == "capability_unavailable"
+
+
+def test_a_capability_stays_available_if_only_one_of_several_integrations_is_ready() -> None:
+    """A canary joining an already-stable capability must not make it look unavailable."""
+    registry = IntegrationMaturityRegistry()
+    registry.declare("publer", Maturity.STABLE, evidence=_evidence(), capabilities=frozenset({Capability.PUBLICATION}))
+    registry.declare("blotato", Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.PUBLICATION}))
+    snapshot = registry.capability_snapshot()
+    assert snapshot[Capability.PUBLICATION].available is True
+    assert snapshot[Capability.PUBLICATION].blocking == ("blotato",)
+
+
+def test_an_integration_may_serve_more_than_one_capability() -> None:
+    registry = IntegrationMaturityRegistry()
+    registry.declare(
+        "supabase",
+        Maturity.STABLE,
+        evidence=_evidence(),
+        capabilities=frozenset({Capability.STORAGE, Capability.SOURCE}),
+    )
+    snapshot = registry.capability_snapshot()
+    assert snapshot[Capability.STORAGE].available is True
+    assert snapshot[Capability.SOURCE].available is True
+    assert snapshot[Capability.MESSAGING].available is False
+
+
+def test_an_integration_declared_without_a_capability_serves_no_capability() -> None:
+    """Declaring maturity and declaring a capability are separate claims."""
+    registry = IntegrationMaturityRegistry()
+    registry.declare("keitaro", Maturity.STABLE, evidence=_evidence())
+    snapshot = registry.capability_snapshot()
+    assert all(row.available is False for row in snapshot.values())

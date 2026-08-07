@@ -17,6 +17,7 @@ function clientWith({ session, projection = null, health = null }) {
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+    capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -170,6 +171,7 @@ describe('sending a decision', () => {
         }),
       ),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -232,6 +234,7 @@ describe('sending a decision', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn(),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -253,6 +256,7 @@ describe('account fleet binding', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -299,6 +303,7 @@ describe('content pipeline binding', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
@@ -368,6 +373,7 @@ describe('profit center binding', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -420,6 +426,41 @@ describe('profit center binding', () => {
   })
 })
 
+describe('system health capabilities binding', () => {
+  function clientWithCapabilities(capabilitiesResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(capabilitiesResult),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+    }
+  }
+
+  it('shows a ready capability from one capabilities read', async () => {
+    const client = clientWithCapabilities(
+      envelope(DataState.READY, {
+        data: { capabilities: { language: { available: true, blocking: [], requires_external: false, reason: null } } },
+      }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="system" />)
+    await waitFor(() => expect(client.capabilities).toHaveBeenCalled())
+    expect(container.querySelector('[data-capability="language"][data-maturity="ready"]')).toBeTruthy()
+  })
+
+  it('reports an unassessed deployment as unknown rather than a clean bill of health', async () => {
+    const client = clientWithCapabilities(envelope(DataState.EMPTY, { reason: 'nothing_declared' }))
+    const { container } = render(<V4Root client={client} initialSection="system" />)
+    await waitFor(() => expect(client.capabilities).toHaveBeenCalled())
+    expect(container.querySelector('[data-capability="language"][data-maturity="unknown"]')).toBeTruthy()
+  })
+})
+
 describe('requesting an on-demand report', () => {
   function clientForReportRequest(mutateResult) {
     return {
@@ -427,6 +468,7 @@ describe('requesting an on-demand report', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -478,6 +520,7 @@ describe('requesting an on-demand report', () => {
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn(),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),

@@ -69,6 +69,27 @@ class FailureClass(StrEnum):
 RETRYABLE_CLASSES = frozenset({FailureClass.TRANSIENT, FailureClass.DEPENDENCY})
 
 
+class Capability(StrEnum):
+    """Closed, provider-neutral capability set.
+
+    Mirrors `dashboard/src/v4/capability.js`'s `CAPABILITIES` exactly -- that
+    is the canonical definition of the set, not this one; this enum exists so
+    a `declare()` call can reference a capability by name with the same
+    typo-proofing every other closed set in this module gets, rather than a
+    free-form string a caller could misspell into a ninth, unrecognized
+    category.
+    """
+
+    RESEARCH = "research"
+    LANGUAGE = "language"
+    MEDIA = "media"
+    STORAGE = "storage"
+    PUBLICATION = "publication"
+    SOURCE = "source"
+    EXCHANGE_RATE = "exchange_rate"
+    MESSAGING = "messaging"
+
+
 class MaturityRejected(ValueError):
     """Raised when a maturity claim is not supported by evidence."""
 
@@ -95,10 +116,26 @@ class IntegrationStatus:
     integration: str
     maturity: Maturity
     reason: str | None = None
+    #: Which capabilities this integration serves. An integration may serve
+    #: none (declared for its own sake, not yet tied to a screen-level
+    #: capability) or several.
+    capabilities: frozenset[Capability] = frozenset()
 
     @property
     def may_take_production_traffic(self) -> bool:
         return self.maturity in PRODUCTION_READY
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilitySnapshot:
+    """One capability's aggregate state, matching `capability.js`'s
+    `deriveCapability` input shape exactly (`available`/`blocking`/
+    `requires_external`/`reason`)."""
+
+    available: bool
+    blocking: tuple[str, ...] = ()
+    requires_external: bool = False
+    reason: str | None = None
 
 
 class IntegrationMaturityRegistry:
@@ -119,6 +156,7 @@ class IntegrationMaturityRegistry:
         *,
         evidence: MaturityEvidence | None = None,
         reason: str | None = None,
+        capabilities: frozenset[Capability] = frozenset(),
     ) -> IntegrationStatus:
         key = integration.strip().lower()
         if not key:
@@ -128,7 +166,7 @@ class IntegrationMaturityRegistry:
                 raise MaturityRejected(f"{maturity} requires recorded evidence")
             if not evidence.supports(maturity):
                 raise MaturityRejected(f"recorded evidence does not support {maturity}")
-        status = IntegrationStatus(key, maturity, redact(reason) if reason else None)
+        status = IntegrationStatus(key, maturity, redact(reason) if reason else None, capabilities)
         self._declared[key] = status
         return status
 
@@ -141,6 +179,40 @@ class IntegrationMaturityRegistry:
 
     def declared(self) -> tuple[str, ...]:
         return tuple(sorted(self._declared))
+
+    def capability_snapshot(self) -> dict[Capability, "CapabilitySnapshot"]:
+        """One snapshot per closed capability, derived from what was declared.
+
+        A capability nobody ever declared an integration for is `available =
+        False, requires_external = True` -- not omitted, and not silently
+        `True`: the honest claim for e.g. `research` in this codebase (no
+        research/trend layer was built, by explicit product decision) is
+        "this needs an external integration that was never connected", the
+        same claim as a declared-but-unhealthy one, just for a different
+        reason. `blocking` is empty in that case because there is no
+        specific integration to name as the blocker.
+        """
+        by_capability: dict[Capability, list[IntegrationStatus]] = {capability: [] for capability in Capability}
+        for status in self._declared.values():
+            for capability in status.capabilities:
+                by_capability[capability].append(status)
+
+        snapshot: dict[Capability, CapabilitySnapshot] = {}
+        for capability, statuses in by_capability.items():
+            if not statuses:
+                snapshot[capability] = CapabilitySnapshot(
+                    available=False, requires_external=True, reason="no_integration_registered"
+                )
+                continue
+            ready = [status for status in statuses if status.may_take_production_traffic]
+            blocking = tuple(sorted(status.integration for status in statuses if not status.may_take_production_traffic))
+            snapshot[capability] = CapabilitySnapshot(
+                available=bool(ready),
+                blocking=blocking,
+                requires_external=not ready,
+                reason=None if ready else "capability_unavailable",
+            )
+        return snapshot
 
 
 @dataclass(frozen=True, slots=True)
