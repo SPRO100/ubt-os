@@ -730,6 +730,96 @@ def _decode_thread(document: dict[str, Any]) -> _Thread:
     )
 
 
+class ThreadKind(StrEnum):
+    """Closed set. A Strategy Lab conversation creates no permission and is
+    not bound to any project; a Project Thread is bound to exactly one
+    project. The distinction is structural, not just a label: a Strategy Lab
+    thread's key carries no project identifier at all (see
+    :func:`thread_id_for`), and neither kind's message log has any code path
+    into `ControlSurfaceEngine.dispatch`'s action ledger -- posting a message
+    creates no proposal, in either kind."""
+
+    PROJECT_THREAD = "project_thread"
+    STRATEGY_LAB = "strategy_lab"
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadMessage:
+    sequence: int
+    #: Always "user": this module makes no provider call, so nothing here
+    #: ever originates an "orchestrator"-authored reply.
+    author: str
+    text: str
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadProjection:
+    authorized: bool = False
+    kind: ThreadKind = ThreadKind.STRATEGY_LAB
+    messages: tuple[ThreadMessage, ...] = ()
+    error: NormalizedError | None = None
+
+
+_MESSAGE_TEXT_MAX = 4000
+_MESSAGE_LOG_MAX = 500
+
+
+def thread_id_for(
+    kind: ThreadKind,
+    *,
+    identity: Identity,
+    workspace_id: str,
+    project_id: str | None = None,
+    subproject_id: str | None = None,
+) -> str:
+    """Deterministic per-kind key, structurally collision-free between kinds.
+
+    `PROJECT_THREAD` reuses the same four-part shape
+    (kind, user, workspace, project, subproject) `ControlSurfaceEngine`'s own
+    action/report thread already keys by -- a Project Thread's messages and
+    its actions are addressed the same way. `STRATEGY_LAB` carries no
+    project component at all: its key cannot collide with any
+    `PROJECT_THREAD` key because the two are never built from the same
+    number of parts, not merely because their literal kind tags differ.
+    """
+    if kind is ThreadKind.PROJECT_THREAD:
+        if not project_id:
+            raise ValueError("a project thread requires a project id")
+        return _key(str(kind), identity.user_id, workspace_id, project_id, subproject_id)
+    if project_id is not None or subproject_id is not None:
+        raise ValueError("a strategy lab thread is not scoped to a project")
+    return _key(str(kind), identity.user_id, workspace_id)
+
+
+def _encode_messages(messages: tuple[ThreadMessage, ...]) -> dict[str, Any]:
+    return {
+        "messages": [
+            {
+                "sequence": message.sequence,
+                "author": message.author,
+                "text": message.text,
+                "occurred_at": message.occurred_at.isoformat(),
+            }
+            for message in messages
+        ]
+    }
+
+
+def _decode_messages(document: dict[str, Any] | None) -> tuple[ThreadMessage, ...]:
+    if document is None:
+        return ()
+    return tuple(
+        ThreadMessage(
+            sequence=int(item["sequence"]),
+            author=str(item["author"]),
+            text=str(item["text"]),
+            occurred_at=datetime.fromisoformat(str(item["occurred_at"])),
+        )
+        for item in document["messages"]
+    )
+
+
 class ControlSurfaceEngine:
     """One canonical state machine shared by browser and fake Telegram.
 
@@ -1321,3 +1411,116 @@ class ControlSurfaceEngine:
             revision_note=str(revision_note) if isinstance(revision_note, str) and revision_note else None,
         )
         return replace(response, trace_id=request.trace_id)
+
+    def _thread_scope_error(
+        self,
+        *,
+        identity: Identity,
+        kind: ThreadKind,
+        workspace_id: str,
+        project_id: str | None,
+        subproject_id: str | None,
+    ) -> NormalizedError | None:
+        if not (
+            _bounded_identifier(identity.user_id, required=True)
+            and _bounded_identifier(workspace_id, required=True)
+            and _bounded_identifier(project_id, required=False)
+            and _bounded_identifier(subproject_id, required=False)
+        ):
+            return NormalizedError("invalid_scope", "identifier is out of bounds")
+        if not (identity.authenticated and identity.server_verified):
+            return NormalizedError("not_authorized", "identity is not server-verified")
+        if kind is ThreadKind.PROJECT_THREAD:
+            if not project_id or project_id not in identity.project_ids:
+                return NormalizedError("not_authorized", "identity may not read this project's thread")
+        elif project_id is not None or subproject_id is not None:
+            return NormalizedError("invalid_scope", "strategy lab is not project-scoped")
+        return None
+
+    def thread_messages_view(
+        self,
+        *,
+        identity: Identity,
+        kind: ThreadKind,
+        workspace_id: str,
+        project_id: str | None = None,
+        subproject_id: str | None = None,
+    ) -> ThreadProjection:
+        """Read one thread's message log, newest last.
+
+        Authorization mirrors the other views: a `PROJECT_THREAD` read is
+        refused unless the identity's own project scope covers it; a
+        `STRATEGY_LAB` read only requires a server-verified identity, since
+        it is not scoped to any project by design.
+        """
+        error = self._thread_scope_error(
+            identity=identity, kind=kind, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id
+        )
+        if error is not None:
+            return ThreadProjection(kind=kind, error=error)
+        thread_key = thread_id_for(kind, identity=identity, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
+        try:
+            document = self._store.read(Partition.MESSAGE_LOG, thread_key)
+        except ControlSurfaceStoreUnavailable:
+            return ThreadProjection(
+                kind=kind, error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True)
+            )
+        return ThreadProjection(authorized=True, kind=kind, messages=_decode_messages(document))
+
+    def post_thread_message(
+        self,
+        *,
+        identity: Identity,
+        kind: ThreadKind,
+        workspace_id: str,
+        text: str,
+        request_id: str,
+        occurred_at: datetime,
+        project_id: str | None = None,
+        subproject_id: str | None = None,
+    ) -> ThreadProjection:
+        """Append one user message; idempotent on `request_id`.
+
+        `occurred_at` is supplied by the caller rather than read from a
+        clock here, the same discipline every other deterministic Core
+        module in this codebase follows -- the router layer owns wall-clock
+        time, this module only orders and stores what it is given. Posting
+        never creates an `ActionProposal`: there is no code path from this
+        method into `dispatch`'s action ledger, in either `ThreadKind`.
+        """
+        error = self._thread_scope_error(
+            identity=identity, kind=kind, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id
+        )
+        if error is not None:
+            return ThreadProjection(kind=kind, error=error)
+        if not _bounded_identifier(request_id, required=True):
+            return ThreadProjection(kind=kind, error=NormalizedError("invalid_scope", "request id is out of bounds"))
+        stripped = text.strip()
+        if not stripped or len(stripped) > _MESSAGE_TEXT_MAX:
+            return ThreadProjection(kind=kind, error=NormalizedError("invalid_message", "message text is empty or exceeds the bounded length"))
+
+        thread_key = thread_id_for(kind, identity=identity, workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id)
+        try:
+            reserved = self._store.reserve(Partition.REQUEST_LEDGER, _key(thread_key, request_id))
+            document = self._store.read(Partition.MESSAGE_LOG, thread_key)
+        except ControlSurfaceStoreUnavailable:
+            return ThreadProjection(
+                kind=kind, error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True)
+            )
+        existing = _decode_messages(document)
+        if not reserved:
+            # A retried request replays the log as it stands; it must not
+            # append a second time.
+            return ThreadProjection(authorized=True, kind=kind, messages=existing)
+
+        next_sequence = existing[-1].sequence + 1 if existing else 1
+        updated = existing + (ThreadMessage(sequence=next_sequence, author="user", text=stripped, occurred_at=occurred_at),)
+        if len(updated) > _MESSAGE_LOG_MAX:
+            updated = updated[-_MESSAGE_LOG_MAX:]
+        try:
+            self._store.write(Partition.MESSAGE_LOG, thread_key, _encode_messages(updated))
+        except ControlSurfaceStoreUnavailable:
+            return ThreadProjection(
+                kind=kind, error=NormalizedError("state_store_unavailable", "state store is unavailable", retryable=True)
+            )
+        return ThreadProjection(authorized=True, kind=kind, messages=updated)

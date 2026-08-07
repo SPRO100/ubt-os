@@ -25,11 +25,13 @@ from ubt_os.api.control_surface_contracts import (
     ControlSurfaceProfitCenterResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
+    ControlSurfaceThreadResponse,
     FleetSummaryEntry,
     ProfitByCurrency,
     ProjectedAccount,
     ProjectedAction,
     ProjectedArtifact,
+    ProjectedMessage,
     ProjectedReport,
 )
 from ubt_os.api.dependencies import require_dashboard_session
@@ -792,6 +794,152 @@ def test_calendar_outside_the_callers_scope_is_refused() -> None:
 
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"
+
+
+# --- thread (Strategy Lab / Project Thread) -----------------------------------
+
+
+class _ThreadResolver(_EngineResolver):
+    async def thread(
+        self, *, workspace_id: str, kind: str, project_id: str | None, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceThreadResponse:
+        from ubt_os.core.control_surfaces_core import ThreadKind
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        try:
+            thread_kind = ThreadKind(kind)
+        except ValueError:
+            return ControlSurfaceThreadResponse(
+                authorized=False, trace_id=trace_id, workspace_id=workspace_id, kind=kind, project_id=project_id,
+                error_code="invalid_kind", error_message="unrecognized thread kind",
+            )
+        view = self.engine.thread_messages_view(
+            identity=identity, kind=thread_kind, workspace_id=workspace_id, project_id=project_id
+        )
+        return ControlSurfaceThreadResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            kind=kind,
+            project_id=project_id,
+            messages=tuple(
+                ProjectedMessage(sequence=m.sequence, author=m.author, text=m.text, occurred_at=m.occurred_at.isoformat())
+                for m in view.messages
+            ),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+    async def post_thread_message(self, *, body: Any, auth_user: Any, trace_id: str) -> ControlSurfaceThreadResponse:
+        from datetime import UTC, datetime
+
+        from ubt_os.core.control_surfaces_core import ThreadKind
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        try:
+            thread_kind = ThreadKind(body.kind)
+        except ValueError:
+            return ControlSurfaceThreadResponse(
+                authorized=False, trace_id=trace_id, workspace_id=body.workspace_id, kind=body.kind, project_id=body.project_id,
+                error_code="invalid_kind", error_message="unrecognized thread kind",
+            )
+        view = self.engine.post_thread_message(
+            identity=identity,
+            kind=thread_kind,
+            workspace_id=body.workspace_id,
+            project_id=body.project_id,
+            text=body.text,
+            request_id=body.idempotency_key,
+            occurred_at=datetime.now(UTC),
+        )
+        return ControlSurfaceThreadResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=body.workspace_id,
+            kind=body.kind,
+            project_id=body.project_id,
+            messages=tuple(
+                ProjectedMessage(sequence=m.sequence, author=m.author, text=m.text, occurred_at=m.occurred_at.isoformat())
+                for m in view.messages
+            ),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+THREAD_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/thread"
+THREAD_MESSAGES_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/thread/messages"
+
+
+def test_thread_without_a_resolver_denies_instead_of_an_empty_log() -> None:
+    with _client() as client:
+        body = client.get(f"{THREAD_URL}?kind=strategy_lab", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["messages"] == []
+
+
+def test_posting_a_strategy_lab_message_and_reading_it_back() -> None:
+    engine = ControlSurfaceEngine()
+    resolver = _ThreadResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        post_body = client.post(
+            THREAD_MESSAGES_URL,
+            headers=_headers(),
+            json={
+                "workspace_id": WORKSPACE,
+                "kind": "strategy_lab",
+                "text": "What should we try next?",
+                "idempotency_key": "msg-request-1",
+                "trace_id": "trace-1",
+            },
+        ).json()
+        assert post_body["authorized"] is True
+        assert len(post_body["messages"]) == 1
+        assert post_body["messages"][0]["author"] == "user"
+
+        read_body = client.get(f"{THREAD_URL}?kind=strategy_lab", headers=_headers()).json()
+        assert read_body["authorized"] is True
+        assert [m["text"] for m in read_body["messages"]] == ["What should we try next?"]
+
+
+def test_a_strategy_lab_message_never_appears_in_the_project_thread() -> None:
+    engine = ControlSurfaceEngine()
+    resolver = _ThreadResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        client.post(
+            THREAD_MESSAGES_URL,
+            headers=_headers(),
+            json={
+                "workspace_id": WORKSPACE,
+                "kind": "strategy_lab",
+                "text": "lab-only message",
+                "idempotency_key": "msg-request-1",
+                "trace_id": "trace-1",
+            },
+        )
+        project_body = client.get(
+            f"{THREAD_URL}?kind=project_thread&project_id=project-a", headers=_headers()
+        ).json()
+        assert project_body["messages"] == []
+
+
+def test_thread_message_request_body_context_mismatch_is_refused() -> None:
+    with _client() as client:
+        body = client.post(
+            THREAD_MESSAGES_URL,
+            headers=_headers(),
+            json={
+                "workspace_id": "22222222-2222-4222-8222-222222222222",
+                "kind": "strategy_lab",
+                "text": "hello",
+                "idempotency_key": "msg-request-1",
+                "trace_id": "trace-1",
+            },
+        ).json()
+    assert body["authorized"] is False
+    assert body["error_code"] == "context_mismatch"
 
 
 # --- profit center ---------------------------------------------------------------

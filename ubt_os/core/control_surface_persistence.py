@@ -47,6 +47,12 @@ class Partition(StrEnum):
     #: Workspace-wide emergency pause. Keyed by workspace, not by user: a
     #: pause one operator declares must hold for everyone in that workspace.
     WORKSPACE_PAUSE = "workspace_pause"
+    #: Append-only conversation log for Strategy Lab and Project Thread.
+    #: Deliberately separate from THREAD: that partition holds the action/
+    #: report ledger, a structured decision record, not a chat transcript --
+    #: the two have different lifecycles and neither should gain the other's
+    #: fields by accident.
+    MESSAGE_LOG = "message_log"
 
 
 def _validated_key(entity_key: str) -> str:

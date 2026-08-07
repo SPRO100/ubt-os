@@ -18,6 +18,7 @@ function clientWith({ session, projection = null, health = null }) {
     projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
     capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+    thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -172,6 +173,7 @@ describe('sending a decision', () => {
       ),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -235,6 +237,7 @@ describe('sending a decision', () => {
       projection: vi.fn(),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -257,6 +260,7 @@ describe('account fleet binding', () => {
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -304,6 +308,7 @@ describe('content pipeline binding', () => {
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
@@ -374,6 +379,7 @@ describe('profit center binding', () => {
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -434,6 +440,7 @@ describe('system health capabilities binding', () => {
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(capabilitiesResult),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -461,6 +468,58 @@ describe('system health capabilities binding', () => {
   })
 })
 
+describe('strategy lab thread binding', () => {
+  function clientWithThread(threadResult, postResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      thread: vi.fn().mockResolvedValue(threadResult),
+      postThreadMessage: vi.fn().mockResolvedValue(postResult),
+    }
+  }
+
+  it('shows messages from one thread read, scoped to strategy_lab', async () => {
+    const client = clientWithThread(
+      envelope(DataState.READY, { data: { messages: [{ sequence: 1, author: 'user', text: 'hello there', occurred_at: '2026-08-07T12:00:00Z' }] } }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="strategy" />)
+    await waitFor(() => expect(client.thread).toHaveBeenCalled())
+    expect(client.thread.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab' })
+    expect(container.textContent).toContain('hello there')
+  })
+
+  it('sends a message and re-reads the thread instead of appending it locally', async () => {
+    const client = clientWithThread(
+      envelope(DataState.READY, { data: { messages: [] } }),
+      envelope(DataState.READY, { data: { messages: [{ sequence: 1, author: 'user', text: 'a new idea', occurred_at: '2026-08-07T12:00:00Z' }] } }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="strategy" />)
+    await waitFor(() => expect(client.thread).toHaveBeenCalledTimes(1))
+
+    const input = container.querySelector('.v4-thread__input')
+    fireEvent.change(input, { target: { value: 'a new idea' } })
+    fireEvent.submit(container.querySelector('.v4-thread__composer'))
+
+    await waitFor(() => expect(client.postThreadMessage).toHaveBeenCalled())
+    expect(client.postThreadMessage.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab', text: 'a new idea' })
+    await waitFor(() => expect(client.thread).toHaveBeenCalledTimes(2))
+  })
+
+  it('reports a refused thread read instead of an empty conversation', async () => {
+    const client = clientWithThread(envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }))
+    const { container } = render(<V4Root client={client} initialSection="strategy" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+  })
+})
+
 describe('requesting an on-demand report', () => {
   function clientForReportRequest(mutateResult) {
     return {
@@ -469,6 +528,7 @@ describe('requesting an on-demand report', () => {
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
@@ -521,6 +581,7 @@ describe('requesting an on-demand report', () => {
       projection: vi.fn(),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),

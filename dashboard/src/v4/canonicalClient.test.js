@@ -208,6 +208,69 @@ describe('capability maturity read', () => {
   })
 })
 
+describe('thread read', () => {
+  it('escapes the workspace and kind, and omits project_id when absent', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: true, messages: [] }))
+    await createCanonicalClient({ fetchImpl }).thread({ workspaceId: 'a/../b', kind: 'strategy_lab' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/control-surfaces/thread?kind=strategy_lab')
+  })
+
+  it('includes project_id for a project thread', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: true, messages: [] }))
+    await createCanonicalClient({ fetchImpl }).thread({ workspaceId: 'w', kind: 'project_thread', projectId: 'p&x' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/w/control-surfaces/thread?kind=project_thread&project_id=p%26x')
+  })
+
+  it('reports a refused thread as unavailable, not as an empty one', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: false, error_code: 'not_authorized', messages: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).thread({ workspaceId: 'w', kind: 'strategy_lab' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('not_authorized')
+  })
+
+  it('requires a workspace and a kind', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.thread({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+})
+
+describe('posting a thread message', () => {
+  const BASE = { workspaceId: 'workspace-1', kind: 'strategy_lab', text: 'hello', idempotencyKey: 'msg-request-1', traceId: 'trace-1' }
+
+  it('sends the server-owned request shape, never a sequence or author', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: true, messages: [{ sequence: 1, author: 'user', text: 'hello', occurred_at: '2026-08-07T12:00:00Z' }] }))
+    await createCanonicalClient({ fetchImpl }).postThreadMessage(BASE)
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body).toEqual({
+      workspace_id: 'workspace-1',
+      kind: 'strategy_lab',
+      project_id: null,
+      text: 'hello',
+      idempotency_key: 'msg-request-1',
+      trace_id: 'trace-1',
+    })
+  })
+
+  it('rejects an idempotency key that is out of bounds without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.postThreadMessage({ ...BASE, idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a refused post as unavailable, not as an empty log', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: false, error_code: 'invalid_message', messages: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).postThreadMessage(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('invalid_message')
+  })
+
+  it('requires full server context', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.postThreadMessage({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+})
+
 describe('reports read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

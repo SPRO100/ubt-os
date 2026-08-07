@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from ubt_os.api.money_contracts import Money
 from ubt_os.api.control_surface_contracts import ControlSurfaceMutationRequest, CursorPage
 from pydantic import ValidationError
@@ -13,11 +15,13 @@ from ubt_os.core.control_surfaces_core import (
     Role,
     Surface,
     SurfaceProjection,
+    ThreadKind,
     WorkspaceContext,
     calendar_view,
     content_pipeline_view,
     fleet_view,
     profit_center_view,
+    thread_id_for,
 )
 from ubt_os.core.reporting_core import ReportPeriod, ReportRecord
 
@@ -1092,3 +1096,151 @@ def test_mutate_reports_unavailable_not_confirmation_required_on_a_store_outage(
     )
     assert result.lifecycle == Lifecycle.UNAVAILABLE
     assert result.error is not None and result.error.code == "state_store_unavailable"
+
+
+# --- thread messages -----------------------------------------------------------
+
+
+def test_thread_id_for_is_stable_and_never_collides_between_kinds() -> None:
+    identity = _identity()
+    project = thread_id_for(ThreadKind.PROJECT_THREAD, identity=identity, workspace_id="workspace-a", project_id="project-a")
+    project_again = thread_id_for(ThreadKind.PROJECT_THREAD, identity=identity, workspace_id="workspace-a", project_id="project-a")
+    lab = thread_id_for(ThreadKind.STRATEGY_LAB, identity=identity, workspace_id="workspace-a")
+    lab_again = thread_id_for(ThreadKind.STRATEGY_LAB, identity=identity, workspace_id="workspace-a")
+    assert project == project_again
+    assert lab == lab_again
+    assert project != lab
+
+
+def test_thread_id_for_requires_a_project_for_project_thread() -> None:
+    with pytest.raises(ValueError):
+        thread_id_for(ThreadKind.PROJECT_THREAD, identity=_identity(), workspace_id="workspace-a")
+
+
+def test_thread_id_for_refuses_a_project_on_strategy_lab() -> None:
+    with pytest.raises(ValueError):
+        thread_id_for(ThreadKind.STRATEGY_LAB, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+
+
+def test_posting_a_message_creates_no_action_proposal() -> None:
+    """The whole point of Strategy Lab: a conversation creates no permission."""
+    engine = ControlSurfaceEngine()
+    posted = engine.post_thread_message(
+        identity=_identity(),
+        kind=ThreadKind.STRATEGY_LAB,
+        workspace_id="workspace-a",
+        text="What should the tourism pilot try next week?",
+        request_id="msg-1",
+        occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    assert posted.authorized is True
+    assert len(posted.messages) == 1
+    assert posted.messages[0].author == "user"
+    assert posted.messages[0].sequence == 1
+
+    projection = engine.projection(identity=_identity(), context=_context())
+    assert projection.awaiting_decision == () and projection.settled == ()
+
+
+def test_project_thread_messages_are_authorized_like_the_other_project_reads() -> None:
+    engine = ControlSurfaceEngine()
+    outsider = engine.post_thread_message(
+        identity=_identity(Role.OWNER, "project-z"),
+        kind=ThreadKind.PROJECT_THREAD,
+        workspace_id="workspace-a",
+        project_id="project-a",
+        text="hello",
+        request_id="msg-1",
+        occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+
+
+def test_strategy_lab_rejects_a_project_scope() -> None:
+    engine = ControlSurfaceEngine()
+    result = engine.post_thread_message(
+        identity=_identity(),
+        kind=ThreadKind.STRATEGY_LAB,
+        workspace_id="workspace-a",
+        project_id="project-a",
+        text="hello",
+        request_id="msg-1",
+        occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    assert result.authorized is False
+    assert result.error is not None and result.error.code == "invalid_scope"
+
+
+def test_posting_is_idempotent_on_request_id() -> None:
+    engine = ControlSurfaceEngine()
+    kwargs = dict(
+        identity=_identity(),
+        kind=ThreadKind.STRATEGY_LAB,
+        workspace_id="workspace-a",
+        text="hello",
+        request_id="msg-1",
+        occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    first = engine.post_thread_message(**kwargs)
+    second = engine.post_thread_message(**kwargs)
+    assert len(first.messages) == len(second.messages) == 1
+
+
+def test_messages_are_ordered_and_readable_back() -> None:
+    engine = ControlSurfaceEngine()
+    identity = _identity()
+    engine.post_thread_message(
+        identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a",
+        text="first", request_id="msg-1", occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    engine.post_thread_message(
+        identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a",
+        text="second", request_id="msg-2", occurred_at=datetime(2026, 8, 7, 12, 1, tzinfo=UTC),
+    )
+    view = engine.thread_messages_view(identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a")
+    assert view.authorized is True
+    assert [message.text for message in view.messages] == ["first", "second"]
+    assert [message.sequence for message in view.messages] == [1, 2]
+
+
+def test_strategy_lab_and_project_thread_logs_never_mix() -> None:
+    engine = ControlSurfaceEngine()
+    identity = _identity()
+    engine.post_thread_message(
+        identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a",
+        text="lab message", request_id="msg-1", occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    engine.post_thread_message(
+        identity=identity, kind=ThreadKind.PROJECT_THREAD, workspace_id="workspace-a", project_id="project-a",
+        text="project message", request_id="msg-2", occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    lab = engine.thread_messages_view(identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a")
+    project = engine.thread_messages_view(identity=identity, kind=ThreadKind.PROJECT_THREAD, workspace_id="workspace-a", project_id="project-a")
+    assert [message.text for message in lab.messages] == ["lab message"]
+    assert [message.text for message in project.messages] == ["project message"]
+
+
+def test_an_empty_or_oversized_message_is_refused() -> None:
+    engine = ControlSurfaceEngine()
+    identity = _identity()
+    blank = engine.post_thread_message(
+        identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a",
+        text="   ", request_id="msg-1", occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    assert blank.error is not None and blank.error.code == "invalid_message"
+
+    oversized = engine.post_thread_message(
+        identity=identity, kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a",
+        text="x" * 4001, request_id="msg-2", occurred_at=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+    )
+    assert oversized.error is not None and oversized.error.code == "invalid_message"
+
+
+def test_thread_messages_view_reports_a_store_outage_honestly() -> None:
+    from ubt_os.core.control_surface_persistence import FailingControlSurfaceStateStore, InMemoryControlSurfaceStateStore
+
+    engine = ControlSurfaceEngine(FailingControlSurfaceStateStore(InMemoryControlSurfaceStateStore(), fail_reads=1))
+    view = engine.thread_messages_view(identity=_identity(), kind=ThreadKind.STRATEGY_LAB, workspace_id="workspace-a")
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "state_store_unavailable"

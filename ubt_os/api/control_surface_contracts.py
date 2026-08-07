@@ -163,6 +163,53 @@ class ControlSurfacePipelineResponse(BaseModel):
         return value
 
 
+class ProjectedMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sequence: int
+    author: str
+    text: str
+    occurred_at: str
+
+
+class ControlSurfaceThreadResponse(BaseModel):
+    """One thread's message log -- Strategy Lab (no project) or Project
+    Thread (bound to one project), never both in the same response.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    kind: str
+    project_id: str | None = None
+    messages: tuple[ProjectedMessage, ...] = ()
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("messages")
+    @classmethod
+    def bound_messages(cls, value: tuple[ProjectedMessage, ...]) -> tuple[ProjectedMessage, ...]:
+        if len(value) > 500:
+            raise ValueError("thread message log exceeds bounded limit")
+        return value
+
+
+class ControlSurfaceThreadMessageRequest(BaseModel):
+    """A user-authored message. The server assigns sequence and author;
+    the client supplies neither."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    workspace_id: str
+    kind: str
+    project_id: str | None = None
+    text: str = Field(min_length=1, max_length=4000)
+    idempotency_key: str = Field(min_length=8, max_length=200)
+    trace_id: str = Field(min_length=1, max_length=200)
+
+
 class CalendarEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

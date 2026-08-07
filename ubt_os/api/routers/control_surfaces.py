@@ -15,6 +15,8 @@ from ubt_os.api.control_surface_contracts import (
     ControlSurfaceProfitCenterResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
+    ControlSurfaceThreadMessageRequest,
+    ControlSurfaceThreadResponse,
 )
 from ubt_os.api.dependencies import require_dashboard_session, require_new_api_enabled, require_trusted_origin
 from ubt_os.api.errors import trace_id_for
@@ -222,6 +224,72 @@ async def profit_center(
         auth_user=user,
         trace_id=trace,
     )
+
+
+@router.get("/thread", response_model=ControlSurfaceThreadResponse)
+async def thread(
+    workspace_id: UUID,
+    kind: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    project_id: str | None = None,
+) -> ControlSurfaceThreadResponse:
+    """Return one thread's message log -- Strategy Lab or Project Thread.
+
+    Fails closed like the other reads: no resolver, or a resolver that
+    cannot serve a thread, means `authorized=False`, never an empty log.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "thread"):
+        return ControlSurfaceThreadResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            kind=kind,
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.thread(
+        workspace_id=str(workspace_id),
+        kind=kind,
+        project_id=project_id,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.post("/thread/messages", response_model=ControlSurfaceThreadResponse)
+async def post_thread_message(
+    workspace_id: UUID,
+    body: ControlSurfaceThreadMessageRequest,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ControlSurfaceThreadResponse:
+    """Append one user message to a thread; the server assigns sequence."""
+    if body.workspace_id != str(workspace_id):
+        return ControlSurfaceThreadResponse(
+            authorized=False,
+            trace_id=body.trace_id,
+            workspace_id=str(workspace_id),
+            kind=body.kind,
+            project_id=body.project_id,
+            error_code="context_mismatch",
+            error_message="request context does not match server context",
+        )
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "post_thread_message"):
+        return ControlSurfaceThreadResponse(
+            authorized=False,
+            trace_id=body.trace_id,
+            workspace_id=str(workspace_id),
+            kind=body.kind,
+            project_id=body.project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.post_thread_message(body=body, auth_user=user, trace_id=body.trace_id)
 
 
 @router.post("/mutations", response_model=ControlSurfaceMutationResponse)
