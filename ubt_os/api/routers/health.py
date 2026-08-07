@@ -4,6 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 
 from ubt_os.api.contracts import (
+    CapabilityEntry,
+    CapabilityResponse,
     IntegrationMaturityEntry,
     IntegrationMaturityResponse,
     LiveResponse,
@@ -71,4 +73,35 @@ def integrations(request: Request) -> IntegrationMaturityResponse:
             )
             for status in (registry.status(name) for name in names)
         ),
+    )
+
+
+@protected_router.get(
+    "/health/capabilities",
+    response_model=CapabilityResponse,
+    summary="Provider-neutral capability maturity",
+)
+def capabilities(request: Request) -> CapabilityResponse:
+    """Report each closed capability's aggregate state, from the same
+    declared-integration registry `/health/integrations` reads.
+
+    Honest the same way: nothing declared is `declared: false`, never a
+    silently empty (and therefore reassuring-looking) map.
+    """
+    registry = getattr(request.app.state, "integration_maturity", None)
+    if not isinstance(registry, IntegrationMaturityRegistry):
+        return CapabilityResponse(declared=False, trace_id=trace_id_for(request))
+    return CapabilityResponse(
+        declared=bool(registry.declared()),
+        trace_id=trace_id_for(request),
+        capabilities={
+            str(capability): CapabilityEntry(
+                capability=str(capability),
+                available=snapshot.available,
+                blocking=snapshot.blocking,
+                requires_external=snapshot.requires_external,
+                reason=snapshot.reason,
+            )
+            for capability, snapshot in registry.capability_snapshot().items()
+        },
     )

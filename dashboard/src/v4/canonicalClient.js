@@ -16,6 +16,7 @@ const ROUTES = Object.freeze({
   session: () => `${API_ROOT}/auth/session`,
   health: () => `${API_ROOT}/health/live`,
   integrations: () => `${API_ROOT}/health/integrations`,
+  capabilities: () => `${API_ROOT}/health/capabilities`,
   mutations: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/mutations`,
   projection: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
@@ -145,6 +146,24 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { items: result.data.items || [] },
+      })
+    },
+
+    /**
+     * Read declared capability maturity, one entry per closed capability.
+     *
+     * Same honesty rule as `integrations()`: nothing ever assessed is
+     * `empty`, not `ready` with every capability quietly absent.
+     */
+    async capabilities({ signal = null } = {}) {
+      const result = await request(ROUTES.capabilities(), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.declared !== true) {
+        return envelope(DataState.EMPTY, { reason: 'nothing_declared', traceId: result.traceId })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { capabilities: result.data.capabilities || {} },
       })
     },
 

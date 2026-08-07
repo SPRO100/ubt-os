@@ -32,7 +32,6 @@ const UNSERVED_KEYS = [
   'conflicts',
   'brainRuns',
   'rounding',
-  'capabilities',
 ]
 
 /** Nothing searched yet reads as "no records", the same as a real empty result -- never as an error or an outage. */
@@ -49,6 +48,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const canonical = useMemo(() => client || createCanonicalClient(), [client])
   const [session, setSession] = useState(null)
   const [dependencies, setDependencies] = useState(null)
+  const [capabilities, setCapabilities] = useState(null)
   const [projection, setProjection] = useState(null)
   const [integrations, setIntegrations] = useState(null)
   const [reports, setReports] = useState(null)
@@ -297,6 +297,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         if (active) setIntegrations(envelope(DataState.ERROR, { reason: 'integrations_failed' }))
       })
 
+    canonical
+      .capabilities({ signal: controller.signal })
+      .then(result => {
+        if (active) setCapabilities(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setCapabilities(envelope(DataState.ERROR, { reason: 'capabilities_failed' }))
+      })
+
     return () => {
       active = false
       controller.abort()
@@ -367,9 +377,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           : profitCenter || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
+      capabilities: capabilities || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch])
+  }, [session, dependencies, projection, integrations, capabilities, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch])
 
   const handlers = useMemo(() => {
     const base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}

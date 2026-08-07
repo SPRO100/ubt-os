@@ -182,6 +182,32 @@ describe('integration maturity read', () => {
   })
 })
 
+describe('capability maturity read', () => {
+  it('reports an unassessed deployment as empty, not as healthy', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { declared: false, capabilities: {} }))
+    const result = await createCanonicalClient({ fetchImpl }).capabilities()
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.reason).toBe('nothing_declared')
+  })
+
+  it('passes declared capabilities through', async () => {
+    const body = {
+      declared: true,
+      capabilities: { language: { capability: 'language', available: true, blocking: [], requires_external: false } },
+    }
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, body))
+    const result = await createCanonicalClient({ fetchImpl }).capabilities()
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.capabilities.language.available).toBe(true)
+  })
+
+  it('does not treat a missing declared flag as an assessment', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { capabilities: {} }))
+    const result = await createCanonicalClient({ fetchImpl }).capabilities()
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+})
+
 describe('reports read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

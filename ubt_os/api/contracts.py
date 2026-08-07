@@ -52,6 +52,27 @@ class IntegrationMaturityResponse(ApiModel):
     items: tuple[IntegrationMaturityEntry, ...] = ()
 
 
+class CapabilityEntry(ApiModel):
+    capability: str
+    available: bool
+    blocking: tuple[str, ...] = ()
+    requires_external: bool = False
+    reason: str | None = None
+
+
+class CapabilityResponse(ApiModel):
+    """One snapshot per closed provider-neutral capability.
+
+    ``declared`` mirrors :class:`IntegrationMaturityResponse`'s own honesty
+    rule: nothing declared is a different claim than everything declared and
+    healthy, and the two must not collapse into the same empty list.
+    """
+
+    declared: bool
+    trace_id: str
+    capabilities: dict[str, CapabilityEntry] = Field(default_factory=dict)
+
+
 class RolloutFlagsResponse(ApiModel):
     new_api: bool
     dashboard_bff: bool
