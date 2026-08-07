@@ -41,6 +41,8 @@ DEPENDENCIES = tuple(
 )
 MIGRATION = ROOT / "deploy" / "24_white_pilot_canaries.sql"
 ROLLBACK = ROOT / "deploy" / "24_white_pilot_canaries.rollback.sql"
+STOP_RULE_MIGRATION = ROOT / "deploy" / "29_white_pilot_stop_rules.sql"
+STOP_RULE_ROLLBACK = ROOT / "deploy" / "29_white_pilot_stop_rules.rollback.sql"
 
 AUTO_PROJECT_ID = "90000000-0000-4000-8000-000000000002"
 DOMAIN_ID = "90000000-0000-4000-8000-000000000003"
@@ -862,3 +864,117 @@ def test_postgres_configure_white_pilot_rejects_a_cross_project_campaign():
             assert still_tourism_campaign == (UUID(tourism["campaign_id"]),)
         finally:
             connection.execute("RESET ROLE")
+
+
+def test_stop_rule_migration_never_computes_a_budget_verdict():
+    """Static gate: the follow-up migration stays read-only and does not
+    invent a scale bridge between minor-unit budgets and decimal spend."""
+    migration = STOP_RULE_MIGRATION.read_text(encoding="utf-8")
+    rollback = STOP_RULE_ROLLBACK.read_text(encoding="utf-8")
+
+    # No comparison of spend against budget_minor anywhere in the function
+    # body — only the explanatory comment mentions the words at all.
+    assert ">= selected_campaign.budget_minor" not in migration
+    assert "<= selected_campaign.budget_minor" not in migration
+    assert "UPDATE white_pilot_profiles" not in migration
+    assert "DROP FUNCTION IF EXISTS get_white_pilot_stop_rule_status_v9" in rollback
+
+
+def test_postgres_stop_rule_status_reports_spend_and_observation_window():
+    """The function reports raw numbers rather than a computed verdict.
+
+    `campaigns.budget_minor` is 100000 (integer minor units) in this
+    fixture; the recorded cost event is 1200.000000 RUB. Comparing those
+    two numbers directly, without knowing the intended minor-unit scale,
+    would silently misread a pilot that is actually over budget as
+    comfortably under it — exactly the failure mode this function's
+    docstring in the migration explains why it refuses to do.
+    """
+    psycopg = pytest.importorskip("psycopg")
+    database_url = os.environ["RLS_TEST_DATABASE_URL"]
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        _prepare_database(connection)
+        _create_domain(connection)
+        for migration in DEPENDENCIES:
+            connection.execute(migration.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(STOP_RULE_MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(STOP_RULE_MIGRATION.read_text(encoding="utf-8"))
+
+        connection.execute("SET ROLE service_role")
+        try:
+            _seed_content(connection)
+            connection.execute(
+                """
+                INSERT INTO tracking_domains (
+                    id, workspace_id, group_key, hostname, risk_class,
+                    status, tls_verified, created_by_auth_user_id
+                ) VALUES (
+                    %s,%s,'white-pilots','white.example.com',
+                    'white_general','active',TRUE,%s
+                )
+                """,
+                (DOMAIN_ID, WORKSPACE_ID, OWNER_ID),
+            )
+            pilot = PILOTS[0]
+            now = datetime.now(UTC)
+            _insert_project_market_campaign(connection, pilot)
+            _insert_confirmed_publication(connection, pilot, now)
+            _create_tracking_and_profile(connection, pilot, now)
+            _capture_lead_cost_and_reports(connection, pilot, now)
+
+            status = _one(
+                connection,
+                """
+                SELECT
+                    profile_id, budget_minor, budget_currency,
+                    spend_by_currency->>'RUB', observation_window_days,
+                    days_since_start, observation_window_status
+                FROM get_white_pilot_stop_rule_status_v9(%s,%s,%s)
+                """,
+                (WORKSPACE_ID, pilot["project_id"], OWNER_ID),
+            )
+            assert status == (
+                UUID(pilot["profile_id"]),
+                100000,
+                "RUB",
+                "1200.000000",
+                14,
+                0,
+                "in_window",
+            )
+
+            # A pilot old enough to have crossed the fixed window reports
+            # window_elapsed — proving both branches, not just the fresh one.
+            connection.execute(
+                "UPDATE white_pilot_profiles SET created_at = %s WHERE id = %s",
+                (now - timedelta(days=20), pilot["profile_id"]),
+            )
+            aged_status = _one(
+                connection,
+                """
+                SELECT days_since_start, observation_window_status
+                FROM get_white_pilot_stop_rule_status_v9(%s,%s,%s)
+                """,
+                (WORKSPACE_ID, pilot["project_id"], OWNER_ID),
+            )
+            assert aged_status == (20, "window_elapsed")
+
+            with pytest.raises(psycopg.errors.RaiseException):
+                connection.execute(
+                    "SELECT * FROM get_white_pilot_stop_rule_status_v9(%s,%s,%s)",
+                    (WORKSPACE_ID, PILOTS[1]["project_id"], OWNER_ID),
+                )
+            connection.rollback()
+        finally:
+            connection.execute("RESET ROLE")
+
+        # The stop-rule function is stateless, so its own rollback never
+        # needs to guard against existing history — unlike the main
+        # migration's rollback, which must still refuse while the profile
+        # row from this test remains.
+        connection.execute(STOP_RULE_ROLLBACK.read_text(encoding="utf-8"))
+        with pytest.raises(psycopg.errors.RaiseException):
+            connection.execute(ROLLBACK.read_text(encoding="utf-8"))
+        connection.rollback()
