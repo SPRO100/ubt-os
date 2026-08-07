@@ -14,10 +14,13 @@ from ubt_os.core.flag_graph import (
     CLIENT_FLAGS,
     FLAG_GRAPH,
     FlagGraphError,
+    FlagSpec,
     Severity,
+    StopCondition,
     dependents_of,
     enablement_order,
     is_safe,
+    rollout_plan,
     validate,
 )
 
@@ -204,3 +207,44 @@ def test_dependents_show_what_switching_a_flag_off_would_break() -> None:
 
 def test_a_leaf_flag_has_no_dependents() -> None:
     assert dependents_of("EXPANSION_V10") == ()
+
+
+# --- C11 dependency-ordered flag plan, with explicit stop conditions -------
+
+
+def test_every_declared_flag_carries_a_stop_condition() -> None:
+    """A flag added without one fails here, not during a live cutover."""
+    for name, spec in FLAG_GRAPH.items():
+        assert isinstance(spec.stop_condition, StopCondition), name
+        assert spec.stop_condition.check.strip(), f"{name}: empty stop-condition check"
+        assert spec.stop_condition.stop_action.strip(), f"{name}: empty stop-condition action"
+
+
+def test_flag_spec_requires_a_stop_condition_to_construct() -> None:
+    with pytest.raises(TypeError):
+        FlagSpec(name="X", summary="test")  # type: ignore[call-arg]
+
+
+def test_rollout_plan_matches_enablement_order() -> None:
+    targets = frozenset({"WHITE_PILOTS_V9"})
+    plan = rollout_plan(targets)
+    assert tuple(step.flag for step in plan) == enablement_order(targets)
+
+
+def test_rollout_plan_carries_the_stop_condition_for_every_step() -> None:
+    plan = rollout_plan(frozenset({"WHITE_PILOTS_V9"}))
+    for step in plan:
+        assert step.stop_condition is FLAG_GRAPH[step.flag].stop_condition
+        assert step.summary == FLAG_GRAPH[step.flag].summary
+
+
+def test_rollout_plan_rejects_an_unknown_flag_like_enablement_order_does() -> None:
+    with pytest.raises(FlagGraphError):
+        rollout_plan(frozenset({"NOT_A_FLAG"}))
+
+
+def test_a_stop_condition_names_a_concrete_env_var_to_flip() -> None:
+    """Every stop action must be actionable, not just a description of the
+    problem -- it names the exact flag this rollout step controls."""
+    for name, spec in FLAG_GRAPH.items():
+        assert f"{name}=false" in spec.stop_condition.stop_action, name
