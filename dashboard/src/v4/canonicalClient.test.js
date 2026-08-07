@@ -233,3 +233,29 @@ describe('fleet read', () => {
     await expect(client.fleet({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
   })
 })
+
+describe('pipeline read', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  it('escapes both identifiers in the route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: true, items: [] }))
+    await createCanonicalClient({ fetchImpl }).pipeline({ workspaceId: 'a/../b', projectId: 'p&x' })
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/api/v1/workspaces/a%2F..%2Fb/control-surfaces/pipeline?project_id=p%26x',
+    )
+  })
+
+  it('reports a refused pipeline as unavailable, not as an empty one', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(response(200, { authorized: false, error_code: 'not_authorized', items: [] }))
+    const result = await createCanonicalClient({ fetchImpl }).pipeline(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('not_authorized')
+  })
+
+  it('requires a full scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.pipeline({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+})

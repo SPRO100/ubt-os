@@ -10,6 +10,7 @@ from ubt_os.api.control_surface_contracts import (
     ControlSurfaceMutationRequest,
     ControlSurfaceMutationResponse,
     ControlSurfaceFleetResponse,
+    ControlSurfacePipelineResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
 )
@@ -118,6 +119,39 @@ async def fleet(
         workspace_id=str(workspace_id),
         project_id=project_id,
         cursor=cursor,
+        limit=limit,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.get("/pipeline", response_model=ControlSurfacePipelineResponse)
+async def pipeline(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    limit: int = 100,
+) -> ControlSurfacePipelineResponse:
+    """Return one project's content lineage, or refuse plainly.
+
+    Fails closed like the other reads: no resolver, or a resolver that
+    cannot serve a pipeline, means `authorized=False`, never an empty page.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "pipeline"):
+        return ControlSurfacePipelineResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.pipeline(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
         limit=limit,
         auth_user=user,
         trace_id=trace,

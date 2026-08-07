@@ -18,6 +18,7 @@ from ubt_os.core.control_surface_persistence import (
     InMemoryControlSurfaceStateStore,
     Partition,
 )
+from ubt_os.core.content_production_core import ContentArtifact, ContentProductionPipeline
 from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountRecord, AccountSafetyState
 from ubt_os.core.report_presentation import Detail, RenderedReport, render
 from ubt_os.core.reporting_core import ReportConfidence, ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
@@ -245,6 +246,76 @@ def fleet_view(
         accounts=page.items,
         summary=FleetSummary(total=total, publishable=publishable, needs_attention=needs_attention, warming=warming),
         next_cursor=page.next_cursor,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineProjection:
+    """A read-only page of one project's content lineage.
+
+    ``authorized`` defaults to ``False`` for the same reason it does on the
+    other projections. ``by_stage`` is computed over the whole scoped set of
+    artifacts, not just the returned page, so the stage counts stay accurate
+    even when the visible page is narrow.
+    """
+
+    authorized: bool = False
+    items: tuple[ContentArtifact, ...] = ()
+    by_stage: tuple[tuple[str, int], ...] = ()
+    error: NormalizedError | None = None
+
+
+#: Repository-only bound: `ContentProductionPipeline.artifacts` is a plain
+#: dict with no cursor of its own, so a read must cap what it returns rather
+#: than trusting the caller's `limit`.
+_PIPELINE_PAGE_MAX = 500
+
+
+def content_pipeline_view(
+    pipeline: ContentProductionPipeline,
+    *,
+    identity: Identity,
+    workspace_id: str,
+    project_id: str,
+    subproject_id: str | None = None,
+    limit: int = 100,
+) -> PipelineProjection:
+    """One project's content lineage, scoped and summarized, as a pure read.
+
+    Authorization mirrors :func:`fleet_view`'s: this module owns identity and
+    role, `content_production_core` does not, so the check belongs here
+    rather than being reimplemented — more weakly — inside that module.
+
+    `ContentProductionPipeline.artifacts` has no pagination of its own, so
+    this filters and bounds every artifact in one pass rather than exposing
+    an unbounded scan as a "page".
+    """
+    if not (
+        _bounded_identifier(identity.user_id, required=True)
+        and _bounded_identifier(workspace_id, required=True)
+        and _bounded_identifier(project_id, required=True)
+        and _bounded_identifier(subproject_id, required=False)
+    ):
+        return PipelineProjection(error=NormalizedError("invalid_scope", "identifier is out of bounds"))
+    if not (identity.authenticated and identity.server_verified and project_id in identity.project_ids):
+        return PipelineProjection(error=NormalizedError("not_authorized", "identity may not read this project"))
+
+    by_stage: dict[str, int] = {}
+    page: list[ContentArtifact] = []
+    bounded = max(1, min(limit, _PIPELINE_PAGE_MAX))
+    for artifact in pipeline.artifacts.values():
+        if artifact.workspace_id != workspace_id or artifact.project_id != project_id:
+            continue
+        if subproject_id is not None and artifact.subproject_id != subproject_id:
+            continue
+        by_stage[artifact.stage.value] = by_stage.get(artifact.stage.value, 0) + 1
+        if len(page) < bounded:
+            page.append(artifact)
+
+    return PipelineProjection(
+        authorized=True,
+        items=tuple(page),
+        by_stage=tuple(sorted(by_stage.items())),
     )
 
 

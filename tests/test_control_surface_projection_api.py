@@ -14,11 +14,13 @@ from fastapi.testclient import TestClient
 from ubt_os.api.app import create_app
 from ubt_os.api.control_surface_contracts import (
     ControlSurfaceFleetResponse,
+    ControlSurfacePipelineResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
     FleetSummaryEntry,
     ProjectedAccount,
     ProjectedAction,
+    ProjectedArtifact,
     ProjectedReport,
 )
 from ubt_os.api.dependencies import require_dashboard_session
@@ -493,6 +495,130 @@ def test_fleet_outside_the_callers_scope_is_refused_not_emptied() -> None:
     resolver = _FleetResolver(engine, account_fleet, projects=frozenset({"project-a"}))
     with _client(resolver) as client:
         body = client.get(f"{FLEET_URL}?project_id=project-secret", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"
+
+
+# --- content pipeline -----------------------------------------------------------
+
+
+class _PipelineResolver(_EngineResolver):
+    def __init__(self, engine, content_pipeline, *, projects, role=Role.OWNER):
+        super().__init__(engine, projects=projects, role=role)
+        self.content_pipeline = content_pipeline
+
+    async def pipeline(
+        self, *, workspace_id: str, project_id: str, limit: int, auth_user: Any, trace_id: str
+    ) -> ControlSurfacePipelineResponse:
+        from ubt_os.core.control_surfaces_core import content_pipeline_view
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        view = content_pipeline_view(
+            self.content_pipeline,
+            identity=identity,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            limit=limit,
+        )
+        return ControlSurfacePipelineResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            items=tuple(
+                ProjectedArtifact(
+                    artifact_id=item.artifact_id,
+                    stage=str(item.stage),
+                    moderation=str(item.moderation),
+                    project_id=item.project_id,
+                )
+                for item in view.items
+            ),
+            by_stage=dict(view.by_stage),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+def _make_content_pipeline():
+    from ubt_os.core.content_production_core import (
+        ContentProductionPipeline,
+        DeterministicTextProvider,
+        DeterministicVideoProvider,
+        DeterministicStringProvider,
+        FakeProviderRegistry,
+        InMemoryContentStorage,
+    )
+
+    return ContentProductionPipeline(
+        FakeProviderRegistry(
+            text=DeterministicTextProvider(),
+            video=DeterministicVideoProvider(),
+            image=DeterministicStringProvider("image"),
+            tts=DeterministicStringProvider("tts"),
+            caption=DeterministicStringProvider("caption"),
+            storage=InMemoryContentStorage(),
+        )
+    )
+
+
+def _make_blueprint():
+    from ubt_os.core.content_production_core import Claim, ContentBlueprint
+
+    return ContentBlueprint(
+        blueprint_id="bp-1",
+        workspace_id=WORKSPACE,
+        project_id="project-a",
+        subproject_id="sub-a",
+        title="A safe campaign",
+        brief="Explain the verified product benefit in a concise, useful way.",
+        claims=(Claim("The product reduces setup time", ("evidence-1",)),),
+        platform="short-video",
+        account_ids=("account-a",),
+    )
+
+
+PIPELINE_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/pipeline"
+
+
+def test_pipeline_without_a_resolver_denies_instead_of_an_empty_page() -> None:
+    with _client() as client:
+        body = client.get(f"{PIPELINE_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["items"] == []
+
+
+def test_a_resolver_without_a_pipeline_method_does_not_serve_one() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_EngineResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{PIPELINE_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_pipeline_returns_artifacts_and_stage_counts() -> None:
+    content_pipeline = _make_content_pipeline()
+    content_pipeline.produce(_make_blueprint(), idempotency_key="job-1")
+
+    engine = ControlSurfaceEngine()
+    resolver = _PipelineResolver(engine, content_pipeline, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{PIPELINE_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is True
+    assert len(body["items"]) > 0
+    assert sum(body["by_stage"].values()) == len(body["items"])
+
+
+def test_pipeline_outside_the_callers_scope_is_refused() -> None:
+    content_pipeline = _make_content_pipeline()
+    engine = ControlSurfaceEngine()
+    resolver = _PipelineResolver(engine, content_pipeline, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{PIPELINE_URL}?project_id=project-secret", headers=_headers()).json()
 
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"

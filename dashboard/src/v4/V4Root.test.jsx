@@ -19,6 +19,7 @@ function clientWith({ session, projection = null, health = null }) {
     integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+    pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
   }
 }
 
@@ -169,6 +170,7 @@ describe('sending a decision', () => {
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -228,6 +230,7 @@ describe('sending a decision', () => {
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="approvals" />)
@@ -246,6 +249,7 @@ describe('account fleet binding', () => {
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     }
   }
 
@@ -277,5 +281,45 @@ describe('account fleet binding', () => {
     const { container } = render(<V4Root client={client} initialSection="accounts" />)
     await waitFor(() => expect(container.textContent).toContain('not_authorized'))
     expect(container.textContent).not.toContain('Аккаунтов нет')
+  })
+})
+
+describe('content pipeline binding', () => {
+  function clientWithPipeline(pipelineResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(pipelineResult),
+    }
+  }
+
+  it('shows lineage items and stage counts from one pipeline read', async () => {
+    const client = clientWithPipeline(
+      envelope(DataState.READY, {
+        data: {
+          items: [{ artifact_id: 'art-1', stage: 'master', moderation: 'passed', project_id: 'p-1' }],
+          by_stage: { blueprint: 1, master: 1 },
+        },
+      }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="content" />)
+    await waitFor(() => expect(container.textContent).toContain('art-1'))
+  })
+
+  it('reports a refused pipeline read instead of an empty conveyor', async () => {
+    const client = clientWithPipeline(envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }))
+    const { container } = render(<V4Root client={client} initialSection="content" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+    expect(container.textContent).not.toContain('В конвейере пусто')
+  })
+
+  it('leaves the calendar reporting no canonical endpoint rather than inventing fields', async () => {
+    const client = clientWithPipeline(envelope(DataState.READY, { data: { items: [], by_stage: {} } }))
+    const { container } = render(<V4Root client={client} initialSection="content" />)
+    await waitFor(() => expect(container.textContent).toContain('no_canonical_endpoint'))
   })
 })
