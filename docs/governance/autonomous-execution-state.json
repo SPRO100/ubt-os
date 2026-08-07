@@ -1,20 +1,20 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-07T13:55:00Z",
+  "updatedAtUtc": "2026-08-07T14:50:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
   "mode": "Lean Core Mode",
   "modeSource": "docs/governance/lean-core-mode.md",
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
-  "branch": "codex/c8c9-test-marking-kpi-fix",
-  "baseSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
-  "integrationSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
-  "implementationSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
-  "evidenceHeadSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
-  "documentationHeadSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
-  "implementationShaNote": "PRs #98-#105 (C7 failure-injection/backup-restore blocks, C8/C9 traceability correction/isolation test/stop-rule reporting/KPI-gap finding-and-fix) merged on top of the #97 reconciliation point. #103-#105 merged on owner-authorized departure from the CI gate (ARL-0107): GitHub Actions confirmed rejecting every job at duration_ms=0 this session (private Free-tier included-minutes exhaustion, not an outage); full local verification against a real running PostgreSQL 16 stood in for each. #97-#102 merged with normal green CI.",
-  "lastVerifiedSha": "1abbae2b832fef0524dc34eb96db7712125ba4f5",
+  "branch": "codex/c7-hadolint-dockerfile-gate",
+  "baseSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
+  "integrationSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
+  "implementationSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
+  "evidenceHeadSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
+  "documentationHeadSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
+  "implementationShaNote": "PRs #98-#107 (C7 failure-injection/backup-restore/hadolint blocks, C8/C9 traceability correction/isolation test/stop-rule reporting/KPI-gap finding-and-fix, plus state reconciliation) merged on top of the #97 reconciliation point. #103-#107 merged on owner-authorized departure from the CI gate (ARL-0107): GitHub Actions confirmed rejecting every job at duration_ms=0 this session (private Free-tier included-minutes exhaustion, not an outage); full local verification against a real running PostgreSQL 16 stood in for each. #97-#102 merged with normal green CI. #107 closes the Dockerfile/hadolint half of the C7 item #106 had just named as owner-pending: docker build needs a daemon this sandbox doesn't have, but hadolint is a static linter with no daemon dependency, verified locally end-to-end before landing.",
+  "lastVerifiedSha": "e40f24a187594dfc1000cc579f0dcd45d75d8049",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -72,7 +72,9 @@
     {"block": "C8/C9: get_white_pilot_stop_rule_status_v9, read-only observation-window/budget reporting", "pr": 102, "merge": "ff972f84d2a2b53479e05fd91ff1a6051d80071c"},
     {"block": "C8/C9: proof that a test-marked click inflates total_leads (Core-level gap, deliberately not fixed here)", "pr": 103, "merge": "88d9c424da0444dc1ad77ccbf534ed26bcd5e37e"},
     {"block": "Governance: ARL-0107, PR #103 merged on owner authority (Actions minutes exhausted)", "pr": 104, "merge": "d5bee44fa4f37c3687868fa91e8ee6af69d12793"},
-    {"block": "C8/C9: fix — test-marked leads excluded from total_leads, scoped to the white-pilot layer", "pr": 105, "merge": "1abbae2b832fef0524dc34eb96db7712125ba4f5"}
+    {"block": "C8/C9: fix — test-marked leads excluded from total_leads, scoped to the white-pilot layer", "pr": 105, "merge": "1abbae2b832fef0524dc34eb96db7712125ba4f5"},
+    {"block": "Execution-state reconciliation (PRs #98-#105 backfilled)", "pr": 106, "merge": "69f13a7373628efaf6fe2afdc55b873267ace65c"},
+    {"block": "C7: hadolint gate for deploy/Dockerfile (DL3015 fixed, DL3008 deliberately ignored with reasoning, no Docker daemon required)", "pr": 107, "merge": "e40f24a187594dfc1000cc579f0dcd45d75d8049"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -81,10 +83,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "1125 passed, 16 skipped at 1abbae2 (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
-    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI and git diff --check all pass at 1abbae2",
-    "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram (nothing in ubt_os/ imports either; their shared transitive dependency pyaes fails to build under this sandbox's setuptools). Also started a local PostgreSQL 16 server (already installed, unused by default) to run every Postgres-integration test for real rather than leaving it to the CI-only skip path, including two new migration-touching PRs (#102, #105).",
-    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0 (confirmed via get_workflow_run_usage), consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session (~20 full CI runs in under two hours). PRs #103-#105 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
+    "localSuite": "1125 passed, 16 skipped at e40f24a (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
+    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 (--config .hadolint.yaml deploy/Dockerfile) all pass at e40f24a",
+    "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram (nothing in ubt_os/ imports either; their shared transitive dependency pyaes fails to build under this sandbox's setuptools). Also started a local PostgreSQL 16 server (already installed, unused by default) to run every Postgres-integration test for real rather than leaving it to the CI-only skip path, including two new migration-touching PRs (#102, #105). Downloaded the hadolint static binary (no Docker daemon needed) to add a real check where the survey behind PR #106 had assumed one was impossible.",
+    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0 (confirmed via get_workflow_run_usage), consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session (~20 full CI runs in under two hours). PRs #103-#107 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -145,8 +147,7 @@
     "C10 Dashboard V4 System Health capabilities: the per-integration maturity registry has no existing mapping to the screen's capability categories (research/language/media/storage/publication/source/exchange_rate/messaging); needs an owner-approved taxonomy before it can be built without inventing one unilaterally.",
     "C10 Dashboard V4 Strategy Lab: needs an owner decision on ThreadKind/thread_id design before a canonical read/write can be built.",
     "C8/C9 white pilots: calendars and stop-rule automatic actions (e.g. auto-pause on budget breach) remain unbuilt by explicit owner decision recorded in PR #102/ARL-0106 — budget breach is reported (get_white_pilot_stop_rule_status_v9), never acted on automatically.",
-    "C7: a metric/event contract comparable to AlertKind (alerts_core.py) was surveyed and deliberately not built — unlike AlertKind, which canonical v3 SS18.3 grounds in a named closed set, no canonical spec section names a metric or event taxonomy for this codebase to implement; inventing one would repeat the exact unowned-taxonomy risk already flagged for System Health capabilities above, not resolve it.",
-    "C7: a Dockerfile build/hadolint CI job was surveyed and deliberately not added — this session's sandbox has no running Docker daemon, so the job could not be verified locally before pushing, and CI itself cannot currently verify it either (Actions minutes exhausted)."
+    "C7: a metric/event contract comparable to AlertKind (alerts_core.py) was surveyed and deliberately not built — unlike AlertKind, which canonical v3 SS18.3 grounds in a named closed set, no canonical spec section names a metric or event taxonomy for this codebase to implement; inventing one would repeat the exact unowned-taxonomy risk already flagged for System Health capabilities above, not resolve it."
   ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
@@ -156,10 +157,10 @@
     "Dashboard V4 visual acceptance against the actual raster sources remains an owner step; the sources were never present in this repository",
     "R6-AC-14 durable runtime persistence remains deferred; the repository contract is complete, the deployment is not",
     "C10 Calendar, Project Brain, System Health capabilities and Strategy Lab remain unserved pending the four owner decisions above",
-    "C7 metric/event contract and Dockerfile/hadolint CI job remain unbuilt for the reasons in ownerDecisionsPending above",
+    "C7 metric/event contract remains unbuilt for the reason in ownerDecisionsPending above (no canonical taxonomy to ground it in); the Dockerfile/hadolint half of that item was closed by PR #107",
     "C8/C9 calendars, budgets-as-actions and observation-window-as-actions remain unbuilt by explicit owner decision (read-only reporting exists instead)"
   ],
-  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10 on 2026-08-07, then extended standing authorization to further engineering judgment calls directly (2026-08-07, later same session) rather than surfacing every sub-decision. Under that authorization: closed the C8/C9 Core-level KPI gap found while building PR #103 (PR #105) once it turned out to be fixable within the white-pilot layer alone, without the wide-blast-radius Core change originally assumed necessary. C7/C8/C9 repository-only scope with no genuine unowned-taxonomy or unverifiable-locally risk continues directly. C10's four items, and the two C7 items now named in ownerDecisionsPending (metric/event taxonomy, Dockerfile CI), stay surfaced as questions rather than invented designs — the distinction that continues to gate autonomous continuation is whether the specific design content was supplied by the owner, not merely whether permission to act was.",
+  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10 on 2026-08-07, then extended standing authorization to further engineering judgment calls directly (2026-08-07, later same session) rather than surfacing every sub-decision. Under that authorization: closed the C8/C9 Core-level KPI gap found while building PR #103 (PR #105) once it turned out to be fixable within the white-pilot layer alone, without the wide-blast-radius Core change originally assumed necessary; and closed the Dockerfile half of the C7 metric/event/Dockerfile item (PR #107) once a re-examination showed hadolint, unlike docker build, needs no daemon and was genuinely verifiable in this sandbox. C7/C8/C9 repository-only scope with no genuine unowned-taxonomy or unverifiable-locally risk continues directly. C10's four items, and the remaining C7 metric/event-taxonomy item, stay surfaced as questions rather than invented designs — the distinction that continues to gate autonomous continuation is whether the specific design content was supplied by the owner, not merely whether permission to act was.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
