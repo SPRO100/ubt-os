@@ -771,3 +771,94 @@ def test_postgres_two_white_pilots_e2e_gate_rls_and_rollback_guard():
         with pytest.raises(psycopg.errors.RaiseException):
             connection.execute(ROLLBACK.read_text(encoding="utf-8"))
         connection.rollback()
+
+
+def test_postgres_configure_white_pilot_rejects_a_cross_project_campaign():
+    """C8/C9 E1 acceptance criterion 2: cross-project data is rejected.
+
+    The end-to-end gate above proves two pilots in different projects can
+    each configure their own profile and that RLS keeps an outsider from
+    seeing either. Neither of those is the same claim as this one: that
+    `configure_white_pilot_v9` itself refuses to let one project's profile
+    be configured against *another* project's campaign/market/definition/
+    link. Isolation here was previously implied by the composite foreign
+    keys and the function's own project-matching checks, never directly
+    attempted.
+    """
+    psycopg = pytest.importorskip("psycopg")
+    database_url = os.environ["RLS_TEST_DATABASE_URL"]
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        _prepare_database(connection)
+        _create_domain(connection)
+        for migration in DEPENDENCIES:
+            connection.execute(migration.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+
+        connection.execute("SET ROLE service_role")
+        try:
+            _seed_content(connection)
+            connection.execute(
+                """
+                INSERT INTO tracking_domains (
+                    id, workspace_id, group_key, hostname, risk_class,
+                    status, tls_verified, created_by_auth_user_id
+                ) VALUES (
+                    %s,%s,'white-pilots','white.example.com',
+                    'white_general','active',TRUE,%s
+                )
+                """,
+                (DOMAIN_ID, WORKSPACE_ID, OWNER_ID),
+            )
+            for pilot in PILOTS:
+                now = datetime.now(UTC)
+                _insert_project_market_campaign(connection, pilot)
+                _insert_confirmed_publication(connection, pilot, now)
+                _create_tracking_and_profile(connection, pilot, now)
+
+            tourism, korea_auto = PILOTS
+            assert tourism["project_id"] != korea_auto["project_id"]
+
+            forged_payload = {
+                "pilot_type": tourism["pilot_type"],
+                # Every one of these four belongs to korea_auto's project,
+                # not tourism's — the exact shape a forged or buggy client
+                # request could take.
+                "market_id": korea_auto["market_id"],
+                "campaign_id": korea_auto["campaign_id"],
+                "conversion_definition_id": korea_auto["definition_id"],
+                "tracking_link_id": korea_auto["link_id"],
+                "default_currency": "RUB",
+                "status": "canary",
+            }
+            with pytest.raises(psycopg.errors.RaiseException):
+                connection.execute(
+                    """
+                    SELECT id FROM configure_white_pilot_v9(
+                        %s,%s,%s,%s,NULL,%s::jsonb
+                    )
+                    """,
+                    (
+                        "90000000-0000-4000-8000-000000000099",
+                        WORKSPACE_ID,
+                        tourism["project_id"],
+                        OWNER_ID,
+                        json.dumps(forged_payload),
+                    ),
+                )
+            connection.rollback()
+
+            # The forged attempt must not have created or altered anything:
+            # tourism's own, correctly-scoped profile is still exactly what
+            # `_create_tracking_and_profile` configured for it above.
+            assert connection.execute(
+                "SELECT count(*) FROM white_pilot_profiles WHERE project_id = %s",
+                (tourism["project_id"],),
+            ).fetchone() == (1,)
+            still_tourism_campaign = connection.execute(
+                "SELECT campaign_id FROM white_pilot_profiles WHERE project_id = %s",
+                (tourism["project_id"],),
+            ).fetchone()
+            assert still_tourism_campaign == (UUID(tourism["campaign_id"]),)
+        finally:
+            connection.execute("RESET ROLE")
