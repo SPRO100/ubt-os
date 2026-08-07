@@ -237,6 +237,26 @@ describe('project brain', () => {
     renderApp({}, {}, 'brain')
     expect(screen.getByText('test-only://source/1')).toBeTruthy()
   })
+
+  it('searches knowledge on submit, but not before two characters are typed', () => {
+    const onSearchKnowledge = vi.fn()
+    renderApp({}, { onSearchKnowledge }, 'brain')
+    const input = screen.getByLabelText('Поиск по знаниям проекта')
+    const button = screen.getByRole('button', { name: 'Искать' })
+
+    fireEvent.change(input, { target: { value: 'a' } })
+    expect(button.disabled).toBe(true)
+
+    fireEvent.change(input, { target: { value: 'seasonality' } })
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(onSearchKnowledge).toHaveBeenCalledWith('seasonality')
+  })
+
+  it('has no search control when no search handler was given', () => {
+    renderApp({}, {}, 'brain')
+    expect(screen.queryByLabelText('Поиск по знаниям проекта')).toBeFalsy()
+  })
 })
 
 describe('profit center', () => {

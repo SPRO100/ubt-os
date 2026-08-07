@@ -256,12 +256,12 @@ export function testOnlyKnowledge() {
     data: {
       items: [
         {
-          candidate_id: 'knowledge-test-1',
-          summary: 'Тестовое утверждение о нише',
-          state: 'accepted',
+          id: 'knowledge-test-1',
+          title: 'Тестовое утверждение о нише',
+          status: 'verified',
           confidence: 0.8,
-          source_ref: 'test-only://source/1',
-          observed_at: '2026-01-01',
+          source_title: 'test-only://source/1',
+          captured_at: '2026-01-01',
         },
       ],
     },
