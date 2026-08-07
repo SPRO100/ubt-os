@@ -59,6 +59,7 @@ mypy ubt_os/ --ignore-missing-imports
 # Security scan (excludes obsidian_cron.py intentionally)
 bandit -r ubt_os/ -ll -x ubt_os/utils/obsidian_cron.py
 pip-audit -r deploy/requirements.txt --progress-spinner off
+hadolint --config .hadolint.yaml deploy/Dockerfile
 
 # Dashboard production dependency advisories
 cd dashboard && npm audit --omit=dev --audit-level=high
@@ -74,8 +75,8 @@ docker compose up -d
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every push: **ruff → mypy → pytest →
-bandit + pip-audit → dashboard npm audit/lint/test/build/bundle guard**. All
-must stay green. Dependabot checks Python, npm, and GitHub Actions weekly.
+bandit + pip-audit + hadolint → dashboard npm audit/lint/test/build/bundle
+guard**. All must stay green. Dependabot checks Python, npm, and GitHub Actions weekly.
 The Phase 1 repository gate is machine-validated from
 `docs/security/phase1-security-gate.json`; its production gate remains pending
 until the external probes in

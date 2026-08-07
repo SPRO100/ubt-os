@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 # Системные зависимости (git нужен для obsidian_git_sync)
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     git curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 

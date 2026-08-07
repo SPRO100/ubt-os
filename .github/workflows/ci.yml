@@ -80,6 +80,16 @@ jobs:
       - name: Python dependency vulnerability scan
         run: pip-audit -r deploy/requirements.txt --progress-spinner off
 
+      - name: Lint Dockerfile (hadolint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/hadolint \
+            "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64"
+          echo "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507  /tmp/hadolint" | sha256sum -c -
+          chmod +x /tmp/hadolint
+          /tmp/hadolint --config .hadolint.yaml deploy/Dockerfile
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:
