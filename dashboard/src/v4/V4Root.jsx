@@ -180,6 +180,44 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Ask the server to produce (or confirm) the on-demand report.
+   *
+   * report.request is idempotent one level up from this call: the server
+   * derives a stable report id from the identity, project and period, so a
+   * second click within the same thread returns the existing report rather
+   * than creating a duplicate. The idempotency key here only has to make
+   * one HTTP retry safe, not the report itself — a fresh key per click is
+   * correct, not a workaround.
+   */
+  const requestReport = useMemo(() => {
+    if (!scope) return null
+    return async () => {
+      setDecision({ state: 'sending', actionId: 'report-request' })
+      try {
+        const result = await canonical.mutate({
+          ...scope,
+          command: 'report.request',
+          idempotencyKey: `report-request-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          traceId: `v4-report-request-${Date.now()}`,
+          payload: {},
+        })
+        if (result.state === DataState.READY) {
+          setDecision(null)
+        } else {
+          setDecision({ state: 'failed', actionId: 'report-request', reason: result.reason || 'report_request_failed' })
+        }
+      } catch (error) {
+        setDecision({
+          state: 'failed',
+          actionId: 'report-request',
+          reason: (error && error.code) || 'report_request_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
   useEffect(() => {
     const controller = new AbortController()
     let active = true
@@ -305,8 +343,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       onApprove: item => decide('approve', item),
       onRevise: (item, note) => decide('revise', item, note),
       onReject: item => decide('reject', item),
+      onRequestReport: requestReport,
     }
-  }, [decide])
+  }, [decide, requestReport])
 
   return (
     <CanonicalV4App

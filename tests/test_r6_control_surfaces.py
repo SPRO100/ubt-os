@@ -802,3 +802,161 @@ def test_attribution_coverage_counts_conversions_and_unattributed() -> None:
     assert view.attribution.conversions == 2
     assert view.attribution.unattributed == 1
     assert view.attribution.coverage == 0.5
+
+
+def test_fleet_view_clamps_an_out_of_range_limit_instead_of_raising() -> None:
+    """AccountFleet.page() raises on a bad limit; a caller-supplied query
+    parameter is not guaranteed to be in range, so this must not propagate
+    that as an unhandled 500."""
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+    zero = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=0)
+    assert zero.authorized is True and len(zero.accounts) == 1
+
+    negative = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=-5)
+    assert negative.authorized is True
+
+    huge = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", limit=10_000_000)
+    assert huge.authorized is True
+
+
+def test_fleet_view_recovers_from_a_malformed_or_stale_cursor_instead_of_raising() -> None:
+    """AccountFleet.page() raises on a cursor it cannot decode or that points
+    past the current result set — reachable from a client's query string, not
+    just from a caller using the method correctly."""
+    from ubt_os.core.publication_core import AccountFleet
+
+    fleet = AccountFleet()
+    _fleet_account(fleet, "acc-1")
+
+    for bad_cursor in ("not-a-number", "9999", "-1"):
+        view = fleet_view(fleet, identity=_identity(), workspace_id="workspace-a", project_id="project-a", cursor=bad_cursor)
+        assert view.authorized is True
+        assert [account.account_id for account in view.accounts] == ["acc-1"]
+
+
+# --- mutate(): resolving action_id from the payload into a confirmation token ---
+
+
+def _mutation(action_id, command, *, revision_note=None, action_type=None, project="project-a", key_suffix=""):
+    payload = {}
+    if action_id is not None:
+        payload["action_id"] = action_id
+    if revision_note is not None:
+        payload["revision_note"] = revision_note
+    if action_type is not None:
+        payload["action_type"] = action_type
+    return ControlSurfaceMutationRequest(
+        workspace_id="workspace-a",
+        project_id=project,
+        command=command,
+        idempotency_key=f"{command}-{action_id or 'none'}{key_suffix}",
+        trace_id="trace-1",
+        payload=payload,
+    )
+
+
+def test_mutate_resolves_action_id_to_a_confirmation_token_and_approves() -> None:
+    """This is the exact shape the V4 dashboard sends: an id, never a token.
+
+    ProjectedAction omits the confirmation token from every read on purpose
+    — a listing must not confer the power to clear it — so mutate() is where
+    the id the browser does have gets turned into the token dispatch()
+    actually requires.
+    """
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="mp1")
+    assert proposed.action is not None
+
+    result = engine.mutate(
+        _mutation(proposed.action.action_id, "action.confirm"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.lifecycle == Lifecycle.APPROVED
+    assert result.trace_id == "trace-1"
+
+
+def test_mutate_resolves_action_id_for_revise_and_forwards_the_note() -> None:
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="mp2")
+    assert proposed.action is not None
+
+    result = engine.mutate(
+        _mutation(proposed.action.action_id, "action.revise", revision_note="сузить период"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.lifecycle == Lifecycle.REVISION_REQUESTED
+    assert result.action is not None and result.action.revision_note == "сузить период"
+
+
+def test_mutate_resolves_action_id_for_reject() -> None:
+    """REJECTED is also what a missing token produces, so this must check
+    more than the lifecycle to actually prove the id was resolved."""
+    engine = ControlSurfaceEngine()
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="mp3")
+    assert proposed.action is not None
+
+    result = engine.mutate(
+        _mutation(proposed.action.action_id, "action.reject"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.lifecycle == Lifecycle.REJECTED
+    assert result.error is None
+    assert result.action is not None and result.action.state is Lifecycle.REJECTED
+
+
+def test_mutate_with_an_unknown_action_id_fails_the_same_way_a_missing_token_always_has() -> None:
+    engine = ControlSurfaceEngine()
+    result = engine.mutate(
+        _mutation("no-such-action", "action.confirm"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.error is not None and result.error.code == "confirmation_required"
+
+
+def test_mutate_cannot_be_used_to_act_on_another_projects_action_id() -> None:
+    """A forged action_id from a project the caller does not own must resolve nothing."""
+    engine = ControlSurfaceEngine()
+    owner_a = _identity(Role.OWNER, "project-a")
+    owner_b = _identity(Role.OWNER, "project-b")
+    context_a = _context("project-a")
+    context_b = _context("project-b")
+
+    proposed = engine.dispatch(surface=Surface.BROWSER, identity=owner_a, context=context_a, command="action.propose", action_type="report.preview", request_id="mp4")
+    assert proposed.action is not None
+
+    forged = _mutation(proposed.action.action_id, "action.confirm", project="project-b")
+    result = engine.mutate(forged, surface=Surface.BROWSER, identity=owner_b, context=context_b)
+    assert result.lifecycle != Lifecycle.APPROVED
+    assert result.error is not None and result.error.code == "confirmation_required"
+
+
+def test_mutate_without_an_action_id_still_supports_scope_only_commands() -> None:
+    """Not every mutation names a proposal; surface.menu never had a token to resolve."""
+    engine = ControlSurfaceEngine()
+    result = engine.mutate(
+        _mutation(None, "surface.menu"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.lifecycle == Lifecycle.READY
+
+
+def test_mutate_reports_unavailable_not_confirmation_required_on_a_store_outage() -> None:
+    """Resolving action_id touches the store; that failure must not be
+    reported as if the id were simply unknown."""
+    from ubt_os.core.control_surface_persistence import FailingControlSurfaceStateStore, InMemoryControlSurfaceStateStore
+
+    base = InMemoryControlSurfaceStateStore()
+    setup_engine = ControlSurfaceEngine(base)
+    proposed = setup_engine.dispatch(surface=Surface.BROWSER, identity=_identity(), context=_context(), command="action.propose", action_type="report.preview", request_id="mp5")
+    assert proposed.action is not None
+
+    engine = ControlSurfaceEngine(FailingControlSurfaceStateStore(base, fail_reads=1))
+    result = engine.mutate(
+        _mutation(proposed.action.action_id, "action.confirm"),
+        surface=Surface.BROWSER, identity=_identity(), context=_context(),
+    )
+    assert result.lifecycle == Lifecycle.UNAVAILABLE
+    assert result.error is not None and result.error.code == "state_store_unavailable"

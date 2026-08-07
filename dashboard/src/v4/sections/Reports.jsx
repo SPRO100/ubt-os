@@ -54,7 +54,7 @@ function Report({ report, expanded, onToggle }) {
   )
 }
 
-export default function Reports({ reports = null, onRequest = null }) {
+export default function Reports({ reports = null, onRequest = null, decision = null }) {
   const [expanded, setExpanded] = useState(() => new Set())
 
   const toggle = id =>
@@ -64,6 +64,8 @@ export default function Reports({ reports = null, onRequest = null }) {
       else next.add(id)
       return next
     })
+
+  const requestFailed = decision && decision.actionId === 'report-request' && decision.state === 'failed'
 
   return (
     <div className="v4-grid">
@@ -79,6 +81,13 @@ export default function Reports({ reports = null, onRequest = null }) {
           ) : null
         }
       >
+        {/* A refused request must say so on the same card it was made
+            from — otherwise the click looks like it simply did nothing. */}
+        {requestFailed ? (
+          <p className="v4-row__meta" role="alert" data-decision="failed">
+            Отчёт не собран: {decision.reason}
+          </p>
+        ) : null}
         <Envelope value={reports}>
           {data => {
             const items = (data && data.items) || []
