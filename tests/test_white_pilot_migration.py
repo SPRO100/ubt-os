@@ -978,3 +978,144 @@ def test_postgres_stop_rule_status_reports_spend_and_observation_window():
         with pytest.raises(psycopg.errors.RaiseException):
             connection.execute(ROLLBACK.read_text(encoding="utf-8"))
         connection.rollback()
+
+
+def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads():
+    """Documents a real gap, not a missing test: C8/C9 E1 acceptance
+    criterion 3 ("test events are excluded from business KPI") does not
+    hold today for white pilots.
+
+    `record_tracking_click_v7` sets `qualified = FALSE` for an
+    `is_test`/`is_bot`/`is_internal` click but still inserts the row.
+    `ingest_lead_v7` looks the click back up `AND click.qualified` — an
+    unqualified click is treated as not found, so the resulting lead gets
+    `click_id = NULL` and `attribution_status = 'attribution_unknown'`,
+    identical to a genuinely organic lead with truly unknown attribution.
+    That collapse loses the one piece of information ("this was a test")
+    that would let `evaluate_white_pilot_v9` exclude it — its
+    `total_leads` counts every row in `attributed_leads + attribution_unknown`
+    with no `is_test` awareness anywhere in the query.
+
+    This is a Core-level gap in `lead_events`/`click_events`
+    (`deploy/22_attribution_economics.sql`), not something to patch
+    narrowly inside the white-pilot layer: `ingest_lead_v7` is shared by
+    every consumer of lead attribution, not just Phase 9. Fixing it means
+    deciding how a disqualified click's reason survives past the point
+    its `click_id` gets dropped — a real design question, not something
+    to invent unilaterally here. This test exists so the gap is proven,
+    not merely asserted, until that decision is made.
+    """
+    psycopg = pytest.importorskip("psycopg")
+    database_url = os.environ["RLS_TEST_DATABASE_URL"]
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        _prepare_database(connection)
+        _create_domain(connection)
+        for migration in DEPENDENCIES:
+            connection.execute(migration.read_text(encoding="utf-8"))
+        connection.execute(MIGRATION.read_text(encoding="utf-8"))
+
+        connection.execute("SET ROLE service_role")
+        try:
+            _seed_content(connection)
+            connection.execute(
+                """
+                INSERT INTO tracking_domains (
+                    id, workspace_id, group_key, hostname, risk_class,
+                    status, tls_verified, created_by_auth_user_id
+                ) VALUES (
+                    %s,%s,'white-pilots','white.example.com',
+                    'white_general','active',TRUE,%s
+                )
+                """,
+                (DOMAIN_ID, WORKSPACE_ID, OWNER_ID),
+            )
+            pilot = PILOTS[0]
+            now = datetime.now(UTC)
+            _insert_project_market_campaign(connection, pilot)
+            _insert_confirmed_publication(connection, pilot, now)
+            _create_tracking_and_profile(connection, pilot, now)
+            _capture_lead_cost_and_reports(connection, pilot, now)
+
+            before_run_id = "91000000-0000-4000-8000-000000000021"
+            before = _one(
+                connection,
+                "SELECT total_leads, attribution_unknown FROM evaluate_white_pilot_v9(%s,%s,%s,%s,%s)",
+                (before_run_id, WORKSPACE_ID, pilot["project_id"], OWNER_ID, f"{pilot['name']}.probe.before"),
+            )
+            assert before == (2, 1)
+
+            test_click_id = "91000000-0000-4000-8000-000000000022"
+            test_click = _one(
+                connection,
+                """
+                SELECT click_id, qualified
+                FROM record_tracking_click_v7(
+                    %s,%s,%s,%s,%s,%s,%s,
+                    %s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb
+                )
+                """,
+                (
+                    test_click_id,
+                    "white.example.com",
+                    pilot["name"],
+                    now,
+                    hashlib.sha256(f"{pilot['name']}-test-click".encode()).hexdigest(),
+                    None,
+                    hashlib.sha256(f"dedupe-{pilot['name']}-test-click".encode()).hexdigest(),
+                    json.dumps({"is_test": True, "is_bot": False, "is_internal": False}),
+                    json.dumps({"utm_source": "qa"}),
+                    json.dumps({"platform": "fixture"}),
+                    json.dumps({"privacy_schema": "hmac-v1"}),
+                ),
+            )
+            assert test_click == (UUID(test_click_id), False)
+
+            test_lead_id = "91000000-0000-4000-8000-000000000023"
+            test_lead = _one(
+                connection,
+                """
+                SELECT id, attribution_status, click_id
+                FROM ingest_white_pilot_lead_v9(
+                    %s,%s,%s,'adapter','pilot.form',%s,%s::jsonb
+                )
+                """,
+                (
+                    test_lead_id,
+                    WORKSPACE_ID,
+                    pilot["project_id"],
+                    f"{pilot['name']}.lead.test-click",
+                    json.dumps(
+                        {
+                            "campaign_id": pilot["campaign_id"],
+                            "definition_id": pilot["definition_id"],
+                            "click_id": test_click_id,
+                            "external_event_id": f"{pilot['name']}-lead-test-click",
+                            "adapter_type": "form",
+                            "event_type": pilot["event"],
+                            "status": "received",
+                            "contact_reference_hash": hashlib.sha256(
+                                f"contact-{pilot['name']}-test".encode()
+                            ).hexdigest(),
+                            "occurred_at": now.isoformat(),
+                            "metadata": {"canary": True},
+                        }
+                    ),
+                ),
+            )
+            # The lead is indistinguishable from a genuinely-unattributed
+            # organic one: attribution_status is 'attribution_unknown' and
+            # click_id is NULL, exactly like the fixture's own unknown_lead.
+            assert test_lead == (UUID(test_lead_id), "attribution_unknown", None)
+
+            after_run_id = "91000000-0000-4000-8000-000000000024"
+            after = _one(
+                connection,
+                "SELECT total_leads, attribution_unknown FROM evaluate_white_pilot_v9(%s,%s,%s,%s,%s)",
+                (after_run_id, WORKSPACE_ID, pilot["project_id"], OWNER_ID, f"{pilot['name']}.probe.after"),
+            )
+            # The test-marked click's lead was counted anyway — this is the
+            # gap, proven rather than assumed.
+            assert after == (3, 2)
+        finally:
+            connection.execute("RESET ROLE")
