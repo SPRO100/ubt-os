@@ -29,6 +29,9 @@ const ROUTES = Object.freeze({
   pipeline: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/pipeline` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  profitCenter: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
+    `?project_id=${encodeURIComponent(projectId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -161,6 +164,38 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { accounts: result.data.accounts || [], summary: result.data.summary || null },
+      })
+    },
+
+    /**
+     * Read one project's profit by currency and attribution coverage.
+     *
+     * Rounding remainders are not part of this read: no durable ledger of
+     * them exists in the repository core, so the Profit Center section
+     * keeps that card unserved rather than this client inventing an empty
+     * "all exact" list.
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty profit center.
+     */
+    async profitCenter({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'profit center requires a workspace and a project')
+      }
+      const result = await request(ROUTES.profitCenter(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: {
+          profit_by_currency: result.data.profit_by_currency || [],
+          attribution: result.data.attribution || null,
+        },
       })
     },
 

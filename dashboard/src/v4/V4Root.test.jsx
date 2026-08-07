@@ -20,6 +20,7 @@ function clientWith({ session, projection = null, health = null }) {
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+    profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
   }
 }
 
@@ -171,6 +172,7 @@ describe('sending a decision', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -231,6 +233,7 @@ describe('sending a decision', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="approvals" />)
@@ -250,6 +253,7 @@ describe('account fleet binding', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     }
   }
 
@@ -294,6 +298,7 @@ describe('content pipeline binding', () => {
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     }
   }
 
@@ -321,5 +326,63 @@ describe('content pipeline binding', () => {
     const client = clientWithPipeline(envelope(DataState.READY, { data: { items: [], by_stage: {} } }))
     const { container } = render(<V4Root client={client} initialSection="content" />)
     await waitFor(() => expect(container.textContent).toContain('no_canonical_endpoint'))
+  })
+})
+
+describe('profit center binding', () => {
+  function clientWithProfitCenter(profitCenterResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
+    }
+  }
+
+  it('shows revenue by currency and coverage from one profit-center read', async () => {
+    const client = clientWithProfitCenter(
+      envelope(DataState.READY, {
+        data: {
+          profit_by_currency: [
+            {
+              currency: 'USD',
+              revenue: { amount: 500, scale: 0, currency: 'USD' },
+              cost: { amount: 100, scale: 0, currency: 'USD' },
+              profit: { amount: 400, scale: 0, currency: 'USD' },
+            },
+          ],
+          attribution: { conversions: 4, unattributed: 1, coverage: 0.75 },
+        },
+      }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('500 USD'))
+    expect(container.textContent).toContain('75%')
+  })
+
+  it('reports a refused profit-center read instead of an empty screen', async () => {
+    const client = clientWithProfitCenter(envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }))
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+  })
+
+  it('never claims rounding remainders are all exact when no ledger exists', async () => {
+    const client = clientWithProfitCenter(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } }))
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('no_canonical_endpoint'))
+    expect(container.textContent).not.toContain('Все расчёты были точными')
+  })
+
+  it('shows dashes rather than zero for coverage with no conversions', async () => {
+    const client = clientWithProfitCenter(
+      envelope(DataState.READY, { data: { profit_by_currency: [], attribution: { conversions: 0, unattributed: 0, coverage: null } } }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.profitCenter).toHaveBeenCalled())
+    expect(container.textContent).toContain('—')
   })
 })

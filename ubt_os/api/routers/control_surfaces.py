@@ -11,6 +11,7 @@ from ubt_os.api.control_surface_contracts import (
     ControlSurfaceMutationResponse,
     ControlSurfaceFleetResponse,
     ControlSurfacePipelineResponse,
+    ControlSurfaceProfitCenterResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
 )
@@ -153,6 +154,37 @@ async def pipeline(
         workspace_id=str(workspace_id),
         project_id=project_id,
         limit=limit,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.get("/profit-center", response_model=ControlSurfaceProfitCenterResponse)
+async def profit_center(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ControlSurfaceProfitCenterResponse:
+    """Return one project's profit by currency and attribution coverage.
+
+    Fails closed like the other reads: no resolver, or a resolver that
+    cannot serve profit data, means `authorized=False`, never an empty page.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "profit_center"):
+        return ControlSurfaceProfitCenterResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.profit_center(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
         auth_user=user,
         trace_id=trace,
     )

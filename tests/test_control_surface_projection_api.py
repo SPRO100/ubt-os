@@ -7,17 +7,22 @@ line, and hold the line that a listing never hands out the power to approve.
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi.testclient import TestClient
 
 from ubt_os.api.app import create_app
+from ubt_os.api.money_contracts import Money
 from ubt_os.api.control_surface_contracts import (
+    AttributionSummaryEntry,
     ControlSurfaceFleetResponse,
     ControlSurfacePipelineResponse,
+    ControlSurfaceProfitCenterResponse,
     ControlSurfaceProjectionResponse,
     ControlSurfaceReportsResponse,
     FleetSummaryEntry,
+    ProfitByCurrency,
     ProjectedAccount,
     ProjectedAction,
     ProjectedArtifact,
@@ -619,6 +624,115 @@ def test_pipeline_outside_the_callers_scope_is_refused() -> None:
     resolver = _PipelineResolver(engine, content_pipeline, projects=frozenset({"project-a"}))
     with _client(resolver) as client:
         body = client.get(f"{PIPELINE_URL}?project_id=project-secret", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"
+
+
+# --- profit center ---------------------------------------------------------------
+
+
+class _ProfitCenterResolver(_EngineResolver):
+    def __init__(self, engine, economics_ledger, attribution_ledger, *, projects, role=Role.OWNER):
+        super().__init__(engine, projects=projects, role=role)
+        self.economics_ledger = economics_ledger
+        self.attribution_ledger = attribution_ledger
+
+    async def profit_center(
+        self, *, workspace_id: str, project_id: str, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceProfitCenterResponse:
+        from ubt_os.core.control_surfaces_core import profit_center_view
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        view = profit_center_view(
+            economics_ledger=self.economics_ledger,
+            attribution_ledger=self.attribution_ledger,
+            identity=identity,
+            workspace_id=workspace_id,
+            project_id=project_id,
+        )
+        return ControlSurfaceProfitCenterResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            profit_by_currency=tuple(
+                ProfitByCurrency(currency=item.currency, revenue=item.revenue, cost=item.cost, profit=item.profit)
+                for item in view.profit_by_currency
+            ),
+            attribution=(
+                AttributionSummaryEntry(
+                    conversions=view.attribution.conversions,
+                    unattributed=view.attribution.unattributed,
+                    coverage=view.attribution.coverage,
+                )
+                if view.attribution
+                else None
+            ),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+def _make_economics_ledger():
+    from ubt_os.core.attribution_economics_core import EconomicsLedger, EconomicsEvent
+
+    ledger = EconomicsLedger()
+    ledger.append(
+        EconomicsEvent(
+            "rev-1", "project-a", datetime.now(UTC), Money(amount=500, scale=0, currency="USD"), "revenue",
+            workspace_id=WORKSPACE, market_id="m1", campaign_id="c1", source_id="s1", offer_id="o1",
+        )
+    )
+    return ledger
+
+
+def _make_attribution_ledger():
+    from ubt_os.core.attribution_economics_core import AttributionLedger
+
+    return AttributionLedger(signing_key=b"test-signing-key-at-least-32-bytes!")
+
+
+PROFIT_CENTER_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/profit-center"
+
+
+def test_profit_center_without_a_resolver_denies_instead_of_an_empty_page() -> None:
+    with _client() as client:
+        body = client.get(f"{PROFIT_CENTER_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["profit_by_currency"] == []
+
+
+def test_a_resolver_without_a_profit_center_method_does_not_serve_one() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_EngineResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{PROFIT_CENTER_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_profit_center_returns_revenue_by_currency_and_coverage() -> None:
+    engine = ControlSurfaceEngine()
+    resolver = _ProfitCenterResolver(
+        engine, _make_economics_ledger(), _make_attribution_ledger(), projects=frozenset({"project-a"})
+    )
+    with _client(resolver) as client:
+        body = client.get(f"{PROFIT_CENTER_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is True
+    assert body["profit_by_currency"][0]["revenue"]["amount"] == 500
+    assert body["attribution"]["coverage"] is None
+
+
+def test_profit_center_outside_the_callers_scope_is_refused() -> None:
+    engine = ControlSurfaceEngine()
+    resolver = _ProfitCenterResolver(
+        engine, _make_economics_ledger(), _make_attribution_ledger(), projects=frozenset({"project-a"})
+    )
+    with _client(resolver) as client:
+        body = client.get(f"{PROFIT_CENTER_URL}?project_id=project-secret", headers=_headers()).json()
 
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"
