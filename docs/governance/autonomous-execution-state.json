@@ -1,20 +1,20 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-06T14:20:00Z",
+  "updatedAtUtc": "2026-08-07T04:56:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
   "mode": "Lean Core Mode",
   "modeSource": "docs/governance/lean-core-mode.md",
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
-  "branch": "codex/state-reconciliation",
-  "baseSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
-  "integrationSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
-  "implementationSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
-  "evidenceHeadSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
-  "documentationHeadSha": "d3d62ffc27222b241425ea04c377fb400360cf1b",
-  "implementationShaNote": "Final R6 head before the milestone merge. R6 behaviour landed across b92f188 (control surfaces), 78ab657 and f867707 (persistence port), 12b537f and a36834a (Dashboard V4) and 1b80ee9 (Strategy Lab).",
-  "lastVerifiedSha": "3e1507af6c809523a6f0abbd6e85b7a8a235893d",
+  "branch": "codex/state-reconciliation-2",
+  "baseSha": "612b5a72953a023fcbfb7910f9c9344560b6660e",
+  "integrationSha": "612b5a72953a023fcbfb7910f9c9344560b6660e",
+  "implementationSha": "21bda5bfb7f93ad009ffcf1f4ed6d6761f947ca3",
+  "evidenceHeadSha": "612b5a72953a023fcbfb7910f9c9344560b6660e",
+  "documentationHeadSha": "612b5a72953a023fcbfb7910f9c9344560b6660e",
+  "implementationShaNote": "Last code-bearing commit is 21bda5bf (PR #96: mutate() action_id resolution fix, state-store outage handling, fleet_view crash fixes, report-request wiring). 17b4383, 0ea3c5d, 3211623 and 612b5a7 are docs-only governance-log stability check-ins layered on top; none touch runtime code.",
+  "lastVerifiedSha": "21bda5bfb7f93ad009ffcf1f4ed6d6761f947ca3",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -53,7 +53,17 @@
     {"block": "Parity matrix correction", "pr": 83, "merge": "b68bacbc1749c0dbc86442b0837c0aee4d33d63f"},
     {"block": "Workspace emergency pause", "pr": 84, "merge": "44635ffc1bc584dcad65529084e85e451f260ecd"},
     {"block": "Account health assessment", "pr": 85, "merge": "8c516ad6d797ea5123617563e09b13b6533f0916"},
-    {"block": "Fleet health integration", "pr": 86, "merge": "3e1507af6c809523a6f0abbd6e85b7a8a235893d"}
+    {"block": "Fleet health integration", "pr": 86, "merge": "3e1507af6c809523a6f0abbd6e85b7a8a235893d"},
+    {"block": "State reconciliation (execution state)", "pr": 87, "merge": "7b1270eb6e6f033da1307109554bb1c4e2891801"},
+    {"block": "Media parity correction (six routes that already had ports)", "pr": 88, "merge": "c7f3f92ab72f019a114e81a59d8ddc031f809931"},
+    {"block": "Revision action (send a proposal back for revision)", "pr": 89, "merge": "11a990a39bfedee6dc4e0a1af42102601eb6a17f"},
+    {"block": "Explicit money rounding", "pr": 90, "merge": "8bce437da9d592a40beefa8eafd50655b175c270"},
+    {"block": "Dashboard V4 rebuilt as nine sections, bound to the core", "pr": 91, "merge": "ab7a9c37f335d5e2b0047d9e152915b4b5694e13"},
+    {"block": "Reports served, rendered once on the server", "pr": 92, "merge": "435fd12ef875274504cd5b6f55efc0472c254359"},
+    {"block": "Account fleet served, with health reasons that survive the assessment", "pr": 93, "merge": "85193082eec60561fa2ed83831219c33edbd45e0"},
+    {"block": "Content lineage served, without inventing calendar fields", "pr": 94, "merge": "101ec8f8a215d7fef5eb59979a272e411c621543"},
+    {"block": "Profit center and attribution coverage served, per currency", "pr": 95, "merge": "0b66e7773f6d853ea6392a4e475fd23c5cbd29a7"},
+    {"block": "Decision-flow fix (mutate() action_id resolution), state-store outage handling, fleet_view crash fixes, report-request wiring", "pr": 96, "merge": "21bda5bfb7f93ad009ffcf1f4ed6d6761f947ca3"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -62,10 +72,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "941 passed, 16 skipped; one pre-existing environment-only failure in tests/test_dashboard_data_mutations.py, which asserts the compact JSON separators produced by the pinned httpx2",
-    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 152 source files, bandit, the committed-secret scan and git diff --check all pass",
-    "localEnvironmentNote": "Earlier state recorded local pytest as unavailable. A clean virtualenv with the pinned dependencies now runs the full suite; the repository was never the problem.",
-    "lastIntegrationMergeCi": "pass on 55ef1e4 (push and pull-request suites) before merging PR 86"
+    "localSuite": "1093 passed, 16 skipped; one pre-existing environment-only failure in tests/test_dashboard_data_mutations.py, which asserts the compact JSON separators produced by the pinned httpx2 (reproduces on the base commit, unrelated to any change in this range)",
+    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret scan and the dashboard test/lint/build/BFF-bundle-guard set all pass at 21bda5bf",
+    "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram, which nothing in ubt_os/ imports and whose shared transitive dependency (pyaes) fails to build under this sandbox's setuptools. Full suite then ran clean.",
+    "lastIntegrationMergeCi": "PR #96 (21bda5bf): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge. Same verified-green pattern held for #94 and #95; #93 merged on documented superset evidence from its downstream branch's verified green run, recorded in that merge commit."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -120,7 +130,11 @@
     "The parity matrix marks the media pipeline (/video/*, /caption, /tts) LEGACY_ONLY, meaning it retires with the legacy server. That is an assumption made while building the matrix, not an owner decision.",
     "Risk scoring (/risk/run) is marked LEGACY_ONLY because no canonical Core covers it. Whether it should gain one is a product decision.",
     "Obsidian vault tooling and account file parsing are marked operator tooling. Also an assumption.",
-    "Together these cover fourteen of the thirty legacy routes, so the answers determine roughly half of what survives to launch."
+    "Together these cover fourteen of the thirty legacy routes, so the answers determine roughly half of what survives to launch.",
+    "C10 Dashboard V4 Calendar half of Content Pipeline: CalendarSlot carries none of platform/artifact_id/state the reference screen wants; needs an owner-approved cross-module join design (CalendarSlot + PublicationRecord + ContentArtifact), not a client-side fabrication.",
+    "C10 Dashboard V4 Project Brain section: a separate, more mature Supabase-backed API (ProjectBrainStore, gated by require_project_brain_v4_enabled) already exists. Building a second read through project_brain_core.py would duplicate an engine for the same data, the exact mistake ARL-0087 and ARL-0092 already corrected once each; needs an owner decision on which path Project Brain V4 actually uses.",
+    "C10 Dashboard V4 System Health capabilities: the per-integration maturity registry has no existing mapping to the screen's capability categories (research/language/media/storage/publication/source/exchange_rate/messaging); needs an owner-approved taxonomy before it can be built without inventing one unilaterally.",
+    "C10 Dashboard V4 Strategy Lab: needs an owner decision on ThreadKind/thread_id design before a canonical read/write can be built."
   ],
   "deferredTasks": [
     "DIR-001 through DIR-031 remain governed by their real closure criteria",
@@ -128,9 +142,10 @@
     "all external providers and Runtime work remain pending",
     "R11 remains future and separately owner-authorized",
     "Dashboard V4 visual acceptance against the actual raster sources remains an owner step; the sources were never present in this repository",
-    "R6-AC-14 durable runtime persistence remains deferred; the repository contract is complete, the deployment is not"
+    "R6-AC-14 durable runtime persistence remains deferred; the repository contract is complete, the deployment is not",
+    "C10 Calendar, Project Brain, System Health capabilities and Strategy Lab remain unserved pending the four owner decisions above"
   ],
-  "nextStep": "Continue Lean Core blocks against the parity matrix, or answer the pending owner decisions above, which gate roughly half the remaining legacy surface.",
+  "nextStep": "Owner directed sequential Lean Core work on C7 (Security and Operations), C8/C9 (White Pilot Definitions) and C10 (Dashboard V4 remainder) on 2026-08-07. C7 and C8/C9 repository-only scope has no outstanding owner-decision blocker and proceeds directly against the roadmap's E1 acceptance criteria and the Deferred Infrastructure Register. C10's four items above stay blocked on the pending owner decisions; each will surface as a targeted question rather than be built on an invented design.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
