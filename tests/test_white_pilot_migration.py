@@ -43,6 +43,8 @@ MIGRATION = ROOT / "deploy" / "24_white_pilot_canaries.sql"
 ROLLBACK = ROOT / "deploy" / "24_white_pilot_canaries.rollback.sql"
 STOP_RULE_MIGRATION = ROOT / "deploy" / "29_white_pilot_stop_rules.sql"
 STOP_RULE_ROLLBACK = ROOT / "deploy" / "29_white_pilot_stop_rules.rollback.sql"
+TEST_MARKING_MIGRATION = ROOT / "deploy" / "30_white_pilot_test_marking.sql"
+TEST_MARKING_ROLLBACK = ROOT / "deploy" / "30_white_pilot_test_marking.rollback.sql"
 
 AUTO_PROJECT_ID = "90000000-0000-4000-8000-000000000002"
 DOMAIN_ID = "90000000-0000-4000-8000-000000000003"
@@ -980,30 +982,30 @@ def test_postgres_stop_rule_status_reports_spend_and_observation_window():
         connection.rollback()
 
 
-def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads():
-    """Documents a real gap, not a missing test: C8/C9 E1 acceptance
-    criterion 3 ("test events are excluded from business KPI") does not
-    hold today for white pilots.
+def test_test_marking_migration_never_computes_a_budget_verdict():
+    """Static gate: the test-marking migration only touches the two named
+    functions and does not alter lead_events/click_events schema."""
+    migration = TEST_MARKING_MIGRATION.read_text(encoding="utf-8")
+    assert "ALTER TABLE" not in migration
+    assert "CREATE TABLE" not in migration
+    assert migration.count("CREATE OR REPLACE FUNCTION") == 2
+    assert "ingest_white_pilot_lead_v9" in migration
+    assert "evaluate_white_pilot_v9" in migration
 
-    `record_tracking_click_v7` sets `qualified = FALSE` for an
-    `is_test`/`is_bot`/`is_internal` click but still inserts the row.
-    `ingest_lead_v7` looks the click back up `AND click.qualified` — an
-    unqualified click is treated as not found, so the resulting lead gets
-    `click_id = NULL` and `attribution_status = 'attribution_unknown'`,
-    identical to a genuinely organic lead with truly unknown attribution.
-    That collapse loses the one piece of information ("this was a test")
-    that would let `evaluate_white_pilot_v9` exclude it — its
-    `total_leads` counts every row in `attributed_leads + attribution_unknown`
-    with no `is_test` awareness anywhere in the query.
 
-    This is a Core-level gap in `lead_events`/`click_events`
-    (`deploy/22_attribution_economics.sql`), not something to patch
-    narrowly inside the white-pilot layer: `ingest_lead_v7` is shared by
-    every consumer of lead attribution, not just Phase 9. Fixing it means
-    deciding how a disqualified click's reason survives past the point
-    its `click_id` gets dropped — a real design question, not something
-    to invent unilaterally here. This test exists so the gap is proven,
-    not merely asserted, until that decision is made.
+def test_postgres_a_test_marked_click_no_longer_inflates_a_white_pilots_total_leads():
+    """C8/C9 E1 acceptance criterion 3, closed: a lead ingested against an
+    is_test click no longer counts toward the pilot's own total_leads.
+
+    Same scenario ARL-0106/#103 proved as a gap: a real lead plus one
+    unknown-attribution lead from the base fixture (total_leads=2), then a
+    third lead submitted against an is_test:true click. Before migration 30
+    that third lead pushed total_leads to 3. After it, total_leads stays at
+    2 — the test lead is excluded, not merely uncounted by accident: its
+    attribution_status is still 'attribution_unknown' (attribution itself
+    is unchanged), but evaluate_white_pilot_v9's own count now excludes it
+    specifically because of the metadata this migration adds, verified
+    directly below.
     """
     psycopg = pytest.importorskip("psycopg")
     database_url = os.environ["RLS_TEST_DATABASE_URL"]
@@ -1014,6 +1016,8 @@ def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads(
         for migration in DEPENDENCIES:
             connection.execute(migration.read_text(encoding="utf-8"))
         connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(TEST_MARKING_MIGRATION.read_text(encoding="utf-8"))
+        connection.execute(TEST_MARKING_MIGRATION.read_text(encoding="utf-8"))
 
         connection.execute("SET ROLE service_role")
         try:
@@ -1075,7 +1079,7 @@ def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads(
             test_lead = _one(
                 connection,
                 """
-                SELECT id, attribution_status, click_id
+                SELECT id, attribution_status, click_id, metadata->>'is_test'
                 FROM ingest_white_pilot_lead_v9(
                     %s,%s,%s,'adapter','pilot.form',%s,%s::jsonb
                 )
@@ -1103,10 +1107,10 @@ def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads(
                     ),
                 ),
             )
-            # The lead is indistinguishable from a genuinely-unattributed
-            # organic one: attribution_status is 'attribution_unknown' and
-            # click_id is NULL, exactly like the fixture's own unknown_lead.
-            assert test_lead == (UUID(test_lead_id), "attribution_unknown", None)
+            # Attribution itself is unchanged (still attribution_unknown,
+            # still click_id NULL) — only the pilot's own KPI count changed.
+            # The lead's own metadata now records why it should be excluded.
+            assert test_lead == (UUID(test_lead_id), "attribution_unknown", None, "true")
 
             after_run_id = "91000000-0000-4000-8000-000000000024"
             after = _one(
@@ -1114,8 +1118,52 @@ def test_postgres_a_test_marked_click_still_inflates_a_white_pilots_total_leads(
                 "SELECT total_leads, attribution_unknown FROM evaluate_white_pilot_v9(%s,%s,%s,%s,%s)",
                 (after_run_id, WORKSPACE_ID, pilot["project_id"], OWNER_ID, f"{pilot['name']}.probe.after"),
             )
-            # The test-marked click's lead was counted anyway — this is the
-            # gap, proven rather than assumed.
-            assert after == (3, 2)
+            # Fixed: the test-marked click's lead is no longer counted.
+            assert after == before
+
+            # A lead with no click at all still defaults to not-test and is
+            # still counted — this migration only affects leads that trace
+            # back to a click this system itself marked as a test.
+            direct_lead_id = "91000000-0000-4000-8000-000000000025"
+            direct_lead = _one(
+                connection,
+                """
+                SELECT metadata->>'is_test'
+                FROM ingest_white_pilot_lead_v9(
+                    %s,%s,%s,'adapter','pilot.form',%s,%s::jsonb
+                )
+                """,
+                (
+                    direct_lead_id,
+                    WORKSPACE_ID,
+                    pilot["project_id"],
+                    f"{pilot['name']}.lead.direct",
+                    json.dumps(
+                        {
+                            "campaign_id": pilot["campaign_id"],
+                            "definition_id": pilot["definition_id"],
+                            "external_event_id": f"{pilot['name']}-lead-direct",
+                            "adapter_type": "form",
+                            "event_type": pilot["event"],
+                            "status": "received",
+                            "contact_reference_hash": hashlib.sha256(
+                                f"contact-{pilot['name']}-direct".encode()
+                            ).hexdigest(),
+                            "occurred_at": now.isoformat(),
+                            "metadata": {},
+                        }
+                    ),
+                ),
+            )
+            assert direct_lead == ("false",)
+            final_run_id = "91000000-0000-4000-8000-000000000026"
+            final = _one(
+                connection,
+                "SELECT total_leads FROM evaluate_white_pilot_v9(%s,%s,%s,%s,%s)",
+                (final_run_id, WORKSPACE_ID, pilot["project_id"], OWNER_ID, f"{pilot['name']}.probe.final"),
+            )
+            assert final == (3,)
         finally:
             connection.execute("RESET ROLE")
+
+        connection.execute(TEST_MARKING_ROLLBACK.read_text(encoding="utf-8"))
