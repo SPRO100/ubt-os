@@ -18,6 +18,12 @@ const ROUTES = Object.freeze({
   integrations: () => `${API_ROOT}/health/integrations`,
   capabilities: () => `${API_ROOT}/health/capabilities`,
   mutations: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/mutations`,
+  thread: (workspaceId, kind, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/thread` +
+    `?kind=${encodeURIComponent(kind)}` +
+    (projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''),
+  threadMessages: workspaceId =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/thread/messages`,
   projection: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/projection` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -388,6 +394,68 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         })
       }
       return envelope(DataState.READY, { data: result.data, traceId: result.traceId })
+    },
+
+    /**
+     * Read one thread's message log -- Strategy Lab (no project) or Project
+     * Thread (bound to one project).
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty log.
+     */
+    async thread({ workspaceId, kind, projectId = null, signal = null }) {
+      if (!workspaceId || !kind) {
+        throw new CanonicalClientError('invalid_request', 'thread requires a workspace and a kind')
+      }
+      const result = await request(ROUTES.thread(workspaceId, kind, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { messages: result.data.messages || [] },
+      })
+    },
+
+    /**
+     * Post one user message to a thread. The server assigns sequence and
+     * author; this client sends neither.
+     */
+    async postThreadMessage({ workspaceId, kind, projectId = null, text, idempotencyKey, traceId, signal = null }) {
+      if (!workspaceId || !kind || !text || !idempotencyKey || !traceId) {
+        throw new CanonicalClientError('invalid_request', 'posting a message requires full server context')
+      }
+      if (idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = await request(ROUTES.threadMessages(workspaceId), {
+        method: 'POST',
+        signal,
+        fetchImpl,
+        body: {
+          workspace_id: workspaceId,
+          kind,
+          project_id: projectId,
+          text,
+          idempotency_key: idempotencyKey,
+          trace_id: traceId,
+        },
+      })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { messages: result.data.messages || [] },
+      })
     },
   }
 }

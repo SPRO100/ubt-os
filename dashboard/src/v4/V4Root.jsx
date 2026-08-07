@@ -24,7 +24,6 @@ const UNSERVED_KEYS = [
   'health',
   'kpi',
   'risks',
-  'thread',
   'recommendation',
   'alerts',
   'audit',
@@ -57,6 +56,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
   const [knowledgeSearch, setKnowledgeSearch] = useState(null)
+  const [thread, setThread] = useState(null)
+  const [threadReload, setThreadReload] = useState(0)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -67,6 +68,14 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     // read a project the operator was never scoped to.
     if (!user.workspace_id || !user.project_id) return null
     return { workspaceId: user.workspace_id, projectId: user.project_id }
+  }, [session])
+
+  // Strategy Lab is not project-scoped: it only needs the workspace, which
+  // resolves before a project necessarily does.
+  const workspaceId = useMemo(() => {
+    if (!session || session.state !== DataState.READY) return null
+    const user = session.data.user || session.data
+    return user.workspace_id || null
   }, [session])
 
   useEffect(() => {
@@ -252,6 +261,53 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Post one Strategy Lab message, then re-read rather than appending it
+   * locally -- the server assigns sequence and decides whether the message
+   * was accepted at all, the same reasoning `decide` already applies to a
+   * decision.
+   */
+  const sendMessage = useMemo(() => {
+    if (!workspaceId) return null
+    return async text => {
+      try {
+        await canonical.postThreadMessage({
+          workspaceId,
+          kind: 'strategy_lab',
+          text,
+          idempotencyKey: `strategy-lab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          traceId: `v4-strategy-lab-${Date.now()}`,
+        })
+      } catch {
+        // The re-read below reports the current state either way; a thrown
+        // network error here does not need its own separate surface.
+      }
+      setThreadReload(value => value + 1)
+    }
+  }, [canonical, workspaceId])
+
+  useEffect(() => {
+    if (!workspaceId) {
+      setThread(envelope(DataState.UNAVAILABLE, { reason: 'no_active_workspace' }))
+      return undefined
+    }
+    const controller = new AbortController()
+    let active = true
+    canonical
+      .thread({ workspaceId, kind: 'strategy_lab', signal: controller.signal })
+      .then(result => {
+        if (active) setThread(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setThread(envelope(DataState.ERROR, { reason: 'thread_failed' }))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [canonical, workspaceId, threadReload])
+
   useEffect(() => {
     const controller = new AbortController()
     let active = true
@@ -356,6 +412,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           : fleet || NOT_YET_SERVED,
       pipeline: pipeline || NOT_YET_SERVED,
       calendar: calendar || NOT_YET_SERVED,
+      thread: thread || NOT_YET_SERVED,
+      threadKind: 'strategy_lab',
       knowledge: knowledgeSearch || NO_KNOWLEDGE_SEARCH_YET,
       economics:
         profitCenter && profitCenter.state === DataState.READY
@@ -380,10 +438,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       capabilities: capabilities || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, capabilities, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch])
+  }, [session, dependencies, projection, integrations, capabilities, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch, thread])
 
   const handlers = useMemo(() => {
-    const base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
+    let base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
+    if (sendMessage) base = { ...base, onSend: sendMessage }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -394,7 +453,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       onReject: item => decide('reject', item),
       onRequestReport: requestReport,
     }
-  }, [decide, requestReport, searchKnowledge])
+  }, [decide, requestReport, searchKnowledge, sendMessage])
 
   return (
     <CanonicalV4App
