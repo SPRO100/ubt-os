@@ -199,7 +199,13 @@ def apply_to_fleet(
     verdict = assess(signals, current_health=account.health, current_safety=account.safety)
     if verdict.preserved_existing:
         return account, verdict
-    if (account.health, account.safety) == (verdict.health, verdict.safety):
+    if (account.health, account.safety, account.health_reasons) == (
+        verdict.health,
+        verdict.safety,
+        verdict.reasons,
+    ):
         return account, verdict
-    updated = fleet.update(replace(account, health=verdict.health, safety=verdict.safety))
+    updated = fleet.update(
+        replace(account, health=verdict.health, safety=verdict.safety, health_reasons=verdict.reasons)
+    )
     return updated, verdict

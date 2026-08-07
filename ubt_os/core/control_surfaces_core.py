@@ -18,6 +18,7 @@ from ubt_os.core.control_surface_persistence import (
     InMemoryControlSurfaceStateStore,
     Partition,
 )
+from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountRecord, AccountSafetyState
 from ubt_os.core.report_presentation import Detail, RenderedReport, render
 from ubt_os.core.reporting_core import ReportConfidence, ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
 
@@ -157,6 +158,94 @@ class ReportProjection:
     authorized: bool = False
     items: tuple[RenderedReportPair, ...] = ()
     error: NormalizedError | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FleetSummary:
+    total: int = 0
+    publishable: int = 0
+    needs_attention: int = 0
+    warming: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class FleetProjection:
+    """A read-only page of one project's account fleet.
+
+    ``authorized`` defaults to ``False`` for the same reason it does on
+    :class:`SurfaceProjection`. ``summary`` is computed over the whole scoped
+    fleet, not just the returned page, so an operator sees the true count of
+    accounts needing attention even when the page itself is empty.
+    """
+
+    authorized: bool = False
+    accounts: tuple[AccountRecord, ...] = ()
+    summary: FleetSummary | None = None
+    next_cursor: str | None = None
+    error: NormalizedError | None = None
+
+
+#: An account whose health/safety asks for a human before it publishes again.
+_ATTENTION_HEALTH = frozenset({AccountHealth.DEGRADED, AccountHealth.BLOCKED, AccountHealth.PAUSED})
+_ATTENTION_SAFETY = frozenset({AccountSafetyState.MANUAL_REVIEW, AccountSafetyState.PAUSED})
+
+
+def fleet_view(
+    fleet: AccountFleet,
+    *,
+    identity: Identity,
+    workspace_id: str,
+    project_id: str,
+    subproject_id: str | None = None,
+    cursor: str | None = None,
+    limit: int = 100,
+) -> FleetProjection:
+    """One project's account fleet, scoped and summarized, as a pure read.
+
+    Authorization mirrors :meth:`ControlSurfaceEngine._authorized`: identity
+    must be server-verified and the project must be in its granted set. This
+    module owns identity and role; `AccountFleet` does not and must not, so
+    the check lives here rather than being duplicated with a weaker version
+    inside `publication_core`.
+    """
+    if not (
+        _bounded_identifier(identity.user_id, required=True)
+        and _bounded_identifier(workspace_id, required=True)
+        and _bounded_identifier(project_id, required=True)
+        and _bounded_identifier(subproject_id, required=False)
+    ):
+        return FleetProjection(error=NormalizedError("invalid_scope", "identifier is out of bounds"))
+    if not (identity.authenticated and identity.server_verified and project_id in identity.project_ids):
+        return FleetProjection(error=NormalizedError("not_authorized", "identity may not read this project"))
+
+    page = fleet.page(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        subproject_id=subproject_id,
+        cursor=cursor,
+        limit=limit,
+    )
+
+    total = 0
+    publishable = 0
+    needs_attention = 0
+    warming = 0
+    for batch in fleet.batches(workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id):
+        for account in batch:
+            total += 1
+            if account.publishable:
+                publishable += 1
+            if account.health in _ATTENTION_HEALTH or account.safety in _ATTENTION_SAFETY:
+                needs_attention += 1
+            if account.safety is AccountSafetyState.WARMUP:
+                warming += 1
+
+    return FleetProjection(
+        authorized=True,
+        accounts=page.items,
+        summary=FleetSummary(total=total, publishable=publishable, needs_attention=needs_attention, warming=warming),
+        next_cursor=page.next_cursor,
+    )
 
 
 @dataclass(slots=True)

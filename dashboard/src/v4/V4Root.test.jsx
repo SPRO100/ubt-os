@@ -18,6 +18,7 @@ function clientWith({ session, projection = null, health = null }) {
     projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+    fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
   }
 }
 
@@ -167,6 +168,7 @@ describe('sending a decision', () => {
       ),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -225,11 +227,55 @@ describe('sending a decision', () => {
       projection: vi.fn(),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="approvals" />)
     await waitFor(() => expect(client.session).toHaveBeenCalled())
     expect(client.mutate).not.toHaveBeenCalled()
     expect(container.querySelector('.v4-decision--approve')).toBeFalsy()
+  })
+})
+
+describe('account fleet binding', () => {
+  function clientWithFleet(fleetResult) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(fleetResult),
+    }
+  }
+
+  it('shows accounts and the summary from one fleet read', async () => {
+    const client = clientWithFleet(
+      envelope(DataState.READY, {
+        data: {
+          accounts: [
+            {
+              account_id: 'acc-1',
+              project_id: 'p-1',
+              health: 'degraded',
+              safety: 'normal',
+              publishable: true,
+              reasons: ['proxy_unhealthy'],
+            },
+          ],
+          summary: { total: 1, publishable: 1, needs_attention: 1, warming: 0 },
+        },
+      }),
+    )
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain('acc-1'))
+    expect(container.textContent).toContain('1')
+  })
+
+  it('reports a refused fleet read instead of an empty table', async () => {
+    const client = clientWithFleet(envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }))
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+    expect(container.textContent).not.toContain('Аккаунтов нет')
   })
 })

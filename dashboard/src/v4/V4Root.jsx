@@ -30,8 +30,6 @@ const UNSERVED_KEYS = [
   'audit',
   'pipeline',
   'calendar',
-  'fleet',
-  'fleetSummary',
   'knowledge',
   'gaps',
   'conflicts',
@@ -56,6 +54,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [projection, setProjection] = useState(null)
   const [integrations, setIntegrations] = useState(null)
   const [reports, setReports] = useState(null)
+  const [fleet, setFleet] = useState(null)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
 
@@ -75,6 +74,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       const unscoped = envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' })
       setProjection(unscoped)
       setReports(unscoped)
+      setFleet(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -97,6 +97,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setReports(envelope(DataState.ERROR, { reason: 'reports_failed' }))
+      })
+
+    canonical
+      .fleet({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setFleet(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setFleet(envelope(DataState.ERROR, { reason: 'fleet_failed' }))
       })
     return () => {
       active = false
@@ -233,11 +243,19 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       // permissions, which leaves the controls untouched rather than
       // greying out a screen for a reason we cannot state.
       permissions: view ? view.permissions || [] : null,
+      fleet:
+        fleet && fleet.state === DataState.READY
+          ? envelope(DataState.READY, { traceId: fleet.traceId, data: { accounts: fleet.data.accounts || [] } })
+          : fleet || NOT_YET_SERVED,
+      fleetSummary:
+        fleet && fleet.state === DataState.READY
+          ? envelope(DataState.READY, { traceId: fleet.traceId, data: fleet.data.summary || {} })
+          : fleet || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, reports])
+  }, [session, dependencies, projection, integrations, reports, fleet])
 
   const handlers = useMemo(() => {
     // No scope means no decision can be addressed to a project, so the

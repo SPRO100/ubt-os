@@ -243,3 +243,22 @@ def test_the_account_boundary_is_preserved_by_the_write() -> None:
     record, _ = _apply(fleet, _all_ok(engagement=SignalState.FAILING))
     assert (record.workspace_id, record.project_id, record.subproject_id) == ("workspace-a", "project-a", None)
     assert record.safety is AccountSafetyState.MANUAL_REVIEW
+
+
+def test_reasons_are_stored_on_the_record_for_later_reading() -> None:
+    """A blocked account read tomorrow still needs to know why, today."""
+    fleet = _fleet_with()
+    record, verdict = _apply(fleet, _all_ok(proxy=SignalState.FAILING))
+    assert record.health_reasons == verdict.reasons
+    stored = fleet.get("acc-1", workspace_id="workspace-a", project_id="project-a")
+    assert stored.health_reasons == verdict.reasons
+
+
+def test_a_deliberately_blocked_accounts_stored_reasons_are_not_overwritten() -> None:
+    fleet = _fleet_with(health=AccountHealth.BLOCKED)
+    from dataclasses import replace
+
+    stored = fleet.get("acc-1", workspace_id="workspace-a", project_id="project-a")
+    fleet.update(replace(stored, health_reasons=("manual_block",)))
+    _apply(fleet, _all_ok())
+    assert fleet.get("acc-1", workspace_id="workspace-a", project_id="project-a").health_reasons == ("manual_block",)
