@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from ubt_os.api.control_surface_contracts import (
+    ControlSurfaceCalendarResponse,
     ControlSurfaceMutationRequest,
     ControlSurfaceMutationResponse,
     ControlSurfaceFleetResponse,
@@ -151,6 +152,39 @@ async def pipeline(
             error_message="server authorization resolver is unavailable",
         )
     return await resolver.pipeline(
+        workspace_id=str(workspace_id),
+        project_id=project_id,
+        limit=limit,
+        auth_user=user,
+        trace_id=trace,
+    )
+
+
+@router.get("/calendar", response_model=ControlSurfaceCalendarResponse)
+async def calendar(
+    workspace_id: UUID,
+    project_id: str,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    limit: int = 100,
+) -> ControlSurfaceCalendarResponse:
+    """Return one project's publication calendar, or refuse plainly.
+
+    Fails closed like the other reads: no resolver, or a resolver that
+    cannot serve a calendar, means `authorized=False`, never an empty page.
+    """
+    trace = trace_id_for(request)
+    resolver = getattr(request.app.state, "control_surface_resolver", None)
+    if resolver is None or not hasattr(resolver, "calendar"):
+        return ControlSurfaceCalendarResponse(
+            authorized=False,
+            trace_id=trace,
+            workspace_id=str(workspace_id),
+            project_id=project_id,
+            error_code="control_surface_resolver_unavailable",
+            error_message="server authorization resolver is unavailable",
+        )
+    return await resolver.calendar(
         workspace_id=str(workspace_id),
         project_id=project_id,
         limit=limit,
