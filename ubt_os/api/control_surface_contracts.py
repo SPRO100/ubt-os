@@ -163,6 +163,44 @@ class ControlSurfacePipelineResponse(BaseModel):
         return value
 
 
+class CalendarEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    slot_id: str
+    publication_id: str
+    account_id: str
+    scheduled_at: str
+    state: str
+    platform: str | None = None
+    artifact_id: str | None = None
+
+
+class ControlSurfaceCalendarResponse(BaseModel):
+    """One project's publication calendar.
+
+    Like the other reads, an unauthorized caller is told so rather than
+    handed an empty calendar -- an empty schedule and a forbidden one look
+    identical unless the contract keeps them apart.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized: bool
+    trace_id: str
+    workspace_id: str
+    project_id: str
+    slots: tuple[CalendarEntry, ...] = ()
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @field_validator("slots")
+    @classmethod
+    def bound_slots(cls, value: tuple[CalendarEntry, ...]) -> tuple[CalendarEntry, ...]:
+        if len(value) > 500:
+            raise ValueError("calendar page exceeds bounded limit")
+        return value
+
+
 class ProjectedAccount(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

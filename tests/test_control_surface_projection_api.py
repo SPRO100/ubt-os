@@ -16,6 +16,8 @@ from ubt_os.api.app import create_app
 from ubt_os.api.money_contracts import Money
 from ubt_os.api.control_surface_contracts import (
     AttributionSummaryEntry,
+    CalendarEntry,
+    ControlSurfaceCalendarResponse,
     ControlSurfaceMutationRequest,
     ControlSurfaceMutationResponse,
     ControlSurfaceFleetResponse,
@@ -626,6 +628,167 @@ def test_pipeline_outside_the_callers_scope_is_refused() -> None:
     resolver = _PipelineResolver(engine, content_pipeline, projects=frozenset({"project-a"}))
     with _client(resolver) as client:
         body = client.get(f"{PIPELINE_URL}?project_id=project-secret", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "not_authorized"
+
+
+# --- calendar ----------------------------------------------------------------
+
+
+class _CalendarResolver(_EngineResolver):
+    def __init__(self, engine, calendar_core, publications, content_pipeline, *, projects, role=Role.OWNER):
+        super().__init__(engine, projects=projects, role=role)
+        self.calendar_core = calendar_core
+        self.publications = publications
+        self.content_pipeline = content_pipeline
+
+    async def calendar(
+        self, *, workspace_id: str, project_id: str, limit: int, auth_user: Any, trace_id: str
+    ) -> ControlSurfaceCalendarResponse:
+        from ubt_os.core.control_surfaces_core import calendar_view
+
+        identity = Identity.server_principal(auth_user.id, self.role, self.projects)
+        view = calendar_view(
+            self.calendar_core,
+            self.publications,
+            self.content_pipeline,
+            identity=identity,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            limit=limit,
+        )
+        return ControlSurfaceCalendarResponse(
+            authorized=view.authorized,
+            trace_id=trace_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            slots=tuple(
+                CalendarEntry(
+                    slot_id=item.slot_id,
+                    publication_id=item.publication_id,
+                    account_id=item.account_id,
+                    scheduled_at=item.scheduled_for.isoformat(),
+                    state=item.state,
+                    platform=item.platform,
+                    artifact_id=item.artifact_id,
+                )
+                for item in view.items
+            ),
+            error_code=view.error.code if view.error else None,
+            error_message=view.error.message if view.error else None,
+        )
+
+
+def _make_scheduled_calendar():
+    import hashlib
+    from datetime import UTC as _UTC, datetime as _datetime
+
+    from ubt_os.core.content_production_core import ContentArtifact, LineageStage
+    from ubt_os.core.publication_core import (
+        AccountFleet,
+        AccountRecord,
+        CalendarCore,
+        CalendarPolicy,
+        CorePublicationRegistry,
+        FakePublicationAdapter,
+        PublicationCore,
+        PublicationRequest,
+    )
+
+    fleet = AccountFleet()
+    fleet.register(
+        AccountRecord(
+            account_id="account-1",
+            workspace_id=WORKSPACE,
+            project_id="project-a",
+            subproject_id=None,
+            capabilities=frozenset({"publish", "schedule"}),
+        )
+    )
+    registry = CorePublicationRegistry()
+    registry.register(FakePublicationAdapter())
+    calendar = CalendarCore()
+    core = PublicationCore(fleet=fleet, calendar=calendar, adapters=registry)
+    request = PublicationRequest(
+        publication_id="publication-1",
+        workspace_id=WORKSPACE,
+        project_id="project-a",
+        subproject_id=None,
+        account_id="account-1",
+        content_ref="artifact-1",
+        adapter_key="fake",
+        idempotency_key="job-1",
+    )
+    core.create_draft(request)
+    core.schedule(
+        request.publication_id,
+        workspace_id=WORKSPACE,
+        project_id="project-a",
+        subproject_id=None,
+        desired_for=_datetime(2026, 8, 7, 12, 0, tzinfo=_UTC),
+        policy=CalendarPolicy(daily_cap=5),
+    )
+
+    content_pipeline = _make_content_pipeline()
+    content_pipeline.artifacts["artifact-1"] = ContentArtifact(
+        artifact_id="artifact-1",
+        stage=LineageStage.MASTER,
+        parent_id=None,
+        workspace_id=WORKSPACE,
+        project_id="project-a",
+        subproject_id="sub-a",
+        content_hash=hashlib.sha256(b"payload").hexdigest(),
+        payload="payload",
+        claims=(),
+        provenance=(),
+        platform="tiktok",
+    )
+    return calendar, core, content_pipeline
+
+
+CALENDAR_URL = f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/calendar"
+
+
+def test_calendar_without_a_resolver_denies_instead_of_an_empty_page() -> None:
+    with _client() as client:
+        body = client.get(f"{CALENDAR_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is False
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+    assert body["slots"] == []
+
+
+def test_a_resolver_without_a_calendar_method_does_not_serve_one() -> None:
+    engine = ControlSurfaceEngine()
+    with _client(_EngineResolver(engine, projects=frozenset({"project-a"}))) as client:
+        body = client.get(f"{CALENDAR_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["error_code"] == "control_surface_resolver_unavailable"
+
+
+def test_calendar_returns_joined_platform_artifact_and_state() -> None:
+    calendar, publications, content_pipeline = _make_scheduled_calendar()
+    engine = ControlSurfaceEngine()
+    resolver = _CalendarResolver(engine, calendar, publications, content_pipeline, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{CALENDAR_URL}?project_id=project-a", headers=_headers()).json()
+
+    assert body["authorized"] is True
+    assert len(body["slots"]) == 1
+    slot = body["slots"][0]
+    assert slot["account_id"] == "account-1"
+    assert slot["platform"] == "tiktok"
+    assert slot["artifact_id"] == "artifact-1"
+    assert slot["state"] == "scheduled"
+
+
+def test_calendar_outside_the_callers_scope_is_refused() -> None:
+    calendar, publications, content_pipeline = _make_scheduled_calendar()
+    engine = ControlSurfaceEngine()
+    resolver = _CalendarResolver(engine, calendar, publications, content_pipeline, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        body = client.get(f"{CALENDAR_URL}?project_id=project-secret", headers=_headers()).json()
 
     assert body["authorized"] is False
     assert body["error_code"] == "not_authorized"

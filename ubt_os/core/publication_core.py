@@ -579,6 +579,28 @@ class CalendarCore:
     def slot(self, publication_id: str) -> CalendarSlot | None:
         return self._slots.get(publication_id)
 
+    def slots(self, *, workspace_id: str, project_id: str, subproject_id: str | None = None) -> tuple[CalendarSlot, ...]:
+        """All planned slots for one project, oldest first.
+
+        Mirrors :meth:`AccountFleet.batches`'s scoping: a caller reads only
+        its own project's slots, never the whole calendar. ``subproject_id``
+        of ``None`` means every subproject, not only slots with no
+        subproject -- the same optional-filter convention
+        :func:`~ubt_os.core.control_surfaces_core.content_pipeline_view` uses.
+        """
+        return tuple(
+            sorted(
+                (
+                    slot
+                    for slot in self._slots.values()
+                    if slot.workspace_id == workspace_id
+                    and slot.project_id == project_id
+                    and (subproject_id is None or slot.subproject_id == subproject_id)
+                ),
+                key=lambda slot: (slot.scheduled_for, slot.publication_id),
+            )
+        )
+
     def remove(self, publication_id: str) -> None:
         self._slots.pop(publication_id, None)
 

@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 from ubt_os.api.control_surface_contracts import CapabilityPermission, ControlSurfaceMutationRequest, CursorPage
@@ -28,7 +29,15 @@ from ubt_os.core.attribution_economics_core import (
     ProfitTotals,
 )
 from ubt_os.core.content_production_core import ContentArtifact, ContentProductionPipeline
-from ubt_os.core.publication_core import AccountFleet, AccountHealth, AccountRecord, AccountSafetyState
+from ubt_os.core.publication_core import (
+    AccountFleet,
+    AccountHealth,
+    AccountRecord,
+    AccountSafetyState,
+    BoundaryViolation,
+    CalendarCore,
+    PublicationCore,
+)
 from ubt_os.core.report_presentation import Detail, RenderedReport, render
 from ubt_os.core.reporting_core import ReportConfidence, ReportPeriod, ReportRecord, ReportSnapshot, ReportingCore
 
@@ -347,6 +356,100 @@ def content_pipeline_view(
         items=tuple(page),
         by_stage=tuple(sorted(by_stage.items())),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarEntry:
+    """One planned publication, with the platform/artifact/state the raw
+    :class:`~ubt_os.core.publication_core.CalendarSlot` does not carry on its
+    own -- joined in from :class:`PublicationCore` and
+    :class:`ContentProductionPipeline` rather than fabricated."""
+
+    slot_id: str
+    publication_id: str
+    account_id: str
+    scheduled_for: datetime
+    state: str
+    platform: str | None = None
+    artifact_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarProjection:
+    """A read-only page of one project's publication calendar."""
+
+    authorized: bool = False
+    items: tuple[CalendarEntry, ...] = ()
+    error: NormalizedError | None = None
+
+
+_CALENDAR_PAGE_MAX = 500
+
+
+def calendar_view(
+    calendar: CalendarCore,
+    publications: PublicationCore,
+    pipeline: ContentProductionPipeline,
+    *,
+    identity: Identity,
+    workspace_id: str,
+    project_id: str,
+    subproject_id: str | None = None,
+    limit: int = 100,
+) -> CalendarProjection:
+    """Join `CalendarSlot` + `PublicationRecord` + `ContentArtifact` into one
+    scheduling row, entirely server-side.
+
+    `CalendarSlot` on its own carries no platform, artifact or publication
+    state -- the reference screen wants all three. Rather than the client
+    fabricating them, this performs the join once here: `PublicationRecord`
+    (looked up by the slot's own `publication_id`) supplies `state` and the
+    artifact reference; `ContentArtifact` (looked up by that reference)
+    supplies `platform`. A slot whose publication record cannot be found
+    (should not happen -- `PublicationCore.schedule` is what creates a slot
+    in the first place) is skipped rather than reported with fabricated
+    values.
+
+    Authorization mirrors :func:`content_pipeline_view` and :func:`fleet_view`.
+    """
+    if not (
+        _bounded_identifier(identity.user_id, required=True)
+        and _bounded_identifier(workspace_id, required=True)
+        and _bounded_identifier(project_id, required=True)
+        and _bounded_identifier(subproject_id, required=False)
+    ):
+        return CalendarProjection(error=NormalizedError("invalid_scope", "identifier is out of bounds"))
+    if not (identity.authenticated and identity.server_verified and project_id in identity.project_ids):
+        return CalendarProjection(error=NormalizedError("not_authorized", "identity may not read this project"))
+
+    bounded = max(1, min(limit, _CALENDAR_PAGE_MAX))
+    entries: list[CalendarEntry] = []
+    for slot in calendar.slots(workspace_id=workspace_id, project_id=project_id, subproject_id=subproject_id):
+        if len(entries) >= bounded:
+            break
+        try:
+            record = publications.get(
+                slot.publication_id,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                subproject_id=slot.subproject_id,
+            )
+        except BoundaryViolation:
+            continue
+        artifact = pipeline.artifacts.get(record.request.content_ref)
+        entries.append(
+            CalendarEntry(
+                slot_id=slot.slot_id,
+                publication_id=slot.publication_id,
+                account_id=slot.account_id,
+                scheduled_for=slot.scheduled_for,
+                state=str(record.state),
+                platform=artifact.platform if artifact is not None else None,
+                artifact_id=artifact.artifact_id if artifact is not None else None,
+            )
+        )
+
+    return CalendarProjection(authorized=True, items=tuple(entries))
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,6 +14,7 @@ from ubt_os.core.control_surfaces_core import (
     Surface,
     SurfaceProjection,
     WorkspaceContext,
+    calendar_view,
     content_pipeline_view,
     fleet_view,
     profit_center_view,
@@ -657,6 +658,137 @@ def test_content_pipeline_by_stage_counts_the_whole_scope_not_just_the_page() ->
     assert len(limited.items) == 1
     assert limited.by_stage == full.by_stage
     assert sum(count for _, count in full.by_stage) == len(full.items)
+
+
+# --- calendar projection -------------------------------------------------------
+
+
+def _scheduled_calendar(*, project: str = "project-a", platform: str = "tiktok", artifact_id: str = "artifact-1"):
+    """One scheduled publication, joinable end to end: a real `CalendarSlot`
+    (via `PublicationCore.schedule`), a real `PublicationRecord`, and a real
+    `ContentArtifact` sharing the publication's `content_ref`."""
+    import hashlib
+
+    from ubt_os.core.content_production_core import ContentArtifact, LineageStage
+    from ubt_os.core.publication_core import (
+        AccountFleet,
+        AccountRecord,
+        CalendarCore,
+        CalendarPolicy,
+        CorePublicationRegistry,
+        FakePublicationAdapter,
+        PublicationCore,
+        PublicationRequest,
+    )
+
+    fleet = AccountFleet()
+    fleet.register(
+        AccountRecord(
+            account_id="account-1",
+            workspace_id="workspace-a",
+            project_id=project,
+            subproject_id="subproject-a",
+            capabilities=frozenset({"publish", "schedule"}),
+        )
+    )
+    registry = CorePublicationRegistry()
+    registry.register(FakePublicationAdapter())
+    calendar = CalendarCore()
+    core = PublicationCore(fleet=fleet, calendar=calendar, adapters=registry)
+    request = PublicationRequest(
+        publication_id="publication-1",
+        workspace_id="workspace-a",
+        project_id=project,
+        subproject_id="subproject-a",
+        account_id="account-1",
+        content_ref=artifact_id,
+        adapter_key="fake",
+        idempotency_key="job-1",
+    )
+    core.create_draft(request)
+    core.schedule(
+        request.publication_id,
+        workspace_id="workspace-a",
+        project_id=project,
+        subproject_id="subproject-a",
+        desired_for=datetime(2026, 8, 7, 12, 0, tzinfo=UTC),
+        policy=CalendarPolicy(daily_cap=5),
+    )
+
+    pipeline = _content_pipeline()
+    pipeline.artifacts = {
+        artifact_id: ContentArtifact(
+            artifact_id=artifact_id,
+            stage=LineageStage.MASTER,
+            parent_id=None,
+            workspace_id="workspace-a",
+            project_id=project,
+            subproject_id="subproject-a",
+            content_hash=hashlib.sha256(b"payload").hexdigest(),
+            payload="payload",
+            claims=(),
+            provenance=(),
+            platform=platform,
+        )
+    }
+    return calendar, core, pipeline
+
+
+def test_calendar_view_joins_slot_publication_and_artifact() -> None:
+    calendar, core, pipeline = _scheduled_calendar()
+    view = calendar_view(calendar, core, pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.authorized is True
+    assert len(view.items) == 1
+    entry = view.items[0]
+    assert entry.account_id == "account-1"
+    assert entry.platform == "tiktok"
+    assert entry.artifact_id == "artifact-1"
+    assert entry.state == "scheduled"
+
+
+def test_calendar_view_separates_forbidden_from_empty() -> None:
+    calendar, core, pipeline = _scheduled_calendar()
+    outsider = calendar_view(
+        calendar, core, pipeline, identity=_identity(Role.OWNER, "project-z"), workspace_id="workspace-a", project_id="project-a"
+    )
+    assert outsider.authorized is False
+    assert outsider.error is not None and outsider.error.code == "not_authorized"
+
+    empty_calendar, empty_core, empty_pipeline = _scheduled_calendar(project="project-b")
+    empty = calendar_view(
+        empty_calendar, empty_core, empty_pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a"
+    )
+    assert empty.authorized is True and empty.items == ()
+
+
+def test_calendar_view_rejects_an_unbounded_identifier() -> None:
+    calendar, core, pipeline = _scheduled_calendar()
+    view = calendar_view(calendar, core, pipeline, identity=_identity(), workspace_id="w" * 500, project_id="project-a")
+    assert view.authorized is False
+    assert view.error is not None and view.error.code == "invalid_scope"
+
+
+def test_calendar_view_does_not_leak_another_projects_slots() -> None:
+    calendar_a, core_a, pipeline_a = _scheduled_calendar(project="project-a")
+    view = calendar_view(calendar_a, core_a, pipeline_a, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert all(item.account_id == "account-1" for item in view.items)
+
+    calendar_b, core_b, pipeline_b = _scheduled_calendar(project="project-b")
+    cross_project = calendar_view(
+        calendar_b, core_b, pipeline_b, identity=_identity(), workspace_id="workspace-a", project_id="project-a"
+    )
+    assert cross_project.items == ()
+
+
+def test_calendar_view_skips_a_slot_whose_artifact_was_never_recorded() -> None:
+    """The join must not fabricate a platform/artifact for a record it cannot find."""
+    calendar, core, pipeline = _scheduled_calendar()
+    pipeline.artifacts.clear()
+    view = calendar_view(calendar, core, pipeline, identity=_identity(), workspace_id="workspace-a", project_id="project-a")
+    assert view.authorized is True
+    assert len(view.items) == 1
+    assert view.items[0].platform is None
+    assert view.items[0].artifact_id is None
 
 
 # --- profit center projection -------------------------------------------------

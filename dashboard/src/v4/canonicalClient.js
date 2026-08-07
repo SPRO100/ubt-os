@@ -29,6 +29,9 @@ const ROUTES = Object.freeze({
   pipeline: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/pipeline` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  calendar: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/calendar` +
+    `?project_id=${encodeURIComponent(projectId)}`,
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -202,10 +205,6 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
     /**
      * Read one project's content lineage.
      *
-     * Calendar data is not read here: `CalendarSlot` in the repository core
-     * has no platform, artifact or state field yet, and inventing one on the
-     * client would be exactly the fabrication this client exists to refuse.
-     *
      * Refused the same way as the other reads: `unavailable` with the
      * server's reason, never an empty pipeline.
      */
@@ -224,6 +223,34 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       return envelope(DataState.READY, {
         traceId: result.traceId,
         data: { items: result.data.items || [], by_stage: result.data.by_stage || {} },
+      })
+    },
+
+    /**
+     * Read one project's publication calendar.
+     *
+     * Every slot already carries its platform, artifact and publication
+     * state -- the server joins `CalendarSlot` with the publication record
+     * and its content artifact, so the client never has to.
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty calendar.
+     */
+    async calendar({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'calendar requires a workspace and a project')
+      }
+      const result = await request(ROUTES.calendar(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: { slots: result.data.slots || [] },
       })
     },
 
