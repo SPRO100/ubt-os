@@ -391,3 +391,10 @@ history. Machine-readable current state is in
 - re-listed open pull requests: none remain from the #93–#96 stack; the only open PRs are pre-existing, unrelated dependabot dependency bumps and older items targeting `main`, none of which this session touches;
 - no new explicit instruction from the owner has arrived since ARL-0098. Per standing guidance, this is not treated as license to start Project Brain, Calendar, System Health/capabilities or Strategy Lab — those remain owner-decision items per ARL-0096 — and no other unauthorized work was started;
 - nothing to merge, nothing to fix, nothing drifted. State is stable; waiting for either a new owner instruction or the next scheduled check-in.
+
+## ARL-0100 — scheduled stability check: no drift, no new owner instruction
+
+- routine self-check following ARL-0099. Re-verified `codex/repository-first-core` against `origin`: local and remote both at `0ea3c5d` (ARL-0099's own commit), working tree clean, no divergence;
+- re-listed open pull requests: identical set to the ARL-0099 check — none from the #93–#96 stack, only the same pre-existing unrelated dependabot bumps and older items targeting `main`;
+- no new explicit instruction from the owner beyond a repeat of the routine check-in prompt. Project Brain, Calendar, System Health/capabilities and Strategy Lab remain untouched pending owner decision (ARL-0096);
+- nothing to merge, nothing to fix, nothing drifted. State is stable; waiting for either a new owner instruction or the next scheduled check-in.
