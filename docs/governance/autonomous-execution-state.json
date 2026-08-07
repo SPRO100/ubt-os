@@ -1,20 +1,20 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-07T17:45:00Z",
+  "updatedAtUtc": "2026-08-07T22:05:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
   "mode": "Lean Core Mode",
   "modeSource": "docs/governance/lean-core-mode.md",
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
-  "branch": "codex/c7-phase9-scripts-real-execution",
-  "baseSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
-  "integrationSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
-  "implementationSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
-  "evidenceHeadSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
-  "documentationHeadSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
-  "implementationShaNote": "PRs #98-#109 (C7 failure-injection/backup-restore/hadolint/Phase-9-script-execution blocks, C8/C9 traceability correction/isolation test/stop-rule reporting/KPI-gap finding-and-fix, plus two state reconciliations) merged on top of the #97 reconciliation point. #103-#109 merged on owner-authorized departure from the CI gate (ARL-0107): GitHub Actions confirmed still rejecting every job at duration_ms=0 through PR #109 (~3.5 hours after first observed, consistent with a monthly included-minutes quota); full local verification against a real running PostgreSQL 16 stood in for each. #97-#102 merged with normal green CI. #109 closes the same class of gap ARL-0104 found for backup-before-migration.sh -- scripts/apply-phase9-white-pilot-migration.sh and scripts/rollback-phase9-white-pilot-migration.sh had never been executed, only grepped for guard-phrase text.",
-  "lastVerifiedSha": "8afa40d34185af835d921f59f0718d5f10b2679b",
+  "branch": "codex/repository-first-core",
+  "baseSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "integrationSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "implementationSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "evidenceHeadSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "documentationHeadSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "implementationShaNote": "PRs #98-#114 merged on top of the #97 reconciliation point (C7/C8/C9 blocks #98-#110 as previously recorded, plus C10 blocks #111-#114 closing all four ARL-0096 owner-decisions-pending items: Calendar projection join, Project Brain wired to the real ProjectBrainStore, System Health capability taxonomy, Strategy Lab ThreadKind/message log). #103-#114 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification against a real running PostgreSQL 16 and the dashboard vitest/eslint/build suite stood in for each. #97-#102 merged with normal green CI.",
+  "lastVerifiedSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -76,7 +76,12 @@
     {"block": "Execution-state reconciliation (PRs #98-#105 backfilled)", "pr": 106, "merge": "69f13a7373628efaf6fe2afdc55b873267ace65c"},
     {"block": "C7: hadolint gate for deploy/Dockerfile (DL3015 fixed, DL3008 deliberately ignored with reasoning, no Docker daemon required)", "pr": 107, "merge": "e40f24a187594dfc1000cc579f0dcd45d75d8049"},
     {"block": "Execution-state reconciliation (PR #107 backfilled), ARL-0109 recorded", "pr": 108, "merge": "f40bcd71a779846fe1c736c42aa681d907ad102f"},
-    {"block": "C7: real execution of the Phase 9 apply/rollback shell scripts (previously text-grepped only)", "pr": 109, "merge": "8afa40d34185af835d921f59f0718d5f10b2679b"}
+    {"block": "C7: real execution of the Phase 9 apply/rollback shell scripts (previously text-grepped only)", "pr": 109, "merge": "8afa40d34185af835d921f59f0718d5f10b2679b"},
+    {"block": "Execution-state reconciliation (PR #109 backfilled), ARL-0110 recorded", "pr": 110, "merge": "84577cdf4e3fea9b276481b27e11388d553baceb"},
+    {"block": "C10: Calendar projection -- server-side join of CalendarSlot + PublicationRecord + ContentArtifact", "pr": 111, "merge": "f4d278f05a6e0cd2270d438c2610c3ad4a5d6ad1"},
+    {"block": "C10: Project Brain wired to the real ProjectBrainStore, not the duplicate project_brain_core.py engine", "pr": 112, "merge": "c68fe2659087ed5528a7f0c9f170a2428b106d34"},
+    {"block": "C10: System Health capability taxonomy, declared per-integration rather than hardcoded", "pr": 113, "merge": "3f972a0dc549a6b4c1393b4b4d6b80e8fb37d4b5"},
+    {"block": "C10: Strategy Lab / Project Thread -- ThreadKind, real message log, structurally permission-free", "pr": 114, "merge": "d1af8e81d6363a9f72be1d17519692dc36c88a45"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -85,10 +90,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "1129 passed, 16 skipped at 8afa40d (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
-    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 (--config .hadolint.yaml deploy/Dockerfile) all pass at 8afa40d",
-    "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram (nothing in ubt_os/ imports either; their shared transitive dependency pyaes fails to build under this sandbox's setuptools). Also started a local PostgreSQL 16 server (already installed, unused by default) to run every Postgres-integration test for real rather than leaving it to the CI-only skip path, including PRs #102, #105 and #109. Downloaded the hadolint static binary (no Docker daemon needed) for PR #107.",
-    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0 (confirmed via get_workflow_run_usage), consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #109 (~3.5 hours after first observed). PRs #103-#109 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
+    "localSuite": "1164 passed, 16 skipped at d1af8e8 (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
+    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 all pass at d1af8e8; dashboard: 190 vitest tests, eslint, and npm run build all clean",
+    "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram. Also started a local PostgreSQL 16 server to run every Postgres-integration test for real. dashboard-static/ rebuilt after every dashboard change, confirmed unchanged for the C10 blocks (#111-#114): Dashboard V4 stays dead-code-eliminated from the default production bundle while VITE_DASHBOARD_V4 is unset, matching C10's own 'disabled flags stay disabled' rule -- verified this deliberately with a temporary marker-string build experiment rather than assumed.",
+    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #114. PRs #103-#114 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -144,10 +149,6 @@
     "Risk scoring (/risk/run) is marked LEGACY_ONLY because no canonical Core covers it. Whether it should gain one is a product decision.",
     "Obsidian vault tooling and account file parsing are marked operator tooling. Also an assumption.",
     "Together these cover fourteen of the thirty legacy routes, so the answers determine roughly half of what survives to launch.",
-    "C10 Dashboard V4 Calendar half of Content Pipeline: CalendarSlot carries none of platform/artifact_id/state the reference screen wants; needs an owner-approved cross-module join design (CalendarSlot + PublicationRecord + ContentArtifact), not a client-side fabrication.",
-    "C10 Dashboard V4 Project Brain section: a separate, more mature Supabase-backed API (ProjectBrainStore, gated by require_project_brain_v4_enabled) already exists. Building a second read through project_brain_core.py would duplicate an engine for the same data, the exact mistake ARL-0087 and ARL-0092 already corrected once each; needs an owner decision on which path Project Brain V4 actually uses.",
-    "C10 Dashboard V4 System Health capabilities: the per-integration maturity registry has no existing mapping to the screen's capability categories (research/language/media/storage/publication/source/exchange_rate/messaging); needs an owner-approved taxonomy before it can be built without inventing one unilaterally.",
-    "C10 Dashboard V4 Strategy Lab: needs an owner decision on ThreadKind/thread_id design before a canonical read/write can be built.",
     "C8/C9 white pilots: calendars and stop-rule automatic actions (e.g. auto-pause on budget breach) remain unbuilt by explicit owner decision recorded in PR #102/ARL-0106 — budget breach is reported (get_white_pilot_stop_rule_status_v9), never acted on automatically.",
     "C7: a metric/event contract comparable to AlertKind (alerts_core.py) was surveyed and deliberately not built — unlike AlertKind, which canonical v3 SS18.3 grounds in a named closed set, no canonical spec section names a metric or event taxonomy for this codebase to implement; inventing one would repeat the exact unowned-taxonomy risk already flagged for System Health capabilities above, not resolve it."
   ],
@@ -158,11 +159,13 @@
     "R11 remains future and separately owner-authorized",
     "Dashboard V4 visual acceptance against the actual raster sources remains an owner step; the sources were never present in this repository",
     "R6-AC-14 durable runtime persistence remains deferred; the repository contract is complete, the deployment is not",
-    "C10 Calendar, Project Brain, System Health capabilities and Strategy Lab remain unserved pending the four owner decisions above",
+    "C10: Calendar, Project Brain, System Health and Strategy Lab are now repository-built and served (PRs #111-#114); Dashboard V4 remains dead-code-eliminated from the default production bundle until VITE_DASHBOARD_V4=true, and visual acceptance against the approved raster sources plus final owner E4 remain deferred regardless",
+    "C10: Strategy Lab's Project Thread read/write path is built and tested but not wired into V4Root -- the UI's ThreadKind is still hardcoded to strategy_lab; wiring project-scoped conversations is a natural follow-up once a screen actually switches kinds",
+    "C10: gaps, conflicts and brainRuns (Project Brain) stay honestly unserved -- no backend concept of a knowledge gap exists, conflict_status has no paired item to compare against, and there is no list-learning-runs endpoint",
     "C7 metric/event contract remains unbuilt for the reason in ownerDecisionsPending above (no canonical taxonomy to ground it in); the Dockerfile/hadolint half of that item was closed by PR #107",
     "C8/C9 calendars, budgets-as-actions and observation-window-as-actions remain unbuilt by explicit owner decision (read-only reporting exists instead)"
   ],
-  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10 on 2026-08-07, then extended standing authorization to further engineering judgment calls directly (2026-08-07, later same session) rather than surfacing every sub-decision. Under that authorization: closed the C8/C9 Core-level KPI gap found while building PR #103 (PR #105); closed the Dockerfile half of the C7 metric/event/Dockerfile item (PR #107) once a re-examination showed hadolint needs no daemon; extended ARL-0104's text-grep-only finding for backup-before-migration.sh to the Phase 9 apply/rollback scripts, running them for real against a live Postgres for the first time (PR #109). The same pattern likely recurs across the other ~13 migration rollback scripts in scripts/ (each currently proven only by text grep in their respective *_rollout.py test files) -- not yet surveyed one by one; a natural next slice if C7 continues. C7/C8/C9 repository-only scope with no genuine unowned-taxonomy or unverifiable-locally risk continues directly. C10's four items, and the remaining C7 metric/event-taxonomy item, stay surfaced as questions rather than invented designs — the distinction that continues to gate autonomous continuation is whether the specific design content was supplied by the owner, not merely whether permission to act was.",
+  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10 on 2026-08-07, then extended standing authorization to further engineering judgment calls directly, then explicitly directed continuing through C10/C11 without stopping between sections and authorized closing all four C10 owner-decisions-pending items at engineering discretion, prioritizing that the whole codebase actually works and is connected rather than treating every design gap as a hard stop. Under that authorization: closed the C8/C9 Core-level KPI gap (PR #105); closed the Dockerfile half of C7's metric/event item (PR #107); extended ARL-0104's backup-script finding to the Phase 9 scripts (PR #109); closed all four C10 items (PRs #111-#114) -- see ARL-0111 for the reasoning behind each. C7's remaining metric/event-taxonomy item stays surfaced as a question (no canonical spec section names a taxonomy to ground it in, unlike the other three C10 items which each had a concrete existing artifact -- CalendarSlot's sibling records, ProjectBrainStore, capability.js's closed set, ControlSurfaceEngine's own thread-key shape -- to derive the design from rather than invent). The other ~13 migration rollback scripts proven only by text grep (same shape ARL-0104/ARL-0110 closed for two of them) remain a candidate next C7 slice. Next: C11 (Cutover and Handover) -- complete legacy-to-canonical route/data/flag/rollback/parity matrix, reconciliation queries and dry-run reports, runbooks, environment/secret name inventory, dependency-ordered flag plan, per the owner's direction to reach section 10 or 11 before stopping.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
