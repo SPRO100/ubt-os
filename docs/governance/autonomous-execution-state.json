@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-07T22:05:00Z",
+  "updatedAtUtc": "2026-08-07T22:15:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
@@ -8,13 +8,13 @@
   "modeSource": "docs/governance/lean-core-mode.md",
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
   "branch": "codex/repository-first-core",
-  "baseSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
-  "integrationSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
-  "implementationSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
-  "evidenceHeadSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
-  "documentationHeadSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
-  "implementationShaNote": "PRs #98-#114 merged on top of the #97 reconciliation point (C7/C8/C9 blocks #98-#110 as previously recorded, plus C10 blocks #111-#114 closing all four ARL-0096 owner-decisions-pending items: Calendar projection join, Project Brain wired to the real ProjectBrainStore, System Health capability taxonomy, Strategy Lab ThreadKind/message log). #103-#114 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification against a real running PostgreSQL 16 and the dashboard vitest/eslint/build suite stood in for each. #97-#102 merged with normal green CI.",
-  "lastVerifiedSha": "d1af8e81d6363a9f72be1d17519692dc36c88a45",
+  "baseSha": "fa6d97a3b51c6415134402287b7946443f448647",
+  "integrationSha": "fa6d97a3b51c6415134402287b7946443f448647",
+  "implementationSha": "fa6d97a3b51c6415134402287b7946443f448647",
+  "evidenceHeadSha": "fa6d97a3b51c6415134402287b7946443f448647",
+  "documentationHeadSha": "fa6d97a3b51c6415134402287b7946443f448647",
+  "implementationShaNote": "PRs #98-#116 merged on top of the #97 reconciliation point (C7/C8/C9 blocks #98-#110 as previously recorded, C10 blocks #111-#114 closing all four ARL-0096 owner-decisions-pending items, PR #115 reconciling state, and PR #116 opening C11 with a dependency-ordered flag rollout plan carrying explicit stop conditions). #103-#116 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification against a real running PostgreSQL 16 and the dashboard vitest/eslint/build suite stood in for each. #97-#102 merged with normal green CI.",
+  "lastVerifiedSha": "fa6d97a3b51c6415134402287b7946443f448647",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -81,7 +81,9 @@
     {"block": "C10: Calendar projection -- server-side join of CalendarSlot + PublicationRecord + ContentArtifact", "pr": 111, "merge": "f4d278f05a6e0cd2270d438c2610c3ad4a5d6ad1"},
     {"block": "C10: Project Brain wired to the real ProjectBrainStore, not the duplicate project_brain_core.py engine", "pr": 112, "merge": "c68fe2659087ed5528a7f0c9f170a2428b106d34"},
     {"block": "C10: System Health capability taxonomy, declared per-integration rather than hardcoded", "pr": 113, "merge": "3f972a0dc549a6b4c1393b4b4d6b80e8fb37d4b5"},
-    {"block": "C10: Strategy Lab / Project Thread -- ThreadKind, real message log, structurally permission-free", "pr": 114, "merge": "d1af8e81d6363a9f72be1d17519692dc36c88a45"}
+    {"block": "C10: Strategy Lab / Project Thread -- ThreadKind, real message log, structurally permission-free", "pr": 114, "merge": "d1af8e81d6363a9f72be1d17519692dc36c88a45"},
+    {"block": "Execution-state reconciliation (PRs #110-#114 backfilled), ARL-0111 recorded", "pr": 115, "merge": "8667ddaff73cb068a2b0c831bba32f656e781113"},
+    {"block": "C11: dependency-ordered flag rollout plan gains explicit stop conditions", "pr": 116, "merge": "fa6d97a3b51c6415134402287b7946443f448647"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -90,10 +92,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "1164 passed, 16 skipped at d1af8e8 (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
-    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 all pass at d1af8e8; dashboard: 190 vitest tests, eslint, and npm run build all clean",
+    "localSuite": "1170 passed, 16 skipped at fa6d97a (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
+    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 all pass at fa6d97a; dashboard: 190 vitest tests, eslint, and npm run build all clean (unchanged since PR #114 -- C11's PR #116 touched no dashboard code)",
     "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram. Also started a local PostgreSQL 16 server to run every Postgres-integration test for real. dashboard-static/ rebuilt after every dashboard change, confirmed unchanged for the C10 blocks (#111-#114): Dashboard V4 stays dead-code-eliminated from the default production bundle while VITE_DASHBOARD_V4 is unset, matching C10's own 'disabled flags stay disabled' rule -- verified this deliberately with a temporary marker-string build experiment rather than assumed.",
-    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #114. PRs #103-#114 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
+    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #116. PRs #103-#116 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -163,9 +165,10 @@
     "C10: Strategy Lab's Project Thread read/write path is built and tested but not wired into V4Root -- the UI's ThreadKind is still hardcoded to strategy_lab; wiring project-scoped conversations is a natural follow-up once a screen actually switches kinds",
     "C10: gaps, conflicts and brainRuns (Project Brain) stay honestly unserved -- no backend concept of a knowledge gap exists, conflict_status has no paired item to compare against, and there is no list-learning-runs endpoint",
     "C7 metric/event contract remains unbuilt for the reason in ownerDecisionsPending above (no canonical taxonomy to ground it in); the Dockerfile/hadolint half of that item was closed by PR #107",
+    "C11: dependency-ordered flag rollout plan (PR #116) is the only C11 item started. The legacy-to-canonical parity matrix (ubt_os/core/parity_matrix.py, PR #82/#83) needs a re-audit against everything built since; reconciliation queries/dry-run reports, deployment/backup-restore/incident/adapter/project/market/cost/operator runbooks, and the environment/secret name inventory (names only, no values) are all unstarted",
     "C8/C9 calendars, budgets-as-actions and observation-window-as-actions remain unbuilt by explicit owner decision (read-only reporting exists instead)"
   ],
-  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10 on 2026-08-07, then extended standing authorization to further engineering judgment calls directly, then explicitly directed continuing through C10/C11 without stopping between sections and authorized closing all four C10 owner-decisions-pending items at engineering discretion, prioritizing that the whole codebase actually works and is connected rather than treating every design gap as a hard stop. Under that authorization: closed the C8/C9 Core-level KPI gap (PR #105); closed the Dockerfile half of C7's metric/event item (PR #107); extended ARL-0104's backup-script finding to the Phase 9 scripts (PR #109); closed all four C10 items (PRs #111-#114) -- see ARL-0111 for the reasoning behind each. C7's remaining metric/event-taxonomy item stays surfaced as a question (no canonical spec section names a taxonomy to ground it in, unlike the other three C10 items which each had a concrete existing artifact -- CalendarSlot's sibling records, ProjectBrainStore, capability.js's closed set, ControlSurfaceEngine's own thread-key shape -- to derive the design from rather than invent). The other ~13 migration rollback scripts proven only by text grep (same shape ARL-0104/ARL-0110 closed for two of them) remain a candidate next C7 slice. Next: C11 (Cutover and Handover) -- complete legacy-to-canonical route/data/flag/rollback/parity matrix, reconciliation queries and dry-run reports, runbooks, environment/secret name inventory, dependency-ordered flag plan, per the owner's direction to reach section 10 or 11 before stopping.",
+  "nextStep": "Owner directed sequential Lean Core work on C7, C8/C9 and C10, then extended standing authorization to further engineering judgment calls, then explicitly directed continuing through C10/C11 without stopping between sections and authorized closing all four C10 owner-decisions-pending items at engineering discretion. Closed all four C10 items (PRs #111-#114, ARL-0111) and opened C11 with the dependency-ordered flag rollout plan's missing stop-condition half (PR #116, ARL-0112). Reaching C10 alone already satisfied the owner's literal 'section 10 or 11' instruction, so this is a stopping point, not a gap -- the session paused here rather than because C11 is complete; it is not. C11's remaining named deliverables (parity-matrix re-audit, reconciliation queries/dry-run reports, runbooks, environment/secret name inventory) are unstarted and listed in deferredTasks. The other ~13 migration rollback scripts proven only by text grep remain a candidate C7 slice. C7's metric/event-taxonomy item stays surfaced as a question: unlike the four now-closed C10 items and the flag-plan stop conditions, each of which had a concrete existing artifact to derive the design from (CalendarSlot's sibling records, ProjectBrainStore, capability.js's closed set, ControlSurfaceEngine's own thread-key shape, each flag's own summary), no canonical spec section or existing artifact names a metric/event taxonomy to ground one in.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
