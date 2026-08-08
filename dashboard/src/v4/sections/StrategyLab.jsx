@@ -13,13 +13,20 @@
  */
 import { useState } from 'react'
 import { Envelope } from '../states'
-import { Card, Decisions, Empty } from '../ui'
+import { Card, ConfidenceGauge, Decisions, Empty } from '../ui'
 
 function Recommendation({ recommendation, onApprove, onRevise, onReject }) {
   if (!recommendation) return null
   return (
     <article className="v4-recommendation">
-      <p className="v4-recommendation__headline">{recommendation.headline}</p>
+      <div className="v4-recommendation__header">
+        <p className="v4-recommendation__headline">{recommendation.headline}</p>
+        {recommendation.confidence !== undefined && recommendation.confidence !== null ? (
+          <ConfidenceGauge value={recommendation.confidence} />
+        ) : (
+          <span className="v4-row__meta">Уверенность неизвестна</span>
+        )}
+      </div>
       <div className="v4-recommendation__facets">
         <div className="v4-facet">
           <p className="v4-facet__label">Почему</p>
@@ -64,10 +71,6 @@ function Recommendation({ recommendation, onApprove, onRevise, onReject }) {
           </ul>
         </div>
       ) : null}
-
-      <p className="v4-row__meta">
-        Уверенность: <strong>{recommendation.confidence ?? 'неизвестна'}</strong>
-      </p>
 
       {recommendation.action ? (
         <Decisions item={recommendation.action} onApprove={onApprove} onRevise={onRevise} onReject={onReject} />

@@ -30,6 +30,8 @@ export function Empty({ children = 'Данных нет.' }) {
  * charting library: a sparkline is a polyline, and pulling in a dependency
  * for one would be a poor trade.
  */
+let sparklineId = 0
+
 export function Sparkline({ values = [], label = '' }) {
   const points = (values || []).filter(value => typeof value === 'number')
   if (points.length < 2) return null
@@ -37,11 +39,22 @@ export function Sparkline({ values = [], label = '' }) {
   const max = Math.max(...points)
   const span = max - min || 1
   const step = 100 / (points.length - 1)
-  const path = points
-    .map((value, index) => `${(index * step).toFixed(2)},${(28 - ((value - min) / span) * 24).toFixed(2)}`)
-    .join(' ')
+  const coords = points.map((value, index) => [
+    index * step,
+    28 - ((value - min) / span) * 24,
+  ])
+  const path = coords.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
+  const areaId = `v4-sparkline-fill-${(sparklineId += 1)}`
+  const area = `0,28 ${path} 100,28`
   return (
     <svg className="v4-sparkline" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label={label || 'Динамика'}>
+      <defs>
+        <linearGradient id={areaId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={area} fill={`url(#${areaId})`} stroke="none" />
       <polyline points={path} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg>
   )
@@ -67,6 +80,41 @@ export function Stat({ label, value, delta = null, deltaLabel = '', trend = [] }
       ) : null}
       <Sparkline values={trend} label={`${label}: динамика`} />
     </li>
+  )
+}
+
+/**
+ * A confidence ring. `value` must already be a 0-1 fraction or a numeric
+ * string of one -- anything else (missing, non-numeric, out of range after
+ * clamping makes no sense to render) renders nothing rather than a gauge
+ * pointed at a guess.
+ */
+export function ConfidenceGauge({ value, label = 'Уверенность' }) {
+  const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : null
+  if (numeric === null || Number.isNaN(numeric)) return null
+  const ratio = Math.max(0, Math.min(1, numeric))
+  const radius = 15
+  const circumference = 2 * Math.PI * radius
+  const percent = Math.round(ratio * 100)
+  return (
+    <div className="v4-gauge" role="img" aria-label={`${label}: ${percent}%`}>
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle className="v4-gauge__track" cx="18" cy="18" r={radius} />
+        <circle
+          className="v4-gauge__value"
+          cx="18"
+          cy="18"
+          r={radius}
+          strokeDasharray={circumference.toFixed(2)}
+          strokeDashoffset={(circumference * (1 - ratio)).toFixed(2)}
+          transform="rotate(-90 18 18)"
+        />
+        <text x="18" y="21.5" textAnchor="middle" className="v4-gauge__text">
+          {percent}%
+        </text>
+      </svg>
+      <span className="v4-gauge__label">{label}</span>
+    </div>
   )
 }
 
@@ -113,6 +161,36 @@ function mayDecide(permissions, actionType) {
   return { allowed: entry.available === true, reason: entry.reason || 'capability_unavailable' }
 }
 
+function ApproveIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3 8.5 6.2 11.5 13 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function ReviseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M10.6 2.9 13.1 5.4 5.1 13.4 2.3 13.7 2.6 10.9Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function RejectIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function Decisions({ item, permissions = null, onApprove = null, onRevise = null, onReject = null }) {
   const pending = item.state === ActionLifecycle.PROPOSED
   const { allowed, reason } = mayDecide(permissions, item.action_type)
@@ -128,6 +206,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onApprove || !pending || !allowed}
         title={title}
       >
+        <ApproveIcon />
         Одобрить
       </button>
       <button
@@ -137,6 +216,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onRevise || !pending || !allowed}
         title={title}
       >
+        <ReviseIcon />
         Изменить
       </button>
       <button
@@ -146,6 +226,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onReject || !pending || !allowed}
         title={title}
       >
+        <RejectIcon />
         Отклонить
       </button>
     </div>

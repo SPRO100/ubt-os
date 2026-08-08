@@ -131,7 +131,14 @@ export default function Shell({
 
       <aside className="v4-sidebar">
         <div className="v4-brand">
-          <span className="v4-brand__mark" aria-hidden="true" />
+          <span className="v4-brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path
+                d="M12 2.5 13.9 9 20.5 11 13.9 13 12 19.5 10.1 13 3.5 11 10.1 9Z"
+                fill="currentColor"
+              />
+            </svg>
+          </span>
           <span>UBT OS</span>
         </div>
         <nav aria-label="Разделы">
