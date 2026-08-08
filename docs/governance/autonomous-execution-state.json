@@ -8,13 +8,13 @@
   "modeSource": "docs/governance/lean-core-mode.md",
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
   "branch": "codex/repository-first-core",
-  "baseSha": "d7687034a5e9771651150ce4275383ede096fe70",
-  "integrationSha": "d7687034a5e9771651150ce4275383ede096fe70",
-  "implementationSha": "d7687034a5e9771651150ce4275383ede096fe70",
-  "evidenceHeadSha": "d7687034a5e9771651150ce4275383ede096fe70",
-  "documentationHeadSha": "d7687034a5e9771651150ce4275383ede096fe70",
+  "baseSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
+  "integrationSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
+  "implementationSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
+  "evidenceHeadSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
+  "documentationHeadSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
   "implementationShaNote": "PRs #98-#117 as previously recorded, plus PR #119 (parity_matrix.py re-audited against everything built since PR #83: four successor/status corrections, ARL-0113). PR #118 is a separate, owner-opened PR from codex/repository-first-core into main -- not created by or acted on by this session. #103-#119 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification against a real running PostgreSQL 16 stood in for each. #97-#102 merged with normal green CI.",
-  "lastVerifiedSha": "d7687034a5e9771651150ce4275383ede096fe70",
+  "lastVerifiedSha": "1a17db387b61c3b879f2012e1071c10d85013df6",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -85,7 +85,11 @@
     {"block": "Execution-state reconciliation (PRs #110-#114 backfilled), ARL-0111 recorded", "pr": 115, "merge": "8667ddaff73cb068a2b0c831bba32f656e781113"},
     {"block": "C11: dependency-ordered flag rollout plan gains explicit stop conditions", "pr": 116, "merge": "fa6d97a3b51c6415134402287b7946443f448647"},
     {"block": "Execution-state reconciliation (PR #116 backfilled), ARL-0112 recorded", "pr": 117, "merge": "1974b9a356cd696191f01de3c994ff7e982a153c"},
-    {"block": "C11: parity matrix re-audited against everything built since PR #83 (four successor/status corrections)", "pr": 119, "merge": "d7687034a5e9771651150ce4275383ede096fe70"}
+    {"block": "C11: parity matrix re-audited against everything built since PR #83 (four successor/status corrections)", "pr": 119, "merge": "d7687034a5e9771651150ce4275383ede096fe70"},
+    {"block": "Execution-state reconciliation (PR #119 backfilled), ARL-0113 recorded", "pr": 120, "merge": "e0d014cfd4b7eb5eca41c36b1f5ddc226e5d1bdc"},
+    {"block": "C11: reconciliation core -- generic, read-only-by-construction legacy/canonical diff engine", "pr": 121, "merge": "b7d1abfd51d4fec8291b1bae2950c36f464df5bf"},
+    {"block": "C11: nine operational runbooks (deployment/backup-restore/incident/adapter/project/market/cost/operator/reconciliation), each with a real Rollback section", "pr": 122, "merge": "66a55ea975e721b51c52f72e57e20ec68fdd82df"},
+    {"block": "C11 closed: environment/secret name inventory (names only, no values); fixed two stale names in main.py's /health/env and two dead .env.template entries", "pr": 123, "merge": "1a17db387b61c3b879f2012e1071c10d85013df6"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -94,10 +98,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "1173 passed, 16 skipped at d768703 (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
-    "localToolchain": "ruff 0.9.10, mypy 1.13.0 across 153 source files, bandit (-ll, exit 0), the committed-secret-scan CLI, git diff --check, and hadolint 2.15.1 all pass at d768703; dashboard unchanged since PR #114 (C11's PRs #116/#119 touched no dashboard code): 190 vitest tests, eslint, and npm run build all clean",
+    "localSuite": "1226 passed, 0 skipped at 1a17db3 (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
+    "localToolchain": "ruff, mypy (155 source files; one pre-existing unrelated yaml stub note), bandit (-ll, exit 0), the committed-secret-scan CLI, and git diff --check all pass at 1a17db3; dashboard unchanged since PR #114 (C11's PRs #116/#119/#121/#122/#123 touched no dashboard code): 190 vitest tests, eslint, and npm run build all clean",
     "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram. Also started a local PostgreSQL 16 server to run every Postgres-integration test for real. dashboard-static/ rebuilt after every dashboard change, confirmed unchanged for the C10 blocks (#111-#114): Dashboard V4 stays dead-code-eliminated from the default production bundle while VITE_DASHBOARD_V4 is unset, matching C10's own 'disabled flags stay disabled' rule -- verified this deliberately with a temporary marker-string build experiment rather than assumed.",
-    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #119, ~9.5 hours after first observed. PRs #103-#119 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
+    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #123: all six checks completed in 1-2 seconds with conclusion:failure, the same instant-failure signature, not a genuine test regression. PRs #103-#123 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -167,10 +171,10 @@
     "C10: Strategy Lab's Project Thread read/write path is built and tested but not wired into V4Root -- the UI's ThreadKind is still hardcoded to strategy_lab; wiring project-scoped conversations is a natural follow-up once a screen actually switches kinds",
     "C10: gaps, conflicts and brainRuns (Project Brain) stay honestly unserved -- no backend concept of a knowledge gap exists, conflict_status has no paired item to compare against, and there is no list-learning-runs endpoint",
     "C7 metric/event contract remains unbuilt for the reason in ownerDecisionsPending above (no canonical taxonomy to ground it in); the Dockerfile/hadolint half of that item was closed by PR #107",
-    "C11: flag rollout plan stop conditions (PR #116) and the parity-matrix re-audit (PR #119) are done. Reconciliation queries/dry-run reports, deployment/backup-restore/incident/adapter/project/market/cost/operator runbooks, and the environment/secret name inventory (names only, no values) remain unstarted",
+    "C11 (Cutover and Handover) repository scope is fully closed: flag rollout plan stop conditions (PR #116), parity-matrix re-audit (PR #119), reconciliation core (PR #121), nine operational runbooks (PR #122), and the environment/secret name inventory (PR #123, names only, no values). What C11 cannot close from a repository alone still stands: production is NO-GO, no runbook here has been rehearsed against a real deployed host, and cutover itself is a separate owner-gated Runtime step",
     "C8/C9 calendars, budgets-as-actions and observation-window-as-actions remain unbuilt by explicit owner decision (read-only reporting exists instead)"
   ],
-  "nextStep": "Owner directed sequential Lean Core work through C7/C8/C9/C10, then extended standing authorization to engineering judgment generally, then directed reaching C11 and, after the session reported C10 complete, directed continuing to work through the remaining items in order ('продолжай доделывать по очереди'). Closed all four C10 items (PRs #111-#114); opened C11 with the flag rollout plan's stop conditions (PR #116) and re-audited the parity matrix against everything built since PR #83 (PR #119, four successor/status corrections, ARL-0113). Remaining, in the order being worked: C11 reconciliation queries/dry-run reports; C11 runbooks (deployment/backup-restore/incident/adapter/project/market/cost/operator); C11 environment/secret name inventory (names only); then, as a C7 slice, real-execution tests for the ~13 other migration rollback scripts still proven only by text grep. C7's metric/event-taxonomy item stays surfaced as a question -- no canonical spec section or existing artifact names a taxonomy to ground one in, unlike every item closed so far.",
+  "nextStep": "Owner directed sequential Lean Core work through C7/C8/C9/C10, then extended standing authorization to engineering judgment generally, then directed reaching C11 and, after the session reported C10 complete, directed continuing to work through the remaining items in order ('продолжай доделывать по очереди'). Closed all four C10 items (PRs #111-#114); C11 (Cutover and Handover) repository scope is now fully closed: flag rollout plan with stop conditions (PR #116), parity-matrix re-audit (PR #119, ARL-0113), reconciliation core (PR #121, ARL-0114), nine operational runbooks (PR #122, ARL-0115), and the environment/secret name inventory (PR #123, ARL-0116 -- also fixed two stale names in main.py's /health/env diagnostic and removed two dead .env.template entries found by the same audit). Remaining, per the same 'по очереди' order: C7's real-execution tests for the ~13 other migration rollback scripts still proven only by text grep (the same gap ARL-0104/ARL-0110 already closed for backup and Phase 9 specifically). C7's metric/event-taxonomy item stays surfaced as a question -- no canonical spec section or existing artifact names a taxonomy to ground one in, unlike every item closed so far.",
   "blockers": [],
   "productionReadiness": "NO-GO"
 }
