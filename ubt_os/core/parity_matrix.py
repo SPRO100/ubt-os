@@ -150,14 +150,34 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         "/knowledge/synthesize",
         ParityStatus.PLANNED,
         legacy_handler="_run_knowledge_synthesize",
-        successor="project_brain_core",
+        successor="services.project_brain.ProjectBrainStore.schedule_run",
+        note="corrected from an earlier 'project_brain_core' successor: that module (ProjectBrainCore, "
+        "CandidateState) is a separate, less mature repository-only engine for the same general idea, not what "
+        "this route's real canonical replacement turned out to be (found while wiring Dashboard V4's Project "
+        "Brain section in PR #112). schedule_run queues a real Postgres-backed learning run, but the LLM "
+        "synthesis A18 actually performs is Runtime work the queued job does not itself do.",
     ),
-    _entry("/knowledge/kb", ParityStatus.PLANNED, legacy_handler="_run_kb_search", successor="project_brain_core"),
+    _entry(
+        "/knowledge/kb",
+        ParityStatus.PARTIAL,
+        legacy_handler="_run_kb_search",
+        successor="services.project_brain.ProjectBrainStore.search",
+        evidence="tests/test_project_brain_migration.py",
+        note="a real, Postgres-backed search route exists and is wired into Dashboard V4's Project Brain screen "
+        "(PR #112), but it searches a different table under a different taxonomy (knowledge_items, free-text "
+        "query) than the legacy route's kb_entries (entry_key = process.platform.vertical.scheme) -- not the "
+        "same data, so not PROVEN.",
+    ),
     _entry(
         "/system/emergency-pause",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_emergency_pause",
-        successor="orchestrator control plane",
+        successor="control_surfaces_core.ControlSurfaceEngine (control.pause / control.stop)",
+        evidence="tests/test_workspace_emergency_pause.py",
+        note="a real, tested workspace-wide pause exists and blocks new orchestrator-action approval/execution, "
+        "but it is not the same mechanism as the legacy route: the legacy handler flips every active account's "
+        "accounts.status to 'paused' directly, which every legacy publishing pipeline checks before it acts. "
+        "The canonical pause touches no accounts row and does not stop legacy pipelines already in flight.",
     ),
     _entry(
         "/risk/pause-accounts",
@@ -169,7 +189,11 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         "/run/account-check",
         ParityStatus.PLANNED,
         legacy_handler="_run_checker",
-        successor="publication_core account fleet",
+        successor="account_health.assess / apply_to_fleet",
+        note="a real, typed, deterministic assessment engine exists (account_health.py, PR #85/#86) and writes "
+        "its verdict onto AccountFleet, but nothing exposes it as a callable route yet -- there is no way to "
+        "trigger a fresh assessment over HTTP the way the legacy route does, only to read whatever verdict was "
+        "last written.",
     ),
     _entry(
         "/run/daily-report",
