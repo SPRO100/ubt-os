@@ -486,17 +486,17 @@ describe('strategy lab thread binding', () => {
     }
   }
 
-  it('shows messages from one thread read, scoped to strategy_lab', async () => {
+  it('reads a project thread, not strategy lab, once a project has resolved', async () => {
     const client = clientWithThread(
       envelope(DataState.READY, { data: { messages: [{ sequence: 1, author: 'user', text: 'hello there', occurred_at: '2026-08-07T12:00:00Z' }] } }),
     )
     const { container } = render(<V4Root client={client} initialSection="strategy" />)
     await waitFor(() => expect(client.thread).toHaveBeenCalled())
-    expect(client.thread.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab' })
+    expect(client.thread.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'project_thread', projectId: 'p-1' })
     expect(container.textContent).toContain('hello there')
   })
 
-  it('sends a message and re-reads the thread instead of appending it locally', async () => {
+  it('sends a message to the same project thread and re-reads instead of appending it locally', async () => {
     const client = clientWithThread(
       envelope(DataState.READY, { data: { messages: [] } }),
       envelope(DataState.READY, { data: { messages: [{ sequence: 1, author: 'user', text: 'a new idea', occurred_at: '2026-08-07T12:00:00Z' }] } }),
@@ -509,7 +509,12 @@ describe('strategy lab thread binding', () => {
     fireEvent.submit(container.querySelector('.v4-thread__composer'))
 
     await waitFor(() => expect(client.postThreadMessage).toHaveBeenCalled())
-    expect(client.postThreadMessage.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab', text: 'a new idea' })
+    expect(client.postThreadMessage.mock.calls[0][0]).toMatchObject({
+      workspaceId: 'w-1',
+      kind: 'project_thread',
+      projectId: 'p-1',
+      text: 'a new idea',
+    })
     await waitFor(() => expect(client.thread).toHaveBeenCalledTimes(2))
   })
 
@@ -517,6 +522,16 @@ describe('strategy lab thread binding', () => {
     const client = clientWithThread(envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }))
     const { container } = render(<V4Root client={client} initialSection="strategy" />)
     await waitFor(() => expect(container.textContent).toContain('not_authorized'))
+  })
+
+  it('falls back to the unscoped strategy lab thread when no project has resolved', async () => {
+    const client = clientWithThread(envelope(DataState.READY, { data: { messages: [] } }))
+    client.session = vi.fn().mockResolvedValue(
+      envelope(DataState.READY, { data: { user: { id: 'user-1', email: 'o@e.com', workspace_id: 'w-1' } } }),
+    )
+    render(<V4Root client={client} initialSection="strategy" />)
+    await waitFor(() => expect(client.thread).toHaveBeenCalled())
+    expect(client.thread.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab', projectId: null })
   })
 })
 
