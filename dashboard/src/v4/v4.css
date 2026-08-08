@@ -221,6 +221,30 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
 
+/* --- today: wide main column + a side column that carries only the two
+   things worth checking first, matching the reference's own landing
+   layout ---------------------------------------------------------------- */
+
+.v4-today {
+  align-items: start;
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+}
+
+.v4-today__main,
+.v4-today__side {
+  align-content: start;
+  display: grid;
+  gap: 1.1rem;
+}
+
+.v4-row__stack {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
 .v4-card {
   align-content: start;
   backdrop-filter: blur(14px);
@@ -659,6 +683,8 @@
   }
 
   .v4-nav__item { white-space: nowrap; }
+
+  .v4-today { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
