@@ -261,10 +261,19 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  // A Project Thread requires exactly one project (thread_id_for raises
+  // without it); Strategy Lab requires none. This dashboard's session model
+  // resolves at most one active project per user, so which kind applies is
+  // never a user choice to make here -- it falls out of whether `scope`
+  // (the project) has resolved yet, same as every other project-scoped
+  // section already keys off `scope` instead of `workspaceId` alone.
+  const threadKind = scope ? 'project_thread' : 'strategy_lab'
+  const threadProjectId = scope ? scope.projectId : null
+
   /**
-   * Post one Strategy Lab message, then re-read rather than appending it
-   * locally -- the server assigns sequence and decides whether the message
-   * was accepted at all, the same reasoning `decide` already applies to a
+   * Post one thread message, then re-read rather than appending it locally
+   * -- the server assigns sequence and decides whether the message was
+   * accepted at all, the same reasoning `decide` already applies to a
    * decision.
    */
   const sendMessage = useMemo(() => {
@@ -273,10 +282,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       try {
         await canonical.postThreadMessage({
           workspaceId,
-          kind: 'strategy_lab',
+          kind: threadKind,
+          projectId: threadProjectId,
           text,
-          idempotencyKey: `strategy-lab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-          traceId: `v4-strategy-lab-${Date.now()}`,
+          idempotencyKey: `thread-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          traceId: `v4-thread-${Date.now()}`,
         })
       } catch {
         // The re-read below reports the current state either way; a thrown
@@ -284,7 +294,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       }
       setThreadReload(value => value + 1)
     }
-  }, [canonical, workspaceId])
+  }, [canonical, workspaceId, threadKind, threadProjectId])
 
   useEffect(() => {
     if (!workspaceId) {
@@ -294,7 +304,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     const controller = new AbortController()
     let active = true
     canonical
-      .thread({ workspaceId, kind: 'strategy_lab', signal: controller.signal })
+      .thread({ workspaceId, kind: threadKind, projectId: threadProjectId, signal: controller.signal })
       .then(result => {
         if (active) setThread(result)
       })
@@ -306,7 +316,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       active = false
       controller.abort()
     }
-  }, [canonical, workspaceId, threadReload])
+  }, [canonical, workspaceId, threadKind, threadProjectId, threadReload])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -413,7 +423,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       pipeline: pipeline || NOT_YET_SERVED,
       calendar: calendar || NOT_YET_SERVED,
       thread: thread || NOT_YET_SERVED,
-      threadKind: 'strategy_lab',
+      threadKind,
       knowledge: knowledgeSearch || NO_KNOWLEDGE_SEARCH_YET,
       economics:
         profitCenter && profitCenter.state === DataState.READY
@@ -438,7 +448,21 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       capabilities: capabilities || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
     }
-  }, [session, dependencies, projection, integrations, capabilities, reports, fleet, pipeline, calendar, profitCenter, knowledgeSearch, thread])
+  }, [
+    session,
+    dependencies,
+    projection,
+    integrations,
+    capabilities,
+    reports,
+    fleet,
+    pipeline,
+    calendar,
+    profitCenter,
+    knowledgeSearch,
+    thread,
+    threadKind,
+  ])
 
   const handlers = useMemo(() => {
     let base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
