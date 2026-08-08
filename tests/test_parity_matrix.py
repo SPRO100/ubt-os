@@ -181,3 +181,33 @@ def test_no_entry_claims_proven_without_a_canonical_successor_path() -> None:
     for entry in PARITY_MATRIX.values():
         if entry.status is ParityStatus.PROVEN:
             assert entry.successor and "/api/v1" in entry.successor, entry.legacy_route
+
+
+# --- corrections found while building C10/C11 --------------------------------
+
+
+def test_emergency_pause_is_upgraded_to_partial_with_the_mechanism_difference_named() -> None:
+    """A real, tested workspace pause now exists (control.pause/control.stop),
+    but it does not touch accounts.status the way the legacy route does --
+    PARTIAL, not PROVEN, and the note must say so rather than overclaim."""
+    entry = PARITY_MATRIX["/system/emergency-pause"]
+    assert entry.status is ParityStatus.PARTIAL
+    assert "control.pause" in entry.successor or "control.stop" in entry.successor
+    assert "accounts.status" in entry.note
+
+
+def test_knowledge_routes_point_at_the_real_project_brain_store_not_the_duplicate_engine() -> None:
+    """project_brain_core.py (ProjectBrainCore/CandidateState) is a separate,
+    less mature repository-only engine -- ProjectBrain.jsx was found to be
+    speaking its vocabulary by mistake while wiring Dashboard V4 (PR #112).
+    The parity matrix must not repeat that mistake by naming it as the
+    successor for these two legacy routes."""
+    for route in ("/knowledge/kb", "/knowledge/synthesize"):
+        entry = PARITY_MATRIX[route]
+        assert "project_brain_core" not in entry.successor
+        assert "ProjectBrainStore" in entry.successor
+
+
+def test_account_check_points_at_the_real_assessment_engine() -> None:
+    entry = PARITY_MATRIX["/run/account-check"]
+    assert "account_health" in entry.successor
