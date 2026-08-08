@@ -4,22 +4,22 @@ BEGIN;
 
 DO $guard$
 DECLARE
-    table_name TEXT;
+    phase8_table_name TEXT;
     row_count BIGINT;
     phase8_alert_count BIGINT;
 BEGIN
-    FOREACH table_name IN ARRAY ARRAY[
+    FOREACH phase8_table_name IN ARRAY ARRAY[
         'telegram_contexts', 'telegram_interactions',
         'telegram_confirmations', 'reports', 'report_deliveries',
         'integration_health'
     ] LOOP
-        IF to_regclass('public.' || table_name) IS NOT NULL THEN
-            EXECUTE format('SELECT count(*) FROM %I', table_name)
+        IF to_regclass('public.' || phase8_table_name) IS NOT NULL THEN
+            EXECUTE format('SELECT count(*) FROM %I', phase8_table_name)
                 INTO row_count;
             IF row_count > 0 THEN
                 RAISE EXCEPTION
                     'refusing Phase 8 compensation: % contains history',
-                    table_name;
+                    phase8_table_name;
             END IF;
         END IF;
     END LOOP;
