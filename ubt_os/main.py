@@ -1387,8 +1387,8 @@ class WebhookHandler(BaseHTTPRequestHandler):
             "ANTHROPIC_API_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_KEY",
             "REDIS_URL", "HIGGSFIELD_API_KEY",
             "PUBLER_API_KEY", "ELEVENLABS_API_KEY",
-            "WEBHOOK_SECRET", "AGENTS_API_TOKEN", "TELEGRAM_ALERT_TOKEN",
-            "KEITARO_URL", "LITELLM_BASE_URL",
+            "WEBHOOK_SECRET", "AGENTS_API_TOKEN", "TELEGRAM_ALERT_BOT_TOKEN",
+            "KEITARO_API_KEY", "LITELLM_BASE_URL",
         ]
         result = {k: bool(os.environ.get(k)) for k in keys}
         self._respond(200, result)
