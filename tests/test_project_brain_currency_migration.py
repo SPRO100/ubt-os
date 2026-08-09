@@ -23,6 +23,14 @@ ORCHESTRATOR_MIGRATION = ROOT / "deploy" / "18_orchestrator_control_plane.sql"
 EXPERIMENT_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
 EXPERIMENT_SOURCE_ID = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
 EXPERIMENT_ITEM_ID = "cccccccc-3333-4333-8333-cccccccccccc"
+LEARNING_RUN_IDS = (
+    "dddddddd-4444-4444-8444-dddddddddddd",
+    "eeeeeeee-5555-4555-8555-eeeeeeeeeeee",
+)
+LEARNING_JOB_IDS = (
+    "ffffffff-6666-4666-8666-ffffffffffff",
+    "11111111-7777-4777-8777-111111111111",
+)
 
 
 def test_project_brain_currency_migration_is_guarded_and_shared_contract_aligned() -> None:
@@ -95,6 +103,40 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
                 (WORKSPACE_ID,),
             ).fetchone() == ("USDT",)
 
+            for job_id, run_id, currency, suffix in zip(
+                LEARNING_JOB_IDS,
+                LEARNING_RUN_IDS,
+                ("USD", "RUB"),
+                ("usd", "rub"),
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO jobs (
+                        id, workspace_id, project_id, job_type, payload,
+                        status, idempotency_key
+                    )
+                    VALUES (%s, %s, %s, 'project_brain.currency-test',
+                            '{}'::jsonb, 'queued', %s)
+                    """,
+                    (job_id, WORKSPACE_ID, PROJECT_ID, f"currency-{suffix}-test"),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO learning_runs (
+                        id, workspace_id, project_id, job_id, run_kind, status,
+                        scheduled_for, time_cap_seconds, cost_cap_minor,
+                        currency, created_by_type, created_by_id
+                    )
+                    VALUES (%s, %s, %s, %s, 'manual', 'scheduled', NOW(),
+                            60, 100, %s, 'user', %s)
+                    """,
+                    (run_id, WORKSPACE_ID, PROJECT_ID, job_id, currency, OWNER_ID),
+                )
+            assert connection.execute(
+                "SELECT currency FROM learning_runs WHERE workspace_id=%s ORDER BY currency",
+                (WORKSPACE_ID,),
+            ).fetchall() == [("RUB",), ("USD",)]
+
             experiment = connection.execute(
                 """
                 SELECT cost_currency
@@ -138,6 +180,14 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
             connection.execute(
                 "DELETE FROM experiment_learning_events WHERE id=%s",
                 (EXPERIMENT_ID,),
+            )
+            connection.execute(
+                "DELETE FROM learning_runs WHERE id = ANY(%s::uuid[])",
+                (list(LEARNING_RUN_IDS),),
+            )
+            connection.execute(
+                "DELETE FROM jobs WHERE id = ANY(%s::uuid[])",
+                (list(LEARNING_JOB_IDS),),
             )
             connection.execute(
                 "DELETE FROM knowledge_items WHERE id=%s",
