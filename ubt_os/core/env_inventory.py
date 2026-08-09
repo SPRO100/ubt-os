@@ -39,6 +39,73 @@ _SHELL_PARAMETER = re.compile(r"\$\{([A-Z][A-Z0-9_]+)(?::[-?+])")
 _COMPOSE_PARAMETER = re.compile(r"\$\{([A-Z][A-Z0-9_]+)(?:[:?+\-][^}]*)?\}")
 _GITHUB_CONTEXT = re.compile(r"\$\{\{\s*(?:secrets|vars|env)\.([A-Z][A-Z0-9_]+)")
 
+#: `NAME=value` assigned earlier in the same script (line start, or after
+#: `;`/`&&`/`then`/`else`, the shapes this repository's own scripts and
+#: embedded workflow `run:` blocks actually use -- e.g.
+#: `deploy-all-legacy.sh`'s `if ...; then DC="docker compose"`). A name
+#: assigned locally is a shell local, not a deployment input, even when it is
+#: later read with a `${NAME:-default}` fallback form that would otherwise
+#: look identical to genuine required configuration.
+_SHELL_LOCAL_ASSIGNMENT = re.compile(r"(?:^|[;&]|\bthen\b|\belse\b)[ \t]*([A-Z_][A-Z0-9_]*)=(?!=)", re.MULTILINE)
+
+#: Standard shell/session variables, GitHub Actions' own documented default
+#: environment variables (https://docs.github.com/actions/learn-github-actions/variables),
+#: and `/etc/os-release` fields (a fixed, standardized Linux set) that a
+#: deploy script or workflow may legitimately reference but that are never
+#: something an operator configures for this project -- the runtime or the
+#: platform supplies them unconditionally. Listed once here rather than
+#: re-derived per file so a new script referencing e.g. `${HOME}` does not
+#: reintroduce the same false positive.
+_AMBIENT_SHELL_NAMES = frozenset(
+    {
+        # POSIX/login shell
+        "HOME",
+        "PATH",
+        "USER",
+        "SHELL",
+        "PWD",
+        "OLDPWD",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        # GitHub Actions default environment variables
+        "CI",
+        "GITHUB_ACTION",
+        "GITHUB_ACTIONS",
+        "GITHUB_ACTOR",
+        "GITHUB_API_URL",
+        "GITHUB_BASE_REF",
+        "GITHUB_ENV",
+        "GITHUB_EVENT_NAME",
+        "GITHUB_EVENT_PATH",
+        "GITHUB_HEAD_REF",
+        "GITHUB_JOB",
+        "GITHUB_OUTPUT",
+        "GITHUB_PATH",
+        "GITHUB_REF",
+        "GITHUB_REF_NAME",
+        "GITHUB_REPOSITORY",
+        "GITHUB_RUN_ATTEMPT",
+        "GITHUB_RUN_ID",
+        "GITHUB_RUN_NUMBER",
+        "GITHUB_SERVER_URL",
+        "GITHUB_SHA",
+        "GITHUB_WORKFLOW",
+        "GITHUB_WORKSPACE",
+        "RUNNER_ARCH",
+        "RUNNER_OS",
+        "RUNNER_TEMP",
+        # /etc/os-release (used by c1-staging-preflight.yml's remote host check)
+        "ID",
+        "ID_LIKE",
+        "NAME",
+        "VERSION",
+        "VERSION_ID",
+        "VERSION_CODENAME",
+        "PRETTY_NAME",
+    }
+)
+
 _OPERATIONAL_FILES = (
     "docker-compose.yml",
     ".github/workflows",
@@ -251,11 +318,22 @@ def operational_env_names(source_root: Path | None = None) -> frozenset[str]:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
+        # `${{ secrets.X }}` / `${{ vars.X }}` is unambiguous -- it can only
+        # name a real GitHub Environment input, never a shell local, so it is
+        # exempt from the ambient/local-assignment filtering below.
         if path.name == "docker-compose.yml" or path.suffix.lower() in {".yml", ".yaml"}:
-            names.update(match.group(1) for match in _COMPOSE_PARAMETER.finditer(text))
             names.update(match.group(1) for match in _GITHUB_CONTEXT.finditer(text))
-        else:
-            names.update(match.group(1) for match in _SHELL_PARAMETER.finditer(text))
+        shell_style = (
+            _COMPOSE_PARAMETER.finditer(text)
+            if path.name == "docker-compose.yml" or path.suffix.lower() in {".yml", ".yaml"}
+            else _SHELL_PARAMETER.finditer(text)
+        )
+        local = {match.group(1) for match in _SHELL_LOCAL_ASSIGNMENT.finditer(text)}
+        names.update(
+            match.group(1)
+            for match in shell_style
+            if match.group(1) not in local and match.group(1) not in _AMBIENT_SHELL_NAMES
+        )
     return frozenset(names)
 
 
