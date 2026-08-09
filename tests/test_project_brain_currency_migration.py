@@ -157,6 +157,37 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
                 "WHERE table_schema='public' AND table_name='workspace_learning_settings' "
                 "AND column_name='currency'",
             ).fetchone() == (3,)
+
+            with pytest.raises(psycopg.Error, match="experiment learning values are invalid"):
+                connection.execute(
+                    """
+                    SELECT cost_currency
+                    FROM record_experiment_learning_v4(%s,%s,%s,%s,%s,%s,%s::jsonb)
+                    """,
+                    (
+                        EXPERIMENT_ID,
+                        EXPERIMENT_SOURCE_ID,
+                        EXPERIMENT_ITEM_ID,
+                        WORKSPACE_ID,
+                        PROJECT_ID,
+                        OWNER_ID,
+                        json.dumps(
+                            {
+                                "control_definition": {},
+                                "variants": [],
+                                "social_metrics": {},
+                                "conversion_metrics": {},
+                                "limitations": [],
+                                "outcome": "winner",
+                                "cost_minor": 10,
+                                "cost_currency": "USDT",
+                                "confidence": 1,
+                                "decision": "rollback check",
+                            }
+                        ),
+                    ),
+                )
+            connection.rollback()
         finally:
             connection.execute("RESET ROLE")
             connection.execute(
