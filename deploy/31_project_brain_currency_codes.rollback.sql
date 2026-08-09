@@ -28,6 +28,37 @@ BEGIN
 END
 $guard$;
 
+-- Restore the migration 19 RPC guard as part of rollback. The function is
+-- read from PostgreSQL rather than copied here so unrelated security and
+-- validation changes in its body are not silently overwritten.
+DO $function_restore$
+DECLARE
+    definition TEXT;
+    restored_definition TEXT;
+BEGIN
+    SELECT pg_get_functiondef(p.oid)
+      INTO definition
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.proname = 'record_experiment_learning_v4'
+       AND pg_get_function_identity_arguments(p.oid)
+           = 'uuid, uuid, uuid, uuid, uuid, uuid, jsonb';
+    IF definition IS NULL THEN
+        RAISE EXCEPTION
+            'record_experiment_learning_v4 must be present before rollback 31';
+    END IF;
+    restored_definition := replace(
+        definition,
+        '!~ ''^[A-Z0-9]{3,12}$''',
+        '!~ ''^[A-Z]{3}$'''
+    );
+    IF restored_definition <> definition THEN
+        EXECUTE restored_definition;
+    END IF;
+END
+$function_restore$;
+
 ALTER TABLE workspace_learning_settings
     DROP CONSTRAINT IF EXISTS workspace_learning_settings_currency_code_check,
     DROP CONSTRAINT IF EXISTS workspace_learning_settings_currency_check;

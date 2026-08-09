@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -19,6 +20,9 @@ PREREQUISITE = ROOT / "deploy" / "19_project_brain.sql"
 MIGRATION = ROOT / "deploy" / "31_project_brain_currency_codes.sql"
 ROLLBACK = ROOT / "deploy" / "31_project_brain_currency_codes.rollback.sql"
 ORCHESTRATOR_MIGRATION = ROOT / "deploy" / "18_orchestrator_control_plane.sql"
+EXPERIMENT_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+EXPERIMENT_SOURCE_ID = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+EXPERIMENT_ITEM_ID = "cccccccc-3333-4333-8333-cccccccccccc"
 
 
 def test_project_brain_currency_migration_is_guarded_and_shared_contract_aligned() -> None:
@@ -34,6 +38,9 @@ def test_project_brain_currency_migration_is_guarded_and_shared_contract_aligned
         assert f"ALTER COLUMN {column} TYPE VARCHAR(12)" in migration
         assert f"ALTER COLUMN {column} TYPE CHAR(3)" in rollback
     assert "^[A-Z0-9]{3,12}$" in migration
+    assert "record_experiment_learning_v4" in migration
+    assert "pg_get_functiondef" in migration
+    assert "pg_get_functiondef" in rollback
     assert "extended currency code" in rollback
 
 
@@ -88,9 +95,58 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
                 (WORKSPACE_ID,),
             ).fetchone() == ("USDT",)
 
+            experiment = connection.execute(
+                """
+                SELECT cost_currency
+                FROM record_experiment_learning_v4(%s,%s,%s,%s,%s,%s,%s::jsonb)
+                """,
+                (
+                    EXPERIMENT_ID,
+                    EXPERIMENT_SOURCE_ID,
+                    EXPERIMENT_ITEM_ID,
+                    WORKSPACE_ID,
+                    PROJECT_ID,
+                    OWNER_ID,
+                    json.dumps(
+                        {
+                            "experiment_reference": "project-brain-usdt-contract",
+                            "hypothesis": "USDT is accepted by the Project Brain RPC",
+                            "control_definition": {"baseline": "known"},
+                            "variants": [{"name": "usdt", "value": "accepted"}],
+                            "changed_variable": "cost_currency",
+                            "sample_size": 1,
+                            "social_metrics": {},
+                            "conversion_metrics": {},
+                            "cost_minor": 10,
+                            "cost_currency": "USDT",
+                            "confirmed_result": True,
+                            "conclusion": "USDT accepted",
+                            "outcome": "winner",
+                            "limitations": [],
+                            "confidence": 1,
+                            "decision": "retain",
+                        }
+                    ),
+                ),
+            ).fetchone()
+            assert experiment == ("USDT",)
+
             with pytest.raises(psycopg.Error, match="extended currency code"):
                 connection.execute(ROLLBACK.read_text(encoding="utf-8"))
+            connection.rollback()
 
+            connection.execute(
+                "DELETE FROM experiment_learning_events WHERE id=%s",
+                (EXPERIMENT_ID,),
+            )
+            connection.execute(
+                "DELETE FROM knowledge_items WHERE id=%s",
+                (EXPERIMENT_ITEM_ID,),
+            )
+            connection.execute(
+                "DELETE FROM knowledge_sources WHERE id=%s",
+                (EXPERIMENT_SOURCE_ID,),
+            )
             connection.execute(
                 "DELETE FROM workspace_learning_settings WHERE workspace_id=%s",
                 (WORKSPACE_ID,),

@@ -14,6 +14,42 @@ BEGIN
 END
 $guard$;
 
+-- Migration 19 also validates experiment cost_currency inside its RPC before
+-- the row reaches the table constraint. Rewrite only that predicate while
+-- preserving the existing function body and security boundary.
+DO $function_patch$
+DECLARE
+    definition TEXT;
+    updated_definition TEXT;
+BEGIN
+    SELECT pg_get_functiondef(p.oid)
+      INTO definition
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.proname = 'record_experiment_learning_v4'
+       AND pg_get_function_identity_arguments(p.oid)
+           = 'uuid, uuid, uuid, uuid, uuid, uuid, jsonb';
+    IF definition IS NULL THEN
+        RAISE EXCEPTION
+            'record_experiment_learning_v4 must be present before migration 31';
+    END IF;
+    updated_definition := replace(
+        definition,
+        '!~ ''^[A-Z]{3}$''',
+        '!~ ''^[A-Z0-9]{3,12}$'''
+    );
+    IF updated_definition = definition THEN
+        IF position('^[A-Z0-9]{3,12}' IN definition) = 0 THEN
+            RAISE EXCEPTION
+                'record_experiment_learning_v4 currency guard was not found';
+        END IF;
+    ELSE
+        EXECUTE updated_definition;
+    END IF;
+END
+$function_patch$;
+
 ALTER TABLE workspace_learning_settings
     DROP CONSTRAINT IF EXISTS workspace_learning_settings_currency_check,
     DROP CONSTRAINT IF EXISTS workspace_learning_settings_currency_code_check;
