@@ -2,6 +2,15 @@
   "phase": "R6",
   "commit_sha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
   "base_sha": "cf348f2956c1057c65e9353457454cd5a862e572",
+  "status": "partial_blocked",
+  "reconciliation": {
+    "current_integration_sha": "23a3b6decd01978c44dacc2ce481121736224afa",
+    "historical_component_sha_is_not_current_head": true,
+    "current_ci": "failed_quota_exhausted",
+    "push_run": "https://github.com/SPRO100/ubt-os/actions/runs/31249296617",
+    "pull_request_run": "https://github.com/SPRO100/ubt-os/actions/runs/31249297842",
+    "runtime_evidence_claimed": false
+  },
   "environment": "repository-only-test",
   "owner_accepted": false,
   "evidence_boundary": {

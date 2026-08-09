@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-08T07:55:00Z",
+  "updatedAtUtc": "2026-08-09T00:00:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
@@ -12,7 +12,7 @@
   "integrationSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
   "implementationSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
   "evidenceHeadSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
-  "documentationHeadSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
+  "documentationHeadSha": "23a3b6decd01978c44dacc2ce481121736224afa",
   "implementationShaNote": "PRs #98-#125 as previously recorded, plus PR #127 (Strategy Lab / Project Thread kind switching wired into V4Root -- the UI's threadKind was hardcoded to strategy_lab even though the Project Thread Core path (PR #114) and the receiving screen's kind-aware rendering both already existed; ARL-0118). PR #118 is a separate, owner-opened PR from codex/repository-first-core into main -- not created by or acted on by this session. #103-#127 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification stood in for each (a real running PostgreSQL 16 for Python-touching PRs, vitest/eslint/build for dashboard-only ones like #127). #97-#102 merged with normal green CI.",
   "lastVerifiedSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
   "pullRequest": {
@@ -39,7 +39,7 @@
     "criterionIds": [
       "R6-AC-01", "R6-AC-02", "R6-AC-03", "R6-AC-04", "R6-AC-05", "R6-AC-06", "R6-AC-07", "R6-AC-08", "R6-AC-09", "R6-AC-10", "R6-AC-11", "R6-AC-12", "R6-AC-13", "R6-AC-14", "R6-AC-15"
     ],
-    "status": "R6-AC-01 through R6-AC-15 are repository-tested; see the R6 completion report."
+    "status": "R6 E1 PARTIAL/BLOCKED; manifest is authoritative for blocked criteria and current integration reconciliation."
   },
   "iteration": 1,
   "mergedBlocks": [
@@ -155,7 +155,23 @@
     "status": "unavailable_on_current_private_free_plan",
     "note": "Not claimed. Server-enforced protection remains optional hardening and requires a separate owner decision."
   },
-  "openFindings": [],
+  "currentReconciliation": {
+    "integrationHead": "23a3b6decd01978c44dacc2ce481121736224afa",
+    "source": "GitHub remote codex/repository-first-core",
+    "status": "PARTIAL/BLOCKED",
+    "ci": {
+      "push": "https://github.com/SPRO100/ubt-os/actions/runs/31249296617",
+      "pullRequest": "https://github.com/SPRO100/ubt-os/actions/runs/31249297842",
+      "result": "FAILURE; test/security/dashboard jobs ended without steps while Actions quota is exhausted"
+    },
+    "evidenceBoundary": "Historical component SHAs and local verification do not prove the current integration HEAD."
+  },
+  "openFindings": [
+    "R6 report and manifest are now reconciled as PARTIAL/BLOCKED; visual-source acceptance and durable runtime persistence remain unpassed.",
+    "C7/C10/C11 Lean Core blocks have log/state records but no dedicated milestone evidence manifests or locked registry entries.",
+    "The current integration push and PR CI are red because GitHub Actions jobs terminate without steps while the repository quota is exhausted.",
+    "C11 environment inventory now requires a separate deploy/workflow name scan; values remain out of scope."
+  ],
   "ownerDecisionsPending": [
     "The parity matrix marks the media pipeline (/video/*, /caption, /tts) LEGACY_ONLY, meaning it retires with the legacy server. That is an assumption made while building the matrix, not an owner decision.",
     "Risk scoring (/risk/run) is marked LEGACY_ONLY because no canonical Core covers it. Whether it should gain one is a product decision.",
@@ -179,6 +195,10 @@
     "C8/C9 calendars, budgets-as-actions and observation-window-as-actions remain unbuilt by explicit owner decision (read-only reporting exists instead)"
   ],
   "nextStep": "Owner directed sequential Lean Core work through C7/C8/C9/C10, then extended standing authorization to engineering judgment generally, then directed reaching C11, then directed continuing through the remaining items in order ('продолжай доделывать по очереди'), then -- after every one of those items closed -- directed not to stop ('продолжай делать до конца, зачем ты останавливаешься'). Closed: all four C10 items (PRs #111-#114); C11 (Cutover and Handover) repository scope in full (PRs #116/#119/#121/#122/#123, ARL-0112-0116); C7's real-execution-tests item (PR #125, ARL-0117, which found and fixed a genuine ambiguous-column-reference bug blocking every Phase 8 rollback); and, on continued instruction, C10's last named follow-up -- Strategy Lab actually switching to a Project Thread once a project resolves (PR #127, ARL-0118), the one deferredTasks item that was both concrete and repository-buildable without a new product decision. What remains open now is exclusively owner-gated or Runtime-gated: C7's metric/event-taxonomy item stays surfaced as a question, not built, for lack of a taxonomy to ground one in; Project Brain's gaps/conflicts/brainRuns need a backend concept that doesn't exist yet, which is a product decision, not a wiring gap; C8/C9 calendars and budget-breach automatic actions are unbuilt by explicit owner decision; Dashboard V4 visual acceptance needs raster sources this repository has never had; everything else in deferredTasks needs a deployed release candidate or Runtime authorization a repository-only session cannot supply on its own.",
-  "blockers": [],
+  "blockers": [
+    "Do not merge PR #118 into main: mainMergeAuthorized is false and the PR is not Draft.",
+    "Exact-head CI is not green on 23a3b6decd01978c44dacc2ce481121736224afa.",
+    "Runtime E2/E3/E4 and production readiness remain blocked by the Deferred Infrastructure Register."
+  ],
   "productionReadiness": "NO-GO"
 }

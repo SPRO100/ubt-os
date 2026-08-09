@@ -6,17 +6,26 @@ credentials, tokens, private keys, production data, or live endpoints.
 ## Current snapshot
 
 - Repository: `SPRO100/ubt-os`
-- Branch: `codex/r06-control-surfaces-core`
-- Current branch HEAD: `1a2abcfde36cecd334bd929b86bd9b40abdfb723`
+- Integration branch: `codex/repository-first-core`
+- Current integration HEAD: `23a3b6decd01978c44dacc2ce481121736224afa`
+- Current reconciliation branch: `codex/reconciliation-evidence`
+- Reconciliation base: `23a3b6decd01978c44dacc2ce481121736224afa`
 - R6 component implementation SHA: `b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2`
 - Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
-- Draft PR: [#76](https://github.com/SPRO100/ubt-os/pull/76)
-- Final push CI: [30933139789](https://github.com/SPRO100/ubt-os/actions/runs/30933139789)
-- Final PR CI: [30933142754](https://github.com/SPRO100/ubt-os/actions/runs/30933142754)
+- Historical R6 PR: [#76](https://github.com/SPRO100/ubt-os/pull/76), merged into the integration branch.
+- Owner-opened integration-to-main PR: [#118](https://github.com/SPRO100/ubt-os/pull/118); it is not Draft and must not be merged.
+- Current push CI: [31249296617](https://github.com/SPRO100/ubt-os/actions/runs/31249296617), failure without steps.
+- Current PR CI: [31249297842](https://github.com/SPRO100/ubt-os/actions/runs/31249297842), failure without steps.
 
 ## Status
 
 R6 Control Surfaces Core is **E1 PARTIAL / BLOCKED**, not fully accepted.
+
+Lean Core blocks C7, C10 and C11 have repository-only implementations and
+local verification records, but they are not formal milestone PASS evidence:
+they have no dedicated locked registry entries/manifests, and current CI is
+not green. Historical component SHAs must not be presented as evidence for
+the current integration HEAD.
 
 Implemented repository scope:
 
@@ -31,14 +40,14 @@ Implemented repository scope:
 
 Blocked criteria:
 
-- `R6-AC-08`, `R6-AC-09`, `R6-AC-10`, `R6-AC-15`: Dashboard V4 requires
-  explicit owner approval of concrete visual sources from the checksummed
-  inventory before implementation.
+- `R6-AC-08`, `R6-AC-09`, `R6-AC-10`, `R6-AC-15`: visual acceptance against
+  the inventoried raster sources is still not complete; the sources are not
+  committed and pixel-level owner acceptance is pending.
 - `R6-AC-14`: durable server-owned persistence and runtime resolver are not
   available; in-memory state is not runtime evidence.
 
 E2 remains `DEFERRED BY OWNER`, E3/E4 remain `PENDING`, and production
-readiness is `NO-GO`. Do not start R7.
+readiness is `NO-GO`. Do not merge to `main` or start Runtime work.
 
 ## Required reading before any work
 
@@ -55,6 +64,8 @@ Read completely:
 9. `docs/governance/autonomous-execution-state.json`;
 10. `docs/completion/R6-completion-report.md`;
 11. `docs/completion/evidence/R6/manifest.json`.
+12. `docs/runbooks/operator.md`.
+13. `tests/test_reconciliation_evidence.py`.
 
 Canonical v3/v4 specifications are immutable. Their SHA-256 values must not
 change.
@@ -69,11 +80,16 @@ provider-neutral.
 
 ## Safe continuation
 
-If the owner authorizes further repository work, use a separate milestone
-branch and Draft PR from `codex/repository-first-core`. Keep one milestone per
-PR. For R6, first resolve the two blockers above; otherwise stop and report
-the blocker. Any runtime work requires a separate owner-approved release
-candidate and real staging evidence.
+The current bounded Claude task is repository-only environment/secret
+inventory coverage. Allowed files are `ubt_os/core/env_inventory.py`,
+`tests/test_env_inventory.py`, `docs/runbooks/operator.md` and the dedicated
+reconciliation tests. Acceptance: discover names from Python, Compose,
+deployment scripts and GitHub `vars`/`secrets` without reading values; keep
+staging names separate from production `.env.template`; add regression tests;
+run targeted tests, lint/type checks and `git diff --check`. Do not modify
+canonical specs, migrations, workflows, feature flags, credentials, runtime
+settings or production behavior. Return the exact diff and test results; final
+acceptance remains with Codex/owner.
 
 ## Verification commands
 

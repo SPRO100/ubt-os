@@ -58,6 +58,17 @@ deployment, and where to find the runbook or route for each.
   produces a dry-run report naming exactly which keys disagree and how; see
   `reconciliation.md` for how a snapshot pair is assembled.
 
+## Environment and secret names
+
+`ubt_os.core.env_inventory` keeps two explicit name-only surfaces:
+`referenced_env_names()` covers Python application reads, while
+`operational_env_names()` covers Compose interpolation, deployment scripts and
+GitHub workflow `vars`/`secrets` references. `operational_env_inventory()`
+returns both sets and their union. It never reads or prints values. Staging
+names such as `C1_STAGING_*` are GitHub Environment inputs, not production
+`.env.template` values; their presence in the inventory does not mean staging
+exists or is configured.
+
 ## Emergency
 
 See `incident.md` for the pause/resume mechanisms — do not improvise a
