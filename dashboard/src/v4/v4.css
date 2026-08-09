@@ -464,6 +464,7 @@
 .v4-nav__item:focus-visible,
 .v4-decision:focus-visible,
 .v4-switcher:focus-visible,
+.v4-thread__input:focus-visible,
 .v4-thread__send:focus-visible {
   outline: 2px solid var(--v4-accent);
   outline-offset: 2px;
@@ -526,11 +527,14 @@
   color: color-mix(in srgb, var(--v4-muted) 78%, transparent);
 }
 
-.v4-thread__input:focus,
-.v4-switcher:focus {
+/* :focus-visible, not :focus -- a mouse click into these fields must not
+ * lose its browser-default indicator to a fainter custom ring; only actual
+ * keyboard focus gets the accent border, the outline above and this
+ * box-shadow together. */
+.v4-thread__input:focus-visible,
+.v4-switcher:focus-visible {
   border-color: var(--v4-accent);
   box-shadow: var(--v4-focus);
-  outline: none;
 }
 
 .v4-thread__send {
@@ -636,11 +640,41 @@
   width: 1.35rem;
 }
 
-.v4-state[data-state='ready']::before {
-  background: rgba(62, 207, 142, 0.12);
-  border-color: rgba(62, 207, 142, 0.42);
+/* Clean-ready (no test-only banner, no named uncertainty) is the only case
+ * that ever gets the success checkmark, and it gets no other `.v4-state`
+ * chrome at all -- children render exactly as they would unwrapped, with a
+ * small badge overlaid rather than a bordered/padded box, so a genuinely
+ * live read never grows a dashed border it never had before this rule
+ * existed. A ready render that is testOnly or uncertain keeps the neutral
+ * "i" icon from the base `.v4-state::before` rule above -- it must never
+ * show this checkmark next to its own "not real data" / uncertainty notice. */
+.v4-state--clean {
+  border: none;
+  display: block;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.v4-state--clean::before {
+  align-items: center;
+  background: rgba(62, 207, 142, 0.16);
+  border: 1px solid rgba(62, 207, 142, 0.5);
+  border-radius: 999px;
   color: var(--v4-ok);
   content: '✓';
+  display: inline-flex;
+  font-size: 0.68rem;
+  font-weight: 700;
+  height: 1.1rem;
+  justify-content: center;
+  left: auto;
+  pointer-events: none;
+  position: absolute;
+  right: -0.3rem;
+  top: -0.3rem;
+  width: 1.1rem;
+  z-index: 1;
 }
 
 .v4-state[data-state='loading']::before {
@@ -783,5 +817,30 @@
   .v4-app {
     --v4-border: rgba(150, 170, 255, 0.45);
     --v4-muted: #c3ccd9;
+    /* well above the ~22% default -- a focus ring is a state indicator,
+     * not decoration, and must hold up under an explicit contrast request. */
+    --v4-focus: 0 0 0 3px rgba(107, 138, 253, 0.75);
+  }
+
+  .v4-state::before,
+  .v4-state--clean::before {
+    border-width: 2px;
+  }
+
+  .v4-state--clean::before {
+    background: rgba(62, 207, 142, 0.35);
+    border-color: var(--v4-ok);
+  }
+
+  .v4-state[data-state='unavailable']::before,
+  .v4-state[data-state='error']::before {
+    background: rgba(240, 85, 109, 0.35);
+    border-color: var(--v4-danger);
+  }
+
+  .v4-state[data-state='partial']::before,
+  .v4-state[data-state='stale']::before {
+    background: rgba(240, 165, 60, 0.35);
+    border-color: var(--v4-warn);
   }
 }
