@@ -44,6 +44,19 @@
   box-sizing: border-box;
 }
 
+/* Each workspace area gets a restrained accent, while the shared shell
+ * remains visually consistent. The values only affect presentation; they do
+ * not encode state or imply that an unavailable capability is healthy. */
+.v4-app[data-section='today'] { --v4-accent: #7c9cff; --v4-accent-soft: rgba(124, 156, 255, 0.14); }
+.v4-app[data-section='strategy'] { --v4-accent: #a98bff; --v4-accent-soft: rgba(169, 139, 255, 0.14); }
+.v4-app[data-section='approvals'] { --v4-accent: #f0b35a; --v4-accent-soft: rgba(240, 179, 90, 0.14); }
+.v4-app[data-section='content'] { --v4-accent: #5fd1c5; --v4-accent-soft: rgba(95, 209, 197, 0.14); }
+.v4-app[data-section='accounts'] { --v4-accent: #ff9a72; --v4-accent-soft: rgba(255, 154, 114, 0.14); }
+.v4-app[data-section='brain'] { --v4-accent: #64c7ff; --v4-accent-soft: rgba(100, 199, 255, 0.14); }
+.v4-app[data-section='profit'] { --v4-accent: #5bd69a; --v4-accent-soft: rgba(91, 214, 154, 0.14); }
+.v4-app[data-section='reports'] { --v4-accent: #e28bff; --v4-accent-soft: rgba(226, 139, 255, 0.14); }
+.v4-app[data-section='system'] { --v4-accent: #86a9ff; --v4-accent-soft: rgba(134, 169, 255, 0.14); }
+
 /* Keyboard users reach the content without tabbing the whole sidebar. */
 .v4-skip-link {
   position: absolute;
