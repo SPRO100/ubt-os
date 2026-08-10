@@ -125,24 +125,28 @@ class OrchestratorControlStore:
         *,
         action_id: UUID,
         workspace_id: UUID,
+        project_id: UUID | None = None,
         trace_id: str,
     ) -> dict[str, Any]:
+        query: list[tuple[str, str]] = [
+            (
+                "select",
+                "id,workspace_id,project_id,thread_id,policy_version_id,"
+                "action_domain,action_type,intent,rationale,expected_effect,"
+                "payload,estimated_cost_minor,estimated_cost_scale,currency,risk_score,"
+                "autonomy_level,status,policy_decision,evidence,"
+                "rollback_plan,latest_result,latest_error_summary,"
+                "created_by_auth_user_id,created_at,updated_at",
+            ),
+            ("workspace_id", f"eq.{workspace_id}"),
+            ("id", f"eq.{action_id}"),
+        ]
+        if project_id is not None:
+            query.append(("project_id", f"eq.{project_id}"))
+        query.append(("limit", "1"))
         rows = await self._data_client.rows(
             "action_proposals",
-            [
-                (
-                    "select",
-                    "id,workspace_id,project_id,thread_id,policy_version_id,"
-                    "action_domain,action_type,intent,rationale,expected_effect,"
-                    "payload,estimated_cost_minor,estimated_cost_scale,currency,risk_score,"
-                    "autonomy_level,status,policy_decision,evidence,"
-                    "rollback_plan,latest_result,latest_error_summary,"
-                    "created_by_auth_user_id,created_at,updated_at",
-                ),
-                ("workspace_id", f"eq.{workspace_id}"),
-                ("id", f"eq.{action_id}"),
-                ("limit", "1"),
-            ],
+            query,
             trace_id=trace_id,
         )
         if len(rows) != 1:
@@ -368,6 +372,58 @@ class OrchestratorControlStore:
             },
             trace_id=trace_id,
         )
+
+    async def decide_project_scoped_action(
+        self,
+        *,
+        decision_id: UUID,
+        workspace_id: UUID,
+        project_id: UUID,
+        action_id: UUID,
+        auth_user_id: str,
+        decision: Literal["approved", "revised", "rejected"],
+        reason: str,
+        expected_status: Literal["needs_approval"],
+        trace_id: str,
+    ) -> dict[str, Any]:
+        rows = await self._data_client.call_rpc(
+            "decide_project_scoped_action_v1",
+            {
+                "p_decision_id": str(decision_id),
+                "p_workspace_id": str(workspace_id),
+                "p_project_id": str(project_id),
+                "p_action_id": str(action_id),
+                "p_auth_user_id": auth_user_id,
+                "p_decision": decision,
+                "p_reason": reason,
+                "p_expected_status": expected_status,
+            },
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(
+                502,
+                "orchestrator_invalid_response",
+                "Orchestrator decision contract returned an invalid response",
+            )
+        result = dict(rows[0])
+        error_code = result.pop("error_code", None)
+        error_message = result.pop("error_message", None)
+        if error_code:
+            status_by_code = {
+                "action_not_found": 404,
+                "workspace_role_forbidden": 403,
+                "orchestrator_owner_approval_required": 403,
+                "orchestrator_final_decision_denied": 403,
+                "action_status_changed": 409,
+                "decision_idempotency_conflict": 409,
+            }
+            raise ApiProblem(
+                status_by_code.get(str(error_code), 422),
+                str(error_code),
+                str(error_message or "Project action decision was rejected"),
+            )
+        return result
 
     async def set_pause(
         self,
