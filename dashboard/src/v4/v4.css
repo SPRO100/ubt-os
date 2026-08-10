@@ -11,28 +11,29 @@
  */
 
 .v4-app {
-  --v4-bg: #05070f;
-  --v4-bg-glow: radial-gradient(1400px 720px at 76% -12%, rgba(96, 112, 255, 0.3), transparent 60%),
-    radial-gradient(1000px 560px at 102% 46%, rgba(150, 97, 255, 0.16), transparent 65%);
-  /* Saturated dark blue, not a near-invisible white tint on black -- a card
-   * must read as "a distinct navy surface" at a glance, not "the same black
-   * with a faint edge". Raised is visibly a step up from surface, which is a
-   * step up from bg -- three distinct depths, not two. */
-  --v4-surface: rgba(34, 45, 90, 0.62);
-  --v4-surface-raised: rgba(46, 59, 114, 0.72);
-  --v4-border: rgba(126, 148, 255, 0.26);
-  --v4-border-strong: rgba(144, 164, 255, 0.5);
-  --v4-text: #e7ecf5;
-  --v4-muted: #8b98ad;
-  --v4-accent: #6b8afd;
-  --v4-accent-soft: rgba(107, 138, 253, 0.14);
+  --v4-bg: #030816;
+  --v4-bg-glow: radial-gradient(1400px 720px at 76% -12%, rgba(65, 97, 255, 0.34), transparent 60%),
+    radial-gradient(1000px 560px at 102% 46%, rgba(155, 92, 255, 0.2), transparent 65%);
+  /* Three distinct depths, not two: page background -> standard card (a real
+   * saturated-navy gradient, not a near-invisible white tint on black) ->
+   * raised recommendation surface, visibly lighter/deeper than a standard
+   * card so the eye reads it as a step up, not the same panel with a border. */
+  --v4-surface: linear-gradient(165deg, rgba(21, 33, 76, 0.92) 0%, rgba(9, 19, 45, 0.88) 100%);
+  --v4-surface-raised: linear-gradient(155deg, rgba(34, 50, 106, 0.96) 0%, rgba(16, 29, 67, 0.94) 100%);
+  --v4-border: rgba(131, 156, 255, 0.32);
+  --v4-border-strong: rgba(153, 175, 255, 0.6);
+  --v4-text: #f6f8fd;
+  --v4-muted: #93a3c9;
+  --v4-accent: #6f8bff;
+  --v4-accent-violet: #9b6bff;
+  --v4-accent-soft: rgba(111, 139, 255, 0.16);
   --v4-ok: #3ecf8e;
   --v4-warn: #f0a53c;
   --v4-danger: #f0556d;
   --v4-radius: 14px;
-  --v4-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
-  --v4-shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.16);
-  --v4-focus: 0 0 0 3px rgba(107, 138, 253, 0.22);
+  --v4-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  --v4-shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.2);
+  --v4-focus: 0 0 0 3px rgba(111, 139, 255, 0.24);
 
   background: var(--v4-bg-glow), var(--v4-bg);
   background-attachment: fixed;
@@ -108,7 +109,7 @@
 .v4-brand__mark {
   background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
   border-radius: 10px;
-  box-shadow: 0 8px 22px rgba(107, 138, 253, 0.3);
+  box-shadow: 0 8px 22px rgba(111, 139, 255, 0.32);
   height: 1.9rem;
   position: relative;
   width: 1.9rem;
@@ -165,9 +166,9 @@
  * key-number glows below in intensity so it reads as the same design
  * language, not a fourth, unrelated treatment. */
 .v4-nav__item[aria-current='page'] {
-  background: linear-gradient(90deg, var(--v4-accent-soft), rgba(140, 110, 255, 0.14));
+  background: linear-gradient(90deg, var(--v4-accent-soft), rgba(155, 107, 255, 0.18));
   border-color: var(--v4-border-strong);
-  box-shadow: inset 3px 0 0 var(--v4-accent), 0 0 0 1px rgba(107, 138, 253, 0.22), 0 12px 34px rgba(107, 138, 253, 0.4);
+  box-shadow: inset 3px 0 0 var(--v4-accent), 0 0 0 1px rgba(111, 139, 255, 0.28), 0 14px 38px rgba(111, 139, 255, 0.46);
   color: var(--v4-text);
   font-weight: 600;
 }
@@ -378,9 +379,16 @@
   overflow: hidden;
 }
 
-.v4-today__bottom .v4-card > :last-child {
+.v4-today__bottom .v4-card > :last-child,
+.v4-today__side .v4-card > :last-child {
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.v4-today__bottom .v4-card > :last-child::-webkit-scrollbar,
+.v4-today__side .v4-card > :last-child::-webkit-scrollbar {
+  display: none;
 }
 
 .v4-card {
@@ -396,12 +404,12 @@
 }
 
 .v4-card::before {
-  background: linear-gradient(90deg, rgba(107, 138, 253, 0.48), transparent 72%);
+  background: linear-gradient(90deg, rgba(111, 139, 255, 0.5), rgba(155, 107, 255, 0.22) 60%, transparent);
   border-radius: var(--v4-radius) var(--v4-radius) 0 0;
   content: '';
   height: 1px;
   left: 1rem;
-  opacity: 0.72;
+  opacity: 0.75;
   position: absolute;
   right: 1rem;
   top: 0;
@@ -416,18 +424,29 @@
 .v4-card--wide { grid-column: 1 / -1; }
 
 .v4-card__header {
-  align-items: baseline;
-  border-bottom: 1px solid rgba(120, 140, 255, 0.09);
+  align-items: center;
+  border-bottom: 1px solid rgba(131, 156, 255, 0.12);
   display: flex;
   gap: 0.75rem;
   justify-content: space-between;
-  padding-bottom: 0.6rem;
+  padding-bottom: 0.65rem;
 }
 
 .v4-card__title {
+  align-items: center;
+  display: flex;
   font-size: 1.1rem;
   font-weight: 650;
+  gap: 0.55rem;
+  letter-spacing: -0.005em;
   margin: 0;
+}
+
+.v4-card__title-icon {
+  color: var(--v4-accent);
+  flex-shrink: 0;
+  height: 1.15rem;
+  width: 1.15rem;
 }
 
 .v4-card__hint {
@@ -454,14 +473,30 @@
   border: 1px solid var(--v4-border);
   border-radius: 12px;
   display: grid;
-  gap: 0.25rem;
-  padding: 0.65rem 0.75rem;
-  transition: background 160ms ease, border-color 160ms ease;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  position: relative;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+/* A thin accent edge -- the mini-card reads as its own object at a glance,
+ * not just a row of numbers. */
+.v4-stat::before {
+  background: linear-gradient(180deg, var(--v4-accent), var(--v4-accent-violet));
+  border-radius: 12px 0 0 12px;
+  bottom: 0;
+  content: '';
+  left: 0;
+  opacity: 0.85;
+  position: absolute;
+  top: 0;
+  width: 3px;
 }
 
 .v4-stat:hover {
   background: rgba(255, 255, 255, 0.09);
   border-color: var(--v4-border-strong);
+  transform: translateY(-1px);
 }
 
 .v4-stat__label {
@@ -472,18 +507,34 @@
 /* A key number -- one of the few things earning its own glow, alongside the
  * sidebar's active item and the brief/recommendation surfaces. */
 .v4-stat__value {
-  font-size: 1.55rem;
+  font-size: 1.65rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  text-shadow: 0 0 22px rgba(107, 138, 253, 0.4);
+  text-shadow: 0 0 24px rgba(111, 139, 255, 0.45);
+}
+
+.v4-stat__delta {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.v4-stat__delta-icon {
+  flex-shrink: 0;
+  height: 0.8rem;
+  width: 0.8rem;
 }
 
 .v4-stat__delta--up { color: var(--v4-ok); }
 .v4-stat__delta--down { color: var(--v4-danger); }
 .v4-stat__delta--flat { color: var(--v4-muted); }
 
+/* Part of the same "key numbers get a glow" allowance as .v4-stat__value --
+ * the KPI mini-card's own trend line, not a general decorative effect. */
 .v4-sparkline {
+  color: var(--v4-accent);
   display: block;
+  filter: drop-shadow(0 0 5px rgba(111, 139, 255, 0.55));
   height: 1.6rem;
   width: 100%;
 }
@@ -505,8 +556,8 @@
   border-radius: 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
-  padding: 0.6rem 0.8rem;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
   transition: background 160ms ease, border-color 160ms ease;
 }
 
@@ -538,6 +589,116 @@
   border-color: rgba(240, 165, 60, 0.45);
 }
 
+/* --- right rail: bigger rows, a large severity glyph, a colored left edge -- */
+
+/* Bounded like the bottom row's own cards (same reasoning: a card that
+ * would overflow scrolls internally, so enlarging these rows can never push
+ * the bottom KPI/Evidence/Audit row off a 960px screen). Two cards at 296px
+ * plus the 1rem gap between them stay safely under the brief's own height,
+ * so this column never grows the shared grid row past what the brief
+ * already sets. */
+.v4-today__side .v4-card {
+  gap: 0.85rem;
+  grid-template-rows: auto 1fr;
+  height: 296px;
+  overflow: hidden;
+  padding: 1.15rem;
+}
+
+.v4-today__side .v4-list { gap: 0.65rem; }
+
+.v4-row--attention,
+.v4-row--alert {
+  align-items: flex-start;
+  padding: 0.8rem 0.9rem;
+}
+
+.v4-severity-icon {
+  flex-shrink: 0;
+  height: 1.6rem;
+  margin-top: 0.05rem;
+  width: 1.6rem;
+}
+
+.v4-severity-icon--danger { color: var(--v4-danger); }
+.v4-severity-icon--warn { color: var(--v4-warn); }
+.v4-severity-icon--neutral { color: var(--v4-muted); }
+
+/* A visible colored left edge, on top of the existing all-round border tint
+ * above -- the severity reads before the text does. */
+.v4-row--alert {
+  border-left-width: 3px;
+  padding-left: calc(0.9rem - 2px);
+  padding-right: 4.4rem;
+  position: relative;
+}
+
+.v4-row--alert[data-severity='critical'],
+.v4-row--alert[data-severity='high'] {
+  border-left-color: var(--v4-danger);
+}
+
+.v4-row--alert[data-severity='warning'],
+.v4-row--alert[data-severity='medium'] {
+  border-left-color: var(--v4-warn);
+}
+
+/* The alert's delivery cadence, pinned to the top-right corner -- the same
+ * field Approvals.jsx already surfaces for this alert shape (not a
+ * fabricated timestamp), placed the way the reference puts a small badge at
+ * the right of a risk row. Absolutely positioned rather than inline so it
+ * can never wrap onto its own line and push the row wider. */
+.v4-row__delivery {
+  color: var(--v4-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  position: absolute;
+  right: 0.9rem;
+  text-transform: uppercase;
+  top: 0.85rem;
+}
+
+/* --- evidence / audit: icon + badge treatment, not bare text lines ------- */
+
+.v4-row--evidence { align-items: center; }
+
+.v4-row--evidence .v4-card__title-icon {
+  color: var(--v4-muted);
+  height: 1.3rem;
+  width: 1.3rem;
+}
+
+/* A small timeline marker per entry -- audit is a sequence of events, and
+ * should read as one, even without a connecting rail through bordered cards. */
+.v4-row--audit {
+  padding-left: 1.9rem;
+  position: relative;
+}
+
+.v4-row--audit::before {
+  background: var(--v4-accent);
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px var(--v4-accent-soft);
+  content: '';
+  height: 0.5rem;
+  left: 0.85rem;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.5rem;
+}
+
+.v4-row--audit .v4-row__title {
+  background: rgba(111, 139, 255, 0.12);
+  border: 1px solid var(--v4-border);
+  border-radius: 6px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.1rem 0.45rem;
+}
+
 /* --- decisions ------------------------------------------------------- */
 
 .v4-decisions {
@@ -547,14 +708,25 @@
 }
 
 .v4-decision {
+  align-items: center;
   background: transparent;
   border: 1px solid var(--v4-border-strong);
   border-radius: 9px;
   color: var(--v4-text);
   cursor: pointer;
+  display: inline-flex;
   font: inherit;
-  padding: 0.4rem 0.8rem;
+  font-size: 0.88rem;
+  gap: 0.28rem;
+  padding: 0.4rem 0.55rem;
   transition: background 160ms ease, border-color 160ms ease;
+  white-space: nowrap;
+}
+
+.v4-decision__icon {
+  flex-shrink: 0;
+  height: 0.8rem;
+  width: 0.8rem;
 }
 
 .v4-decision--approve { border-color: rgba(62, 207, 142, 0.62); color: var(--v4-ok); }
@@ -675,12 +847,12 @@
 /* --- orchestrator brief (Today) ---------------------------------------- */
 
 .v4-brief {
-  gap: 1rem;
-  padding: 1.15rem;
+  gap: 0.9rem;
+  padding: 1.05rem;
   /* The central, dominant block -- a strong ambient cobalt/violet halo, one
    * of only a handful of elements this palette lets glow at all. */
-  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 34px 80px -22px rgba(107, 138, 253, 0.42), 0 0 110px -28px rgba(160, 107,
-        253, 0.3);
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 36px 86px -20px rgba(111, 139, 255, 0.48), 0 0 120px -26px rgba(155, 107,
+        255, 0.36);
 }
 
 .v4-brief__header {
@@ -735,17 +907,17 @@
   border: 1px solid var(--v4-border-strong);
   border-radius: 12px;
   display: grid;
-  gap: 0.85rem;
-  padding: 1.1rem;
+  gap: 0.75rem;
+  padding: 1rem;
   position: relative;
   /* A distinct raised surface, one visual step above the brief card around
    * it -- its own glow, not just a border, so the eye reads it as the page's
    * single most important object. */
-  box-shadow: 0 22px 54px -20px rgba(107, 138, 253, 0.4), 0 0 46px -18px rgba(160, 107, 253, 0.28);
+  box-shadow: 0 24px 58px -18px rgba(111, 139, 255, 0.46), 0 0 52px -16px rgba(155, 107, 255, 0.32);
 }
 
 .v4-recommendation::before {
-  background: linear-gradient(90deg, rgba(107, 138, 253, 0.7), rgba(160, 107, 253, 0.5) 70%, transparent);
+  background: linear-gradient(90deg, rgba(111, 139, 255, 0.78), rgba(155, 107, 255, 0.55) 70%, transparent);
   border-radius: 12px 12px 0 0;
   content: '';
   height: 2px;
@@ -829,10 +1001,33 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.v4-facet {
+  border-right: 1px solid rgba(131, 156, 255, 0.14);
+  padding-right: 0.85rem;
+}
+
+.v4-facet:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
 .v4-facet__label {
+  align-items: center;
   color: var(--v4-muted);
+  display: flex;
   font-size: 0.85rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  letter-spacing: 0.02em;
   margin: 0 0 0.3rem;
+  text-transform: uppercase;
+}
+
+.v4-facet__icon {
+  color: var(--v4-accent);
+  flex-shrink: 0;
+  height: 1rem;
+  width: 1rem;
 }
 
 .v4-facet ul {
