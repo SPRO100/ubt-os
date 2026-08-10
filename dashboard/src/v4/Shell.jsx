@@ -161,6 +161,16 @@ export default function Shell({
           onSelectSubproject={onSelectSubproject}
         />
         <main id="v4-main" className="v4-main" tabIndex={-1} aria-label={current.label}>
+          <header className="v4-page-header" data-section-id={current.id}>
+            <div>
+              <p className="v4-page-header__eyebrow">UBT OS <span aria-hidden="true">/</span> {current.id}</p>
+              <h1 className="v4-page-header__title">{current.label}</h1>
+              <p className="v4-page-header__hint">{current.hint}</p>
+            </div>
+            <span className="v4-page-header__section-count" aria-label={`${SECTIONS.length} разделов`}>
+              {String(SECTIONS.length).padStart(2, '0')} разделов
+            </span>
+          </header>
           {typeof children === 'function' ? children(section) : children}
         </main>
       </div>

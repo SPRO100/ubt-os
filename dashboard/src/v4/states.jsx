@@ -8,8 +8,19 @@
 import { DataState, RUSSIAN_STATE_LABELS } from './contracts'
 
 export function StateBlock({ state, reason = null, uncertainty = [], testOnly = false, children = null }) {
+  // "Clean" means genuinely live and unqualified -- no seeded-data banner, no
+  // named uncertainty. Only this case may ever show a success indicator: a
+  // ready render that also carries testOnly or uncertainty falls through to
+  // the general branch below and gets the same neutral "i" icon every other
+  // caveated state gets, never the checkmark, so a viewer can never read
+  // "confirmed good" next to "this is not real data" / "this figure is
+  // uncertain" (see v4.css's `.v4-state--clean` vs `.v4-state[data-state]`).
   if (state === DataState.READY && !testOnly && uncertainty.length === 0) {
-    return children
+    return (
+      <div className="v4-state v4-state--clean" data-state="ready" data-clean="true">
+        {children}
+      </div>
+    )
   }
   const label = RUSSIAN_STATE_LABELS[state] || RUSSIAN_STATE_LABELS[DataState.ERROR]
   const isBusy = state === DataState.LOADING

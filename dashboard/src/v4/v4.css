@@ -25,15 +25,37 @@
   --v4-warn: #f0a53c;
   --v4-danger: #f0556d;
   --v4-radius: 14px;
+  --v4-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+  --v4-shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.16);
+  --v4-focus: 0 0 0 3px rgba(107, 138, 253, 0.22);
 
   background: var(--v4-bg-glow), var(--v4-bg);
   background-attachment: fixed;
   color: var(--v4-text);
+  color-scheme: dark;
   min-height: 100vh;
   display: grid;
   grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
   font-size: clamp(0.88rem, 0.84rem + 0.18vw, 1rem);
 }
+
+.v4-app,
+.v4-app * {
+  box-sizing: border-box;
+}
+
+/* Each workspace area gets a restrained accent, while the shared shell
+ * remains visually consistent. The values only affect presentation; they do
+ * not encode state or imply that an unavailable capability is healthy. */
+.v4-app[data-section='today'] { --v4-accent: #7c9cff; --v4-accent-soft: rgba(124, 156, 255, 0.14); }
+.v4-app[data-section='strategy'] { --v4-accent: #a98bff; --v4-accent-soft: rgba(169, 139, 255, 0.14); }
+.v4-app[data-section='approvals'] { --v4-accent: #6fb6ff; --v4-accent-soft: rgba(111, 182, 255, 0.14); }
+.v4-app[data-section='content'] { --v4-accent: #5fd1c5; --v4-accent-soft: rgba(95, 209, 197, 0.14); }
+.v4-app[data-section='accounts'] { --v4-accent: #8f7cf0; --v4-accent-soft: rgba(143, 124, 240, 0.14); }
+.v4-app[data-section='brain'] { --v4-accent: #64c7ff; --v4-accent-soft: rgba(100, 199, 255, 0.14); }
+.v4-app[data-section='profit'] { --v4-accent: #5bd69a; --v4-accent-soft: rgba(91, 214, 154, 0.14); }
+.v4-app[data-section='reports'] { --v4-accent: #e28bff; --v4-accent-soft: rgba(226, 139, 255, 0.14); }
+.v4-app[data-section='system'] { --v4-accent: #86a9ff; --v4-accent-soft: rgba(134, 169, 255, 0.14); }
 
 /* Keyboard users reach the content without tabbing the whole sidebar. */
 .v4-skip-link {
@@ -54,6 +76,7 @@
 /* --- sidebar -------------------------------------------------------- */
 
 .v4-sidebar {
+  background: linear-gradient(180deg, rgba(10, 14, 29, 0.88), rgba(8, 11, 22, 0.74));
   border-right: 1px solid var(--v4-border);
   display: flex;
   flex-direction: column;
@@ -63,6 +86,7 @@
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  z-index: 2;
 }
 
 .v4-brand {
@@ -75,10 +99,23 @@
 }
 
 .v4-brand__mark {
-  background: linear-gradient(135deg, var(--v4-accent), #a06bfd);
+  background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
   border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(107, 138, 253, 0.3);
   height: 1.9rem;
+  position: relative;
   width: 1.9rem;
+}
+
+.v4-brand__mark::after {
+  background: rgba(255, 255, 255, 0.62);
+  border-radius: 999px;
+  content: '';
+  height: 0.35rem;
+  left: 0.35rem;
+  position: absolute;
+  top: 0.35rem;
+  width: 0.35rem;
 }
 
 .v4-nav {
@@ -113,6 +150,7 @@
 .v4-nav__item[aria-current='page'] {
   background: var(--v4-accent-soft);
   border-color: var(--v4-border-strong);
+  box-shadow: inset 3px 0 0 var(--v4-accent), 0 8px 20px rgba(52, 68, 145, 0.12);
   color: var(--v4-text);
 }
 
@@ -129,11 +167,16 @@
 
 .v4-context-strip {
   align-items: center;
+  background: rgba(8, 11, 22, 0.72);
+  backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--v4-border);
   display: flex;
   flex-wrap: wrap;
   gap: clamp(1rem, 3vw, 2.5rem);
   padding: 0.9rem clamp(1rem, 3vw, 1.75rem);
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .v4-context-field {
@@ -159,7 +202,12 @@
   border-radius: 10px;
   color: var(--v4-text);
   font: inherit;
+  max-width: min(22rem, 42vw);
   padding: 0.4rem 0.6rem;
+}
+
+.v4-switcher:hover {
+  border-color: var(--v4-border-strong);
 }
 
 .v4-pill {
@@ -179,6 +227,56 @@
   display: grid;
   gap: 1.1rem;
   padding: clamp(1rem, 3vw, 1.75rem);
+  width: min(100%, 94rem);
+}
+
+.v4-main > * {
+  animation: v4-enter 240ms ease both;
+}
+
+.v4-page-header {
+  align-items: end;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  min-height: 5rem;
+}
+
+.v4-page-header__eyebrow {
+  color: var(--v4-accent);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  margin: 0 0 0.35rem;
+  text-transform: uppercase;
+}
+
+.v4-page-header__title {
+  font-size: clamp(1.55rem, 1.3rem + 0.9vw, 2.1rem);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  margin: 0;
+}
+
+.v4-page-header__hint {
+  color: var(--v4-muted);
+  font-size: 0.92rem;
+  margin: 0.45rem 0 0;
+  max-width: 44rem;
+}
+
+.v4-page-header__section-count {
+  border: 1px solid var(--v4-border);
+  border-radius: 999px;
+  color: var(--v4-muted);
+  font-size: 0.74rem;
+  padding: 0.35rem 0.65rem;
+  white-space: nowrap;
+}
+
+@keyframes v4-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .v4-grid {
@@ -195,15 +293,37 @@
   display: grid;
   gap: 0.75rem;
   padding: 1.1rem;
+  position: relative;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.v4-card::before {
+  background: linear-gradient(90deg, rgba(107, 138, 253, 0.48), transparent 72%);
+  border-radius: var(--v4-radius) var(--v4-radius) 0 0;
+  content: '';
+  height: 1px;
+  left: 1rem;
+  opacity: 0.72;
+  position: absolute;
+  right: 1rem;
+  top: 0;
+}
+
+.v4-card:hover {
+  border-color: var(--v4-border-strong);
+  box-shadow: var(--v4-shadow-soft);
+  transform: translateY(-1px);
 }
 
 .v4-card--wide { grid-column: 1 / -1; }
 
 .v4-card__header {
   align-items: baseline;
+  border-bottom: 1px solid rgba(120, 140, 255, 0.09);
   display: flex;
   gap: 0.75rem;
   justify-content: space-between;
+  padding-bottom: 0.65rem;
 }
 
 .v4-card__title {
@@ -215,6 +335,9 @@
 .v4-card__hint {
   color: var(--v4-muted);
   font-size: 0.8rem;
+  line-height: 1.35;
+  max-width: 52%;
+  text-align: right;
 }
 
 /* --- stats ---------------------------------------------------------- */
@@ -235,6 +358,12 @@
   display: grid;
   gap: 0.3rem;
   padding: 0.8rem;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.v4-stat:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: var(--v4-border-strong);
 }
 
 .v4-stat__label {
@@ -245,6 +374,7 @@
 .v4-stat__value {
   font-size: 1.35rem;
   font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .v4-stat__delta--up { color: var(--v4-ok); }
@@ -276,6 +406,12 @@
   flex-wrap: wrap;
   gap: 0.6rem;
   padding: 0.7rem 0.85rem;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.v4-row:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: var(--v4-border-strong);
 }
 
 .v4-row__title { font-weight: 550; }
@@ -328,6 +464,7 @@
 .v4-nav__item:focus-visible,
 .v4-decision:focus-visible,
 .v4-switcher:focus-visible,
+.v4-thread__input:focus-visible,
 .v4-thread__send:focus-visible {
   outline: 2px solid var(--v4-accent);
   outline-offset: 2px;
@@ -386,6 +523,20 @@
   padding: 0.6rem 0.8rem;
 }
 
+.v4-thread__input::placeholder {
+  color: color-mix(in srgb, var(--v4-muted) 78%, transparent);
+}
+
+/* :focus-visible, not :focus -- a mouse click into these fields must not
+ * lose its browser-default indicator to a fainter custom ring; only actual
+ * keyboard focus gets the accent border, the outline above and this
+ * box-shadow together. */
+.v4-thread__input:focus-visible,
+.v4-switcher:focus-visible {
+  border-color: var(--v4-accent);
+  box-shadow: var(--v4-focus);
+}
+
 .v4-thread__send {
   background: var(--v4-accent);
   border: none;
@@ -394,6 +545,12 @@
   cursor: pointer;
   font: inherit;
   padding: 0.6rem 1.1rem;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.v4-thread__send:not(:disabled):hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
 }
 
 .v4-thread__send:disabled { background: var(--v4-surface); color: var(--v4-muted); cursor: not-allowed; }
@@ -459,7 +616,85 @@
   border-radius: var(--v4-radius);
   display: grid;
   gap: 0.4rem;
+  min-height: 4.2rem;
   padding: 1rem;
+  padding-left: 2.85rem;
+  position: relative;
+}
+
+.v4-state::before {
+  align-items: center;
+  background: var(--v4-accent-soft);
+  border: 1px solid var(--v4-border-strong);
+  border-radius: 999px;
+  color: var(--v4-accent);
+  content: 'i';
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 700;
+  height: 1.35rem;
+  justify-content: center;
+  left: 1rem;
+  position: absolute;
+  top: 1rem;
+  width: 1.35rem;
+}
+
+/* Clean-ready (no test-only banner, no named uncertainty) is the only case
+ * that ever gets the success checkmark, and it gets no other `.v4-state`
+ * chrome at all -- children render exactly as they would unwrapped, with a
+ * small badge overlaid rather than a bordered/padded box, so a genuinely
+ * live read never grows a dashed border it never had before this rule
+ * existed. A ready render that is testOnly or uncertain keeps the neutral
+ * "i" icon from the base `.v4-state::before` rule above -- it must never
+ * show this checkmark next to its own "not real data" / uncertainty notice. */
+.v4-state--clean {
+  border: none;
+  display: block;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.v4-state--clean::before {
+  align-items: center;
+  background: rgba(62, 207, 142, 0.16);
+  border: 1px solid rgba(62, 207, 142, 0.5);
+  border-radius: 999px;
+  color: var(--v4-ok);
+  content: '✓';
+  display: inline-flex;
+  font-size: 0.68rem;
+  font-weight: 700;
+  height: 1.1rem;
+  justify-content: center;
+  left: auto;
+  pointer-events: none;
+  position: absolute;
+  right: -0.3rem;
+  top: -0.3rem;
+  width: 1.1rem;
+  z-index: 1;
+}
+
+.v4-state[data-state='loading']::before {
+  content: '…';
+}
+
+.v4-state[data-state='unavailable']::before,
+.v4-state[data-state='error']::before {
+  background: rgba(240, 85, 109, 0.12);
+  border-color: rgba(240, 85, 109, 0.42);
+  color: var(--v4-danger);
+  content: '!';
+}
+
+.v4-state[data-state='partial']::before,
+.v4-state[data-state='stale']::before {
+  background: rgba(240, 165, 60, 0.12);
+  border-color: rgba(240, 165, 60, 0.42);
+  color: var(--v4-warn);
+  content: '!';
 }
 
 .v4-state--unavailable,
@@ -513,6 +748,10 @@
   white-space: nowrap;
 }
 
+.v4-table tbody tr:hover {
+  background: var(--v4-surface-raised);
+}
+
 .v4-table th { color: var(--v4-muted); font-size: 0.78rem; font-weight: 500; }
 
 /* --- capability -------------------------------------------------------- */
@@ -529,9 +768,14 @@
   .v4-app { grid-template-columns: minmax(0, 1fr); }
 
   .v4-sidebar {
+    background: rgba(8, 11, 22, 0.9);
     border-bottom: 1px solid var(--v4-border);
     border-right: none;
     height: auto;
+    position: static;
+  }
+
+  .v4-context-strip {
     position: static;
   }
 
@@ -542,6 +786,20 @@
   }
 
   .v4-nav__item { white-space: nowrap; }
+}
+
+@media (max-width: 36rem) {
+  .v4-sidebar { padding: 0.9rem 0.65rem; }
+  .v4-brand { padding: 0 0.35rem; }
+  .v4-main { padding: 0.85rem; }
+  .v4-page-header { align-items: flex-start; flex-direction: column; min-height: 0; }
+  .v4-page-header__section-count { align-self: flex-start; }
+  .v4-context-strip { align-items: stretch; gap: 0.75rem; }
+  .v4-context-field { flex: 1 1 9rem; }
+  .v4-switcher { max-width: none; width: 100%; }
+  .v4-thread__composer { align-items: stretch; flex-direction: column; }
+  .v4-thread__send { width: 100%; }
+  .v4-card__hint { max-width: 100%; text-align: left; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -559,5 +817,30 @@
   .v4-app {
     --v4-border: rgba(150, 170, 255, 0.45);
     --v4-muted: #c3ccd9;
+    /* well above the ~22% default -- a focus ring is a state indicator,
+     * not decoration, and must hold up under an explicit contrast request. */
+    --v4-focus: 0 0 0 3px rgba(107, 138, 253, 0.75);
+  }
+
+  .v4-state::before,
+  .v4-state--clean::before {
+    border-width: 2px;
+  }
+
+  .v4-state--clean::before {
+    background: rgba(62, 207, 142, 0.35);
+    border-color: var(--v4-ok);
+  }
+
+  .v4-state[data-state='unavailable']::before,
+  .v4-state[data-state='error']::before {
+    background: rgba(240, 85, 109, 0.35);
+    border-color: var(--v4-danger);
+  }
+
+  .v4-state[data-state='partial']::before,
+  .v4-state[data-state='stale']::before {
+    background: rgba(240, 165, 60, 0.35);
+    border-color: var(--v4-warn);
   }
 }

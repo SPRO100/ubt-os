@@ -34,6 +34,13 @@ describe('shell', () => {
     expect(container.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
   })
 
+  it('gives the active section a visible page heading and purpose', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getByRole('heading', { level: 1, name: 'Profit Center' })).toBeTruthy()
+    expect(screen.getByText('Выручка, затраты и атрибуция')).toBeTruthy()
+    expect(screen.getByText('09 разделов')).toBeTruthy()
+  })
+
   it('switches section on click', () => {
     renderApp()
     goTo('profit')
