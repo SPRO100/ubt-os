@@ -97,11 +97,9 @@ describe('project and subproject switcher', () => {
 })
 
 describe('Today', () => {
-  it('opens with the orchestrator brief: online status, the thread and the recommendation', () => {
+  it('opens with the orchestrator brief: the thread and the recommendation', () => {
     const { container } = renderApp()
     expect(container.querySelector('.v4-brief__title').textContent).toContain('Оркестратор')
-    expect(screen.getByText('Онлайн')).toBeTruthy()
-    expect(screen.getByText('Ваш ИИ-партнёр по росту. Все данные проверены. Решения — за вами.')).toBeTruthy()
     expect(screen.getByText('Что произошло за ночь?')).toBeTruthy()
     expect(screen.getByText('Тестовая рекомендация по распределению публикаций')).toBeTruthy()
     for (const facet of ['Почему', 'Ожидаемый эффект', 'Стоимость', 'Риск', 'Доказательства']) {
@@ -149,9 +147,30 @@ describe('Today', () => {
     expect(screen.getByText('Ничего не ждёт решения.')).toBeTruthy()
   })
 
-  it('reports the orchestrator as unavailable rather than a false "online"', () => {
-    renderApp({ thread: envelope(DataState.UNAVAILABLE, { reason: 'no_active_workspace' }) })
-    expect(screen.getByText('Недоступен')).toBeTruthy()
+  it('never claims every card was verified regardless of its actual state', () => {
+    // The default fixtures are test-only/partial/uncertain in places, so a
+    // blanket "все данные проверены" next to them would contradict what
+    // each card honestly says about itself.
+    renderApp()
+    expect(screen.queryByText(/Все данные проверены/)).toBeNull()
+    expect(screen.getByText(/Статус и полнота данных указаны в карточках/)).toBeTruthy()
+  })
+
+  it('never shows "Онлайн" just because a thread object exists, in any thread state', () => {
+    // No canonical field reports the orchestrator's own live health today --
+    // a `ready` thread only means the thread read succeeded, not that
+    // anything is confirmed live. The badge must stay neutral regardless of
+    // what state the thread envelope is in.
+    const { container: readyCase } = renderApp()
+    expect(within(readyCase).queryByText('Онлайн')).toBeNull()
+    expect(readyCase.querySelector('.v4-status-badge--online')).toBeNull()
+    expect(within(readyCase).getByText('Статус не подтверждён')).toBeTruthy()
+
+    const { container: unavailableCase } = renderApp({
+      thread: envelope(DataState.UNAVAILABLE, { reason: 'no_active_workspace' }),
+    })
+    expect(unavailableCase.querySelector('.v4-status-badge--online')).toBeNull()
+    expect(within(unavailableCase).getByText('Статус не подтверждён')).toBeTruthy()
   })
 })
 

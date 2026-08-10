@@ -13,23 +13,34 @@
  * report". Nothing on this screen is a number this component invented.
  */
 import { useState } from 'react'
-import { DataState } from '../contracts'
 import { Envelope } from '../states'
 import { Card, Decisions, Empty, RISK_LABELS, Recommendation, Stat } from '../ui'
 
-function OrchestratorHeader({ thread }) {
-  const online = thread && thread.state !== DataState.UNAVAILABLE && thread.state !== DataState.ERROR
+/**
+ * "Онлайn" is a live-health claim, not "a thread object exists" -- no
+ * canonical field reports the orchestrator's own live health today, so
+ * this must not guess one from the thread envelope's state (a `ready`
+ * thread only means the thread read succeeded, not that anything is
+ * confirmed live). Neutral and unconfirmed until a real field exists.
+ */
+function OrchestratorHeader() {
   return (
     <header className="v4-brief__header">
       <span className="v4-orchestrator-avatar" aria-hidden="true" />
       <div>
         <p className="v4-brief__title">
           Оркестратор
-          <span className={`v4-status-badge${online ? ' v4-status-badge--online' : ''}`}>
-            <span aria-hidden="true">●</span> {online ? 'Онлайн' : 'Недоступен'}
+          <span className="v4-status-badge">
+            <span aria-hidden="true">●</span> Статус не подтверждён
           </span>
         </p>
-        <p className="v4-brief__subtitle">Ваш ИИ-партнёр по росту. Все данные проверены. Решения — за вами.</p>
+        {/* Not "все данные проверены" -- that claimed every card was
+            verified regardless of its actual state (test-only, partial,
+            unavailable, uncertain). Each card already says its own state;
+            this line must not contradict it. */}
+        <p className="v4-brief__subtitle">
+          Ваш ИИ-партнёр по росту. Статус и полнота данных указаны в карточках. Решения — за вами.
+        </p>
       </div>
     </header>
   )
@@ -106,7 +117,7 @@ export default function Today({
             brief's header is a distinct hero (avatar, status, subtitle) that
             must not nest a <header> element inside an <h2>. */}
         <section className="v4-card v4-card--wide v4-brief">
-          <OrchestratorHeader thread={thread} />
+          <OrchestratorHeader />
 
           <Envelope value={thread}>{data => <ThreadLog messages={(data && data.messages) || []} onSend={onSend} />}</Envelope>
 
