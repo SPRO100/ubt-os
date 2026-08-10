@@ -32,10 +32,43 @@ describe('StateBlock / Envelope success signalling', () => {
 
     expect(container.querySelector('.v4-state--clean')).toBeFalsy()
     expect(container.querySelector('[data-clean="true"]')).toBeFalsy()
-    // still labelled ready for inspection, but through the general (caveated) branch
-    expect(container.querySelector('.v4-state[data-state="ready"]')).toBeTruthy()
-    expect(getByText('Тестовые данные — не боевые показатели')).toBeTruthy()
     expect(getByText('seeded content')).toBeTruthy()
+  })
+
+  it('renders a seeded-but-otherwise-fine ready read as quiet: no checkmark, no per-card banner, but never claimed clean either', () => {
+    const value = { state: DataState.READY, data: null, uncertainty: [], reason: null, isTestOnly: true }
+    const { container, queryByText, getByText } = render(<Envelope value={value}>{() => <p>seeded content</p>}</Envelope>)
+
+    const quiet = container.querySelector('.v4-state--quiet')
+    expect(quiet).toBeTruthy()
+    expect(quiet.getAttribute('data-test-only-quiet')).toBe('true')
+    expect(quiet.getAttribute('data-state')).toBe('ready')
+    // no repeated per-card "seeded data" banner -- that signal lives once in
+    // the context bar (Shell.jsx) -- but also no checkmark: quiet must never
+    // be mistaken for verified-clean.
+    expect(queryByText('Тестовые данные — не боевые показатели')).toBeNull()
+    expect(container.querySelector('.v4-state--clean')).toBeFalsy()
+    expect(getByText('seeded content')).toBeTruthy()
+  })
+
+  it('keeps the full banner for a test-only ready read that also carries real uncertainty', () => {
+    const value = {
+      state: DataState.READY,
+      data: null,
+      uncertainty: ['mixed_currency_requires_exchange_rate'],
+      reason: null,
+      isTestOnly: true,
+    }
+    const { container, getByText } = render(<Envelope value={value}>{() => <p>seeded uncertain content</p>}</Envelope>)
+
+    // seeded-and-fine is quiet; seeded-with-an-unresolved-caveat is not the
+    // same claim, so it keeps the full treatment -- both the uncertainty and
+    // the test-only banner stay visible.
+    expect(container.querySelector('.v4-state--quiet')).toBeFalsy()
+    expect(container.querySelector('.v4-state--clean')).toBeFalsy()
+    expect(getByText('mixed_currency_requires_exchange_rate')).toBeTruthy()
+    expect(getByText('Тестовые данные — не боевые показатели')).toBeTruthy()
+    expect(getByText('seeded uncertain content')).toBeTruthy()
   })
 
   it('does not mark an uncertain ready read as clean', () => {

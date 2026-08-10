@@ -413,7 +413,13 @@ describe('system health', () => {
 
 describe('honesty', () => {
   it('labels seeded data so it cannot be read as a live result', () => {
-    const { container } = renderApp()
+    // Today's own seeded domains are all ready-and-otherwise-unqualified, so
+    // they render quietly (one page-level badge covers them, see the
+    // "shell" describe block above) -- Profit Center's seeded economics
+    // carries real uncertainty (mixed currency) too, so it still gets the
+    // full per-card banner. Both are honest; this exercises the mechanism
+    // still exists for the case that needs it.
+    const { container } = renderApp({}, {}, 'profit')
     expect(container.querySelector('[data-test-only="true"]')).toBeTruthy()
   })
 

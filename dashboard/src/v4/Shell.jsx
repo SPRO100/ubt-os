@@ -26,6 +26,76 @@ export const SECTIONS = Object.freeze([
 
 const SECTION_IDS = new Set(SECTIONS.map(section => section.id))
 
+// Small hand-rolled line icons -- no emoji, no icon-font dependency (matches
+// the existing no-external-icon-library convention in this codebase). One
+// simple stroke shape per section, just enough to give the sidebar visual
+// anchors the way the reference layout does.
+const NAV_ICON_PATHS = Object.freeze({
+  today: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M14.3 9.7 10 10.2 9.5 14.5l4.3-.5.5-4.3Z" />
+    </>
+  ),
+  strategy: <path d="M4 5h16v10.5H8.5L4 19.5V5Z" />,
+  approvals: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.3l2.6 2.6L16 9.3" />
+    </>
+  ),
+  content: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+      <path d="M3.5 9.5h17M8 3v4M16 3v4" />
+    </>
+  ),
+  accounts: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <circle cx="17" cy="9.5" r="2.3" />
+      <path d="M3.3 20c0-3.2 2.6-5.5 5.7-5.5s5.7 2.3 5.7 5.5M15.6 20c0-2.5 1.8-4.3 4.1-4.3" />
+    </>
+  ),
+  brain: (
+    <>
+      <path d="M12 3.2a6 6 0 0 0-3.4 10.9c.5.4.8.9.8 1.5v.6h5.2v-.6c0-.6.3-1.1.8-1.5A6 6 0 0 0 12 3.2Z" />
+      <path d="M9.3 18.2h5.4M10.2 21h3.6" />
+    </>
+  ),
+  profit: (
+    <>
+      <path d="M4 16.5 9 11l4 4 7-8" />
+      <path d="M15 7h5v5" />
+    </>
+  ),
+  reports: <path d="M4.5 20V10M10.3 20V4M16 20v-7M4.5 20h15.5" />,
+  system: (
+    <>
+      <circle cx="12" cy="12" r="3.1" />
+      <path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.7 5.7l1.7 1.7M16.6 16.6l1.7 1.7M18.3 5.7l-1.7 1.7M7.4 16.6l-1.7 1.7" />
+    </>
+  ),
+})
+
+function NavIcon({ id }) {
+  return (
+    <svg
+      className="v4-nav__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {NAV_ICON_PATHS[id] || null}
+    </svg>
+  )
+}
+
 export function sectionFromHash(hash) {
   const value = String(hash || '').replace(/^#\/?/, '')
   return SECTION_IDS.has(value) ? value : 'today'
@@ -166,6 +236,7 @@ export default function Shell({
                   onClick={() => setSection(item.id)}
                   aria-current={section === item.id ? 'page' : undefined}
                 >
+                  <NavIcon id={item.id} />
                   <span>{item.label}</span>
                   {badges[item.id] ? <span className="v4-nav__badge">{badges[item.id]}</span> : null}
                 </button>
