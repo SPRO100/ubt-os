@@ -17,6 +17,10 @@ control-surfaces projection.
 - `action_proposals` has project/workspace composite foreign keys and statuses
   including `needs_approval`, `approved`, `queued`, `running`, terminal result
   states, `blocked`, `rejected`, and `cancelled`.
+- Although `approved` is present in the schema status check, the C1 decision
+  function transitions an approval directly from `needs_approval` to `queued`;
+  a new contract must not treat `approved` as an observed current state without
+  an explicit lifecycle decision.
 - `approvals.decision` is restricted to `approved` and `rejected`; there is no
   durable `revise` decision or revision payload in the current schema.
 - `audit_events` stores `project_id`, `action_proposal_id`, `actor_type`,
