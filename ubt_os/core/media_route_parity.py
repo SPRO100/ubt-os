@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from ubt_os.core.content_production_core import (
     ContentArtifact,
@@ -106,6 +106,14 @@ class ScopedStorageRef:
             raise ValueError("storage reference is required")
 
 
+class MediaScopeResolver(Protocol):
+    """Provider-neutral ownership lookup supplied by the composition root."""
+
+    def account_scope(self, account_id: str) -> MediaScope | None: ...
+
+    def storage_scope(self, storage_ref: str) -> MediaScope | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class MediaProviders:
     """What is actually wired for this dispatch -- every field honestly
@@ -115,6 +123,7 @@ class MediaProviders:
     tts: ContentTTSProvider | None = None
     video: VideoGenerationProvider | None = None
     storage: ContentStoragePort | None = None
+    scope_resolver: MediaScopeResolver | None = None
 
 
 def media_capability_snapshot(providers: MediaProviders) -> dict[Capability, CapabilitySnapshot]:
@@ -180,7 +189,10 @@ _UNIQUALIZABLE_STAGES = frozenset({LineageStage.MASTER, LineageStage.REVISION, L
 
 
 def derive_account_editions(
-    source: ContentArtifact, targets: tuple[AccountEditionTarget, ...]
+    source: ContentArtifact,
+    targets: tuple[AccountEditionTarget, ...],
+    *,
+    scope_resolver: MediaScopeResolver | None = None,
 ) -> tuple[ContentArtifact, ...]:
     """Pure Core operation: produce one `ACCOUNT_EDITION` artifact per target
     account from an existing artifact -- the "account_edition lineage stage"
@@ -208,6 +220,13 @@ def derive_account_editions(
         raise ContentProductionError(
             ContentErrorCode.ARTIFACT_INVALID,
             "target account is outside the source project scope",
+        )
+    resolver = _require_resolver(scope_resolver)
+    for target in targets:
+        _require_resolved_scope(
+            resolver.account_scope(target.account_id),
+            source_scope,
+            "target account is not owned by the source project",
         )
 
     editions = []
@@ -253,9 +272,26 @@ def _require_scope(actual: MediaScope, expected: MediaScope) -> None:
         )
 
 
+def _require_resolver(resolver: MediaScopeResolver | None) -> MediaScopeResolver:
+    if resolver is None:
+        raise ContentProductionError(ContentErrorCode.UNKNOWN_PROVIDER, "media scope resolver is not registered")
+    return resolver
+
+
+def _require_resolved_scope(actual: MediaScope | None, expected: MediaScope, message: str) -> None:
+    if actual != expected:
+        raise ContentProductionError(ContentErrorCode.ARTIFACT_INVALID, message)
+
+
 def dispatch_video_delete(providers: MediaProviders, storage_ref: ScopedStorageRef, *, scope: MediaScope) -> None:
     provider = _require(providers.storage, MediaRoute.VIDEO_DELETE)
     _require_scope(storage_ref.scope, scope)
+    resolver = _require_resolver(providers.scope_resolver)
+    _require_resolved_scope(
+        resolver.storage_scope(storage_ref.storage_ref),
+        scope,
+        "storage reference is not owned by the project scope",
+    )
     _delete_one(provider, storage_ref.storage_ref)
 
 
@@ -274,6 +310,12 @@ def dispatch_video_cleanup_expired(
     for ref in storage_refs:
         try:
             _require_scope(ref.scope, scope)
+            resolver = _require_resolver(providers.scope_resolver)
+            _require_resolved_scope(
+                resolver.storage_scope(ref.storage_ref),
+                scope,
+                "storage reference is not owned by the project scope",
+            )
             _delete_one(provider, ref.storage_ref)
         except ContentProductionError:
             continue
