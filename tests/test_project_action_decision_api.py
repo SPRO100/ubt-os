@@ -94,6 +94,12 @@ class Control:
         decision_id = kwargs["decision_id"]
         if decision_id in self._decisions:
             return {**self._decisions[decision_id], "replayed": True}
+        if self.status != "needs_approval":
+            raise ApiProblem(
+                409,
+                "action_status_changed",
+                "Action status changed before the decision was recorded",
+            )
         status = {
             "approved": "approved",
             "revised": "revision_requested",
@@ -226,6 +232,24 @@ def test_replay_is_marked_and_does_not_create_second_audit() -> None:
     assert first.json()["replayed"] is False
     assert replay.json()["replayed"] is True
     assert control.approvals == control.audit_events == 1
+
+
+def test_durable_replay_survives_redis_eviction() -> None:
+    first_client, control = _client()
+    first = first_client.post(_path(), headers=_headers("durable-replay"), json={"reason": "same"})
+    assert first.status_code == 200
+
+    # A fresh idempotency store models Redis TTL/eviction. The RPC-side
+    # deterministic decision record must still replay the original result.
+    restarted_client, restarted_control = _client(control=control)
+    replay = restarted_client.post(
+        _path(),
+        headers=_headers("durable-replay"),
+        json={"reason": "same"},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
+    assert restarted_control.approvals == restarted_control.audit_events == 1
 
 
 def test_independent_second_click_after_decision_is_already_decided() -> None:

@@ -468,10 +468,9 @@ async def _decide_project_action(
     decision_id = _project_decision_id(action_id, user.id, key)
 
     async def execute() -> dict[str, Any]:
-        # Keep the optimistic pre-check inside the idempotent operation. A
-        # retry with the same key must be served by Redis before this block is
-        # entered, even though the first decision changed the proposal's
-        # status away from needs_approval.
+        # Keep scope and role checks inside the idempotent operation. A retry
+        # with the same key is served by Redis before this block; a retry
+        # after Redis eviction must continue to the durable RPC replay path.
         action = await request.app.state.orchestrator_control_store.get_action(
             action_id=action_id,
             workspace_id=workspace_id,
@@ -479,12 +478,10 @@ async def _decide_project_action(
             trace_id=trace_id_for(request),
         )
         require_action_decision_role(role, action)
-        if action.get("status") != body.expected_status:
-            raise ApiProblem(
-                409,
-                "action_status_changed",
-                "Action status changed before the decision was recorded",
-            )
+        # The RPC owns the authoritative status/replay check under FOR
+        # UPDATE. Do not reject here: after Redis TTL/eviction a durable
+        # replay must reach the RPC even though the proposal is no longer
+        # needs_approval.
         return await request.app.state.orchestrator_control_store.decide_project_scoped_action(
             decision_id=decision_id,
             workspace_id=workspace_id,
