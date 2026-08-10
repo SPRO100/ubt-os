@@ -9,6 +9,8 @@ production-ready capability.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pytest
 
 from ubt_os.core.content_production_core import (
@@ -40,6 +42,18 @@ from ubt_os.core.media_route_parity import (
     media_capability_snapshot,
 )
 from ubt_os.core.parity_matrix import PARITY_MATRIX
+
+
+@dataclass
+class _ScopeResolver:
+    accounts: dict[str, MediaScope]
+    storage: dict[str, MediaScope]
+
+    def account_scope(self, account_id: str) -> MediaScope | None:
+        return self.accounts.get(account_id)
+
+    def storage_scope(self, storage_ref: str) -> MediaScope | None:
+        return self.storage.get(storage_ref)
 
 
 # --- route/port/capability tables are complete and consistent ---------------
@@ -119,8 +133,11 @@ def test_video_stock_delegates_to_the_registered_provider() -> None:
 def test_video_delete_calls_the_registered_storage_provider() -> None:
     storage = InMemoryContentStorage()
     ref = storage.put("artifact-1", "payload", content_hash=__import__("hashlib").sha256(b"payload").hexdigest())
-    providers = MediaProviders(storage=storage)
     scope = MediaScope("workspace-a", "project-a", "subproject-a")
+    providers = MediaProviders(
+        storage=storage,
+        scope_resolver=_ScopeResolver(accounts={}, storage={ref: scope}),
+    )
     dispatch_video_delete(providers, ScopedStorageRef(ref, scope), scope=scope)
     assert "artifact-1" not in storage.objects
 
@@ -145,11 +162,14 @@ class _FlakyStorage:
 
 def test_cleanup_expired_is_best_effort_and_reports_only_what_was_actually_deleted() -> None:
     storage = _FlakyStorage(failing_ref="memory://content/bad/x")
-    providers = MediaProviders(storage=storage)
     scope = MediaScope("workspace-a", "project-a", "subproject-a")
     refs = tuple(
         ScopedStorageRef(ref, scope)
         for ref in ("memory://content/good-1/x", "memory://content/bad/x", "memory://content/good-2/x")
+    )
+    providers = MediaProviders(
+        storage=storage,
+        scope_resolver=_ScopeResolver(accounts={}, storage={ref.storage_ref: scope for ref in refs}),
     )
     deleted = dispatch_video_cleanup_expired(providers, refs, scope=scope)
     assert deleted == ("memory://content/good-1/x", "memory://content/good-2/x")
@@ -182,9 +202,11 @@ def _variant_artifact(**overrides) -> ContentArtifact:
 def test_derive_account_editions_produces_one_artifact_per_account() -> None:
     source = _variant_artifact()
     scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    resolver = _ScopeResolver(accounts={"acc-1": scope, "acc-2": scope}, storage={})
     editions = derive_account_editions(
         source,
         (AccountEditionTarget("acc-1", scope), AccountEditionTarget("acc-2", scope)),
+        scope_resolver=resolver,
     )
     assert len(editions) == 2
     assert {edition.account_id for edition in editions} == {"acc-1", "acc-2"}
@@ -200,28 +222,32 @@ def test_derive_account_editions_is_idempotent_per_source_and_account() -> None:
     source = _variant_artifact()
     scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
     target = (AccountEditionTarget("acc-1", scope),)
-    first = derive_account_editions(source, target)
-    second = derive_account_editions(source, target)
+    resolver = _ScopeResolver(accounts={"acc-1": scope}, storage={})
+    first = derive_account_editions(source, target, scope_resolver=resolver)
+    second = derive_account_editions(source, target, scope_resolver=resolver)
     assert first[0].artifact_id == second[0].artifact_id
 
 
 def test_derive_account_editions_rejects_a_source_that_is_already_an_edition() -> None:
     source = _variant_artifact(stage=LineageStage.ACCOUNT_EDITION, account_id="acc-1", parent_id="variant-1")
     scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    resolver = _ScopeResolver(accounts={"acc-2": scope}, storage={})
     with pytest.raises(ContentProductionError) as excinfo:
-        derive_account_editions(source, (AccountEditionTarget("acc-2", scope),))
+        derive_account_editions(source, (AccountEditionTarget("acc-2", scope),), scope_resolver=resolver)
     assert excinfo.value.code is ContentErrorCode.ARTIFACT_INVALID
 
 
 def test_derive_account_editions_rejects_empty_or_duplicate_targets() -> None:
     source = _variant_artifact()
     scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    resolver = _ScopeResolver(accounts={"acc-1": scope}, storage={})
     with pytest.raises(ContentProductionError):
         derive_account_editions(source, ())
     with pytest.raises(ContentProductionError):
         derive_account_editions(
             source,
             (AccountEditionTarget("acc-1", scope), AccountEditionTarget("acc-1", scope)),
+            scope_resolver=resolver,
         )
 
 
@@ -229,8 +255,13 @@ def test_derive_account_editions_rejects_cross_project_targets() -> None:
     source = _variant_artifact()
     source_scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
     foreign_scope = MediaScope(source.workspace_id, "project-b", source.subproject_id)
+    resolver = _ScopeResolver(accounts={"acc-foreign": foreign_scope}, storage={})
     with pytest.raises(ContentProductionError) as excinfo:
-        derive_account_editions(source, (AccountEditionTarget("acc-foreign", foreign_scope),))
+        derive_account_editions(
+            source,
+            (AccountEditionTarget("acc-foreign", source_scope),),
+            scope_resolver=resolver,
+        )
     assert excinfo.value.code is ContentErrorCode.ARTIFACT_INVALID
     assert source_scope != foreign_scope
 
@@ -238,23 +269,30 @@ def test_derive_account_editions_rejects_cross_project_targets() -> None:
 def test_storage_mutations_reject_cross_project_references() -> None:
     storage = InMemoryContentStorage()
     ref = storage.put("artifact-1", "payload", content_hash=__import__("hashlib").sha256(b"payload").hexdigest())
-    providers = MediaProviders(storage=storage)
     expected = MediaScope("workspace-a", "project-a", "subproject-a")
     foreign = MediaScope("workspace-a", "project-b", "subproject-a")
+    providers = MediaProviders(
+        storage=storage,
+        scope_resolver=_ScopeResolver(accounts={}, storage={ref: foreign}),
+    )
     with pytest.raises(ContentProductionError) as excinfo:
-        dispatch_video_delete(providers, ScopedStorageRef(ref, foreign), scope=expected)
+        dispatch_video_delete(providers, ScopedStorageRef(ref, expected), scope=expected)
     assert excinfo.value.code is ContentErrorCode.ARTIFACT_INVALID
     assert "artifact-1" in storage.objects
 
 
 def test_storage_delete_requires_positive_confirmation() -> None:
     storage = InMemoryContentStorage()
-    providers = MediaProviders(storage=storage)
     scope = MediaScope("workspace-a", "project-a", "subproject-a")
+    ref = "memory://content/missing/" + "0" * 64
+    providers = MediaProviders(
+        storage=storage,
+        scope_resolver=_ScopeResolver(accounts={}, storage={ref: scope}),
+    )
     with pytest.raises(ContentProductionError) as excinfo:
         dispatch_video_delete(
             providers,
-            ScopedStorageRef("memory://content/missing/" + "0" * 64, scope),
+            ScopedStorageRef(ref, scope),
             scope=scope,
         )
     assert excinfo.value.code is ContentErrorCode.ARTIFACT_INVALID
@@ -267,7 +305,59 @@ def test_cleanup_normalizes_unexpected_storage_errors() -> None:
 
     scope = MediaScope("workspace-a", "project-a", "subproject-a")
     refs = (ScopedStorageRef("memory://content/error/x", scope),)
-    assert dispatch_video_cleanup_expired(MediaProviders(storage=BrokenStorage("never")), refs, scope=scope) == ()
+    providers = MediaProviders(
+        storage=BrokenStorage("never"),
+        scope_resolver=_ScopeResolver(accounts={}, storage={refs[0].storage_ref: scope}),
+    )
+    assert dispatch_video_cleanup_expired(providers, refs, scope=scope) == ()
+
+
+def test_cleanup_requires_a_scope_resolver_before_processing_refs() -> None:
+    scope = MediaScope("workspace-a", "project-a", "subproject-a")
+    refs = (ScopedStorageRef("memory://content/missing/x", scope),)
+    with pytest.raises(ContentProductionError) as excinfo:
+        dispatch_video_cleanup_expired(MediaProviders(storage=InMemoryContentStorage()), refs, scope=scope)
+    assert excinfo.value.code is ContentErrorCode.UNKNOWN_PROVIDER
+
+
+def test_scope_resolver_failures_are_normalized() -> None:
+    class BrokenResolver(_ScopeResolver):
+        def account_scope(self, account_id: str) -> MediaScope | None:
+            raise TimeoutError("resolver detail must not escape")
+
+        def storage_scope(self, storage_ref: str) -> MediaScope | None:
+            raise TimeoutError("resolver detail must not escape")
+
+    source = _variant_artifact()
+    scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    resolver = BrokenResolver(accounts={}, storage={})
+    with pytest.raises(ContentProductionError) as excinfo:
+        derive_account_editions(
+            source,
+            (AccountEditionTarget("acc-1", scope),),
+            scope_resolver=resolver,
+        )
+    assert excinfo.value.code is ContentErrorCode.PROVIDER_UNAVAILABLE
+
+    storage = InMemoryContentStorage()
+    ref = storage.put("artifact-1", "payload", content_hash=__import__("hashlib").sha256(b"payload").hexdigest())
+    with pytest.raises(ContentProductionError) as excinfo:
+        dispatch_video_delete(
+            MediaProviders(storage=storage, scope_resolver=resolver),
+            ScopedStorageRef(ref, scope),
+            scope=scope,
+        )
+    assert excinfo.value.code is ContentErrorCode.PROVIDER_UNAVAILABLE
+
+    refs = (ScopedStorageRef("memory://content/error/x", scope),)
+    assert (
+        dispatch_video_cleanup_expired(
+            MediaProviders(storage=_FlakyStorage("never"), scope_resolver=resolver),
+            refs,
+            scope=scope,
+        )
+        == ()
+    )
 
 
 # --- honest planned/unavailable capability state, no invented taxonomy -----
