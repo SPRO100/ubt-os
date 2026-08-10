@@ -13,8 +13,10 @@ import tempfile
 from pathlib import Path
 
 from ubt_os.core.env_inventory import (
+    _AMBIENT_SHELL_NAMES,
     _environ_aliases,
     _referenced_in_tree,
+    _SHELL_LOCAL_ASSIGNMENT,
     declared_env_names,
     operational_env_inventory,
     operational_env_names,
@@ -214,3 +216,77 @@ def test_real_operational_inventory_exposes_runtime_only_names() -> None:
     assert "DATABASE_URL" in inventory["deployment_and_workflow"]
     assert "C1_STAGING_SSH_PRIVATE_KEY" in inventory["deployment_and_workflow"]
     assert inventory["all"] == inventory["application_python"] | inventory["deployment_and_workflow"]
+
+
+# ── shell-local and ambient-name filtering (nightly remediation) ────────
+#
+# A first pass at `operational_env_names()` matched every `${NAME}`/
+# `${NAME:-default}` shape unconditionally, which swept in names that are
+# never project configuration: a script-local shell variable that happens
+# to use the same `${NAME:-default}` fallback syntax as genuine deploy
+# inputs (deploy-all-legacy.sh's `if ...; then DC="docker compose"`, later
+# read as `${DC:-docker compose}`), and standard ambient names a workflow's
+# embedded `run:` shell references but never configures itself (`${HOME}`,
+# GitHub Actions' own default `${GITHUB_REF}`, and `/etc/os-release` fields
+# like `${ID}`/`${VERSION_ID}` sourced by c1-staging-preflight.yml's remote
+# host check). Both produced real false positives in the C11 inventory this
+# module exists to keep accurate.
+
+
+def test_shell_local_assignment_is_detected_after_then_and_else() -> None:
+    text = 'if docker compose version >/dev/null 2>&1; then DC="docker compose"\nelse DC=""; fi\n'
+    assert {match.group(1) for match in _SHELL_LOCAL_ASSIGNMENT.finditer(text)} == {"DC"}
+
+
+def test_shell_local_assignment_does_not_match_a_comparison() -> None:
+    text = '[[ "${SECURITY_STRICT_AUTH}" == "true" ]]\n'
+    assert not list(_SHELL_LOCAL_ASSIGNMENT.finditer(text))
+
+
+def test_ambient_shell_names_cover_the_defect_found_in_the_real_workflow() -> None:
+    # /etc/os-release fields, POSIX shell, and GitHub Actions default env vars.
+    assert {"HOME", "GITHUB_REF", "ID", "VERSION_ID"} <= _AMBIENT_SHELL_NAMES
+
+
+def test_operational_env_names_excludes_a_local_shell_variable(tmp_path: Path) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    _write(
+        scripts,
+        "deploy.sh",
+        'if docker compose version >/dev/null 2>&1; then DC="docker compose"\n'
+        'else DC=""; fi\n'
+        'echo "run: ${DC:-docker compose} logs -f agents"\n'
+        ': "${BACKUP_DIR:?required}"\n',
+    )
+    names = operational_env_names(tmp_path)
+    assert "DC" not in names
+    assert "BACKUP_DIR" in names
+
+
+def test_operational_env_names_excludes_ambient_names_from_embedded_shell(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    _write(
+        workflows,
+        "preflight.yml",
+        "jobs:\n"
+        "  check:\n"
+        "    steps:\n"
+        "      - run: |\n"
+        '          [[ "${GITHUB_REF}" == "refs/heads/${EXPECTED_BRANCH}" ]]\n'
+        '          install -d "${HOME}/.ssh"\n'
+        "          . /etc/os-release\n"
+        '          [[ "${ID}" == "ubuntu" ]]\n'
+        '          case "${VERSION_ID}" in 22.04) ;; esac\n',
+    )
+    names = operational_env_names(tmp_path)
+    assert names == {"EXPECTED_BRANCH"}
+
+
+def test_real_repository_operational_inventory_has_no_known_ambient_noise() -> None:
+    """Pins the exact defect found in c1-staging-preflight.yml and
+    deploy-all-legacy.sh: none of the ambient/local names they reference
+    should appear in the real repository's operational inventory."""
+    names = operational_env_names()
+    assert not (names & {"DC", "HOME", "GITHUB_REF", "ID", "VERSION_ID"})
