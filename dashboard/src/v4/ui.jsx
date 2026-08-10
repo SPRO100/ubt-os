@@ -8,11 +8,100 @@
  */
 import { ActionLifecycle, formatMoney } from './contracts'
 
-export function Card({ title, hint = null, wide = false, headerRight = null, children }) {
+// Small hand-rolled line icons -- no emoji, no icon-font/library dependency,
+// same convention as the sidebar's own icons (Shell.jsx). Every icon here is
+// a plain, non-text SVG sibling, never wrapped around a string a test
+// matches by exact text, so it cannot change any element's accessible name
+// or textContent.
+const CARD_ICON_PATHS = Object.freeze({
+  attention: (
+    <>
+      <path d="M4 5.5h16v13H4Z" />
+      <path d="M4 12h4.3l1.3 2.3h4.3L15.2 12H20" />
+    </>
+  ),
+  alerts: (
+    <>
+      <path d="M12 3.4 2.6 20.2h18.8Z" />
+      <path d="M12 9.4v5" />
+      <circle cx="12" cy="17.3" r="0.75" fill="currentColor" stroke="none" />
+    </>
+  ),
+  kpi: <path d="M4.5 20V10M10.3 20V4M16 20v-7M4.5 20h15.5" />,
+  evidence: (
+    <>
+      <path d="M6 3.5h9l3.5 3.5V20.5H6Z" />
+      <path d="M15 3.5V7h3.5" />
+      <path d="M8.4 12.2h7.2M8.4 15.4h7.2M8.4 9h3" />
+    </>
+  ),
+  audit: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M12 7.4v5l3.4 2" />
+    </>
+  ),
+})
+
+export function CardIcon({ name }) {
+  return (
+    <svg
+      className="v4-card__title-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {CARD_ICON_PATHS[name] || null}
+    </svg>
+  )
+}
+
+/**
+ * One glyph for both the risk taxonomy (attention items: high/standard) and
+ * alerts_core's own severities (critical/warning) -- they are two closed
+ * sets that already share the same row styling, so they share this icon's
+ * tone mapping too rather than growing a second, parallel icon set.
+ */
+function severityTone(value) {
+  if (value === 'critical' || value === 'high') return 'danger'
+  if (value === 'warning' || value === 'medium') return 'warn'
+  return 'neutral'
+}
+
+export function SeverityIcon({ value }) {
+  const tone = severityTone(value)
+  return (
+    <svg
+      className={`v4-severity-icon v4-severity-icon--${tone}`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 3.4 2.6 20.2h18.8Z" />
+      <path d="M12 9.4v5" />
+      <circle cx="12" cy="17.3" r="0.75" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function Card({ title, hint = null, wide = false, icon = null, headerRight = null, children }) {
   return (
     <section className={`v4-card${wide ? ' v4-card--wide' : ''}`}>
       <header className="v4-card__header">
-        <h2 className="v4-card__title">{title}</h2>
+        <h2 className="v4-card__title">
+          {icon ? <CardIcon name={icon} /> : null}
+          {title}
+        </h2>
         {hint ? <span className="v4-card__hint">{hint}</span> : null}
         {headerRight}
       </header>
@@ -52,6 +141,15 @@ export function Sparkline({ values = [], label = '' }) {
  * actually supplied — an absent comparison is left blank rather than shown as
  * zero, because "unchanged" and "nothing to compare with" are different.
  */
+function DeltaIcon({ direction }) {
+  const d = direction === 'up' ? 'M5 15.5 10 9l4.5 4.5L19 6.5' : direction === 'down' ? 'M5 8.5 10 15l4.5-4.5L19 17.5' : 'M5 12h14'
+  return (
+    <svg className="v4-stat__delta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={d} />
+    </svg>
+  )
+}
+
 export function Stat({ label, value, delta = null, deltaLabel = '', trend = [] }) {
   const direction = delta === null || delta === undefined ? null : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'
   return (
@@ -60,6 +158,7 @@ export function Stat({ label, value, delta = null, deltaLabel = '', trend = [] }
       <span className="v4-stat__value">{value ?? '—'}</span>
       {direction ? (
         <span className={`v4-stat__delta v4-stat__delta--${direction}`} data-direction={direction}>
+          <DeltaIcon direction={direction} />
           {delta > 0 ? '+' : ''}
           {delta}
           {deltaLabel ? ` ${deltaLabel}` : ''}
@@ -111,6 +210,51 @@ export function ConfidenceGauge({ value }) {
  * present the same recommendation shape identically rather than drifting
  * into two slightly different renderings of the same canonical data.
  */
+const FACET_ICON_PATHS = Object.freeze({
+  why: (
+    <>
+      <path d="M12 3.3a5.7 5.7 0 0 0-3.3 10.4c.5.35.8.85.8 1.4v.5h5v-.5c0-.55.3-1.05.8-1.4A5.7 5.7 0 0 0 12 3.3Z" />
+      <path d="M9.6 17.6h4.8M10.4 20.2h3.2" />
+    </>
+  ),
+  effect: (
+    <>
+      <path d="M4 16.5 9 11l4 4 7-8" />
+      <path d="M15 7h5v5" />
+    </>
+  ),
+  cost: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v9M9.4 9.6c0-1.05 1.1-1.9 2.6-1.9s2.6.65 2.6 1.6c0 2.2-5.2 1-5.2 3.2 0 .95 1.15 1.6 2.6 1.6s2.6-.85 2.6-1.9" />
+    </>
+  ),
+  risk: (
+    <>
+      <path d="M12 3.5 4.5 6.5v5.3c0 4.6 3.2 7.6 7.5 8.7 4.3-1.1 7.5-4.1 7.5-8.7V6.5Z" />
+      <path d="M9.4 12l1.9 1.9 3.3-3.9" />
+    </>
+  ),
+})
+
+function FacetIcon({ name }) {
+  return (
+    <svg
+      className="v4-facet__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {FACET_ICON_PATHS[name]}
+    </svg>
+  )
+}
+
 export function Recommendation({ recommendation, onApprove, onRevise, onReject, permissions = null }) {
   if (!recommendation) return null
   return (
@@ -126,7 +270,7 @@ export function Recommendation({ recommendation, onApprove, onRevise, onReject, 
       </header>
       <div className="v4-recommendation__facets">
         <div className="v4-facet">
-          <p className="v4-facet__label">Почему</p>
+          <p className="v4-facet__label"><FacetIcon name="why" />Почему</p>
           <ul>
             {(recommendation.why || []).map(item => (
               <li key={item}>{item}</li>
@@ -134,7 +278,7 @@ export function Recommendation({ recommendation, onApprove, onRevise, onReject, 
           </ul>
         </div>
         <div className="v4-facet">
-          <p className="v4-facet__label">Ожидаемый эффект</p>
+          <p className="v4-facet__label"><FacetIcon name="effect" />Ожидаемый эффект</p>
           <ul>
             {(recommendation.expected_effect || []).map(item => (
               <li key={item}>{item}</li>
@@ -142,13 +286,13 @@ export function Recommendation({ recommendation, onApprove, onRevise, onReject, 
           </ul>
         </div>
         <div className="v4-facet">
-          <p className="v4-facet__label">Стоимость</p>
+          <p className="v4-facet__label"><FacetIcon name="cost" />Стоимость</p>
           <ul>
             <li>{recommendation.estimated_cost || 'не оценена'}</li>
           </ul>
         </div>
         <div className="v4-facet">
-          <p className="v4-facet__label">Риск</p>
+          <p className="v4-facet__label"><FacetIcon name="risk" />Риск</p>
           <ul>
             <li>{recommendation.risk || 'не оценён'}</li>
             {recommendation.risk_reason ? <li className="v4-row__meta">{recommendation.risk_reason}</li> : null}
@@ -225,6 +369,20 @@ function mayDecide(permissions, actionType) {
   return { allowed: entry.available === true, reason: entry.reason || 'capability_unavailable' }
 }
 
+function DecisionIcon({ kind }) {
+  const d =
+    kind === 'approve'
+      ? 'M5 12.5 9.5 17 19 7'
+      : kind === 'revise'
+        ? 'M4 20l1-4.8L15.6 4.6l3.8 3.8L8.8 19 4 20Z'
+        : 'M6 6l12 12M18 6 6 18'
+  return (
+    <svg className="v4-decision__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={d} />
+    </svg>
+  )
+}
+
 export function Decisions({ item, permissions = null, onApprove = null, onRevise = null, onReject = null }) {
   const pending = item.state === ActionLifecycle.PROPOSED
   const { allowed, reason } = mayDecide(permissions, item.action_type)
@@ -240,7 +398,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onApprove || !pending || !allowed}
         title={title}
       >
-        Одобрить
+        <DecisionIcon kind="approve" /> Одобрить
       </button>
       <button
         type="button"
@@ -249,7 +407,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onRevise || !pending || !allowed}
         title={title}
       >
-        Изменить
+        <DecisionIcon kind="revise" /> Изменить
       </button>
       <button
         type="button"
@@ -258,7 +416,7 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         disabled={!onReject || !pending || !allowed}
         title={title}
       >
-        Отклонить
+        <DecisionIcon kind="reject" /> Отклонить
       </button>
     </div>
   )

@@ -14,7 +14,7 @@
  */
 import { useState } from 'react'
 import { Envelope } from '../states'
-import { Card, Decisions, Empty, RISK_LABELS, Recommendation, Stat } from '../ui'
+import { Card, CardIcon, Decisions, Empty, RISK_LABELS, Recommendation, SeverityIcon, Stat } from '../ui'
 
 /**
  * "Онлайn" is a live-health claim, not "a thread object exists" -- no
@@ -140,7 +140,7 @@ export default function Today({
       </div>
 
       <div className="v4-today__side">
-        <Card title="Требуют решения">
+        <Card title="Требуют решения" icon="attention">
           <Envelope value={attention}>
             {data => {
               const items = (data && data.items) || []
@@ -148,7 +148,8 @@ export default function Today({
               return (
                 <ul className="v4-list">
                   {items.map(item => (
-                    <li key={item.action_id} className="v4-row" data-risk={item.risk}>
+                    <li key={item.action_id} className="v4-row v4-row--attention" data-risk={item.risk}>
+                      <SeverityIcon value={item.risk} />
                       <div style={{ display: 'grid', gap: '0.2rem', width: '100%' }}>
                         <span className="v4-row__title">{item.title || item.action_type}</span>
                         <span className="v4-row__meta">{RISK_LABELS[item.risk] || item.risk}</span>
@@ -162,7 +163,7 @@ export default function Today({
           </Envelope>
         </Card>
 
-        <Card title="Риск-алерты">
+        <Card title="Риск-алерты" icon="alerts">
           <Envelope value={alerts}>
             {data => {
               const items = (data && data.items) || []
@@ -170,14 +171,19 @@ export default function Today({
               return (
                 <ul className="v4-list">
                   {items.map(alert => (
-                    <li key={`${alert.kind}:${alert.reason}`} className="v4-row" data-severity={alert.severity}>
-                      <div style={{ display: 'grid', gap: '0.15rem' }}>
+                    <li key={`${alert.kind}:${alert.reason}`} className="v4-row v4-row--alert" data-severity={alert.severity}>
+                      <SeverityIcon value={alert.severity} />
+                      <div style={{ display: 'grid', gap: '0.15rem', flex: '1 1 auto', minWidth: 0 }}>
                         <span className="v4-row__title">{alert.reason}</span>
                         <span className="v4-row__meta">
                           <code>{alert.kind}</code>
                           {alert.occurrence > 1 ? ` · повторов: ${alert.occurrence}` : ''}
                         </span>
                       </div>
+                      {/* Same field Approvals.jsx already surfaces for this alert
+                          shape -- delivery cadence, not a fabricated timestamp
+                          the canonical envelope does not carry. */}
+                      {alert.delivery ? <span className="v4-row__delivery">{alert.delivery}</span> : null}
                     </li>
                   ))}
                 </ul>
@@ -188,7 +194,7 @@ export default function Today({
       </div>
 
       <div className="v4-today__bottom">
-        <Card title="Ключевые KPI" hint="за 7 дней">
+        <Card title="Ключевые KPI" hint="за 7 дней" icon="kpi">
           <Envelope value={kpi}>
             {data => {
               const items = (data && data.items) || []
@@ -211,7 +217,7 @@ export default function Today({
           </Envelope>
         </Card>
 
-        <Card title="Последние доказательства">
+        <Card title="Последние доказательства" icon="evidence">
           <Envelope value={evidence}>
             {data => {
               const items = (data && data.items) || []
@@ -219,8 +225,9 @@ export default function Today({
               return (
                 <ul className="v4-list">
                   {items.map(item => (
-                    <li key={item.id} className="v4-row">
-                      <div style={{ display: 'grid', gap: '0.15rem' }}>
+                    <li key={item.id} className="v4-row v4-row--evidence">
+                      <CardIcon name="evidence" />
+                      <div style={{ display: 'grid', gap: '0.15rem', minWidth: 0 }}>
                         <span className="v4-row__title">{item.title}</span>
                         <span className="v4-row__meta">
                           {item.source}
@@ -235,7 +242,7 @@ export default function Today({
           </Envelope>
         </Card>
 
-        <Card title="Аудит решений">
+        <Card title="Аудит решений" icon="audit">
           <Envelope value={audit}>
             {data => {
               const items = (data && data.items) || []
@@ -243,7 +250,7 @@ export default function Today({
               return (
                 <ol className="v4-list">
                   {items.map(entry => (
-                    <li key={`${entry.occurred_at}:${entry.event}`} className="v4-row">
+                    <li key={`${entry.occurred_at}:${entry.event}`} className="v4-row v4-row--audit">
                       <div style={{ display: 'grid', gap: '0.15rem' }}>
                         <span className="v4-row__title">{entry.event}</span>
                         <span className="v4-row__meta">
