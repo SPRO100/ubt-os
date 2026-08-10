@@ -22,9 +22,6 @@ const NOT_YET_SERVED = envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_e
 const UNSERVED_KEYS = [
   'projects',
   'kpi',
-  'recommendation',
-  'alerts',
-  'audit',
   'evidence',
   'gaps',
   'conflicts',
@@ -42,6 +39,85 @@ const DECISION_COMMANDS = Object.freeze({
   reject: 'action.reject',
 })
 
+/**
+ * `no_saved_typed_action` means the recommendation source read fine and
+ * there is genuinely nothing to recommend right now -- an honest empty
+ * result. Every other reason the Today read model can report for a block
+ * (`typed_action_source_unavailable`, `alerts_source_unavailable`,
+ * `decision_audit_source_unavailable`) is a real read failure and must
+ * never be presented as "nothing here".
+ */
+const TODAY_EMPTY_REASONS = new Set(['no_saved_typed_action'])
+
+/**
+ * The recommendation sub-block from `GET .../projects/{id}/today`.
+ *
+ * The contract guarantees exactly one of `item`/`unavailable` is set. Only
+ * `headline` and `risk` are mapped: the real read model carries no
+ * confidence, cost, why, expected-effect, evidence or action fields this
+ * milestone, and `Recommendation` (ui.jsx) already renders an honest
+ * fallback ("не оценён"/"не оценена") or omits the section entirely for
+ * each of those rather than showing a number nobody sent. `policy_decision`
+ * is an untyped `dict[str, Any]` on the server with no documented shape, so
+ * it is not parsed into "why" -- guessing its keys would be inventing a
+ * field the contract does not actually promise.
+ */
+function todayRecommendationEnvelope(block, traceId) {
+  if (!block) return NOT_YET_SERVED
+  if (block.unavailable) {
+    const state = TODAY_EMPTY_REASONS.has(block.unavailable.reason_code) ? DataState.EMPTY : DataState.UNAVAILABLE
+    return envelope(state, { reason: block.unavailable.reason_code, traceId })
+  }
+  const item = block.item
+  return envelope(DataState.READY, {
+    traceId,
+    data: { headline: item.intent, risk: `${item.risk_score}/100` },
+  })
+}
+
+/**
+ * The risk-alerts sub-block. `items` may legitimately be empty with no
+ * `unavailable` set (the read succeeded, nothing is open right now) -- that
+ * stays `ready`, the same convention `fleet`/`pipeline`/`calendar` already
+ * use, so the section's own "Активных алертов нет." copy renders instead of
+ * a second, generic empty label.
+ */
+function todayAlertsEnvelope(block, traceId) {
+  if (!block) return NOT_YET_SERVED
+  if (block.unavailable) {
+    return envelope(DataState.UNAVAILABLE, { reason: block.unavailable.reason_code, traceId })
+  }
+  return envelope(DataState.READY, {
+    traceId,
+    data: {
+      items: (block.items || []).map(alert => ({
+        kind: alert.kind,
+        severity: alert.severity,
+        reason: alert.message,
+        occurred_at: alert.occurred_at,
+      })),
+    },
+  })
+}
+
+/** The decision-audit sub-block. Same empty-vs-unavailable convention as alerts. */
+function todayAuditEnvelope(block, traceId) {
+  if (!block) return NOT_YET_SERVED
+  if (block.unavailable) {
+    return envelope(DataState.UNAVAILABLE, { reason: block.unavailable.reason_code, traceId })
+  }
+  return envelope(DataState.READY, {
+    traceId,
+    data: {
+      items: (block.items || []).map(entry => ({
+        event: entry.event_type,
+        occurred_at: entry.occurred_at,
+        actor: `${entry.actor_type}:${entry.actor_id}`,
+      })),
+    },
+  })
+}
+
 export default function V4Root({ client = null, initialSection = 'today' }) {
   const canonical = useMemo(() => client || createCanonicalClient(), [client])
   const [session, setSession] = useState(null)
@@ -54,6 +130,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [pipeline, setPipeline] = useState(null)
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
+  const [projectToday, setProjectToday] = useState(null)
   const [knowledgeSearch, setKnowledgeSearch] = useState(null)
   const [thread, setThread] = useState(null)
   const [threadReload, setThreadReload] = useState(0)
@@ -88,6 +165,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setPipeline(unscoped)
       setCalendar(unscoped)
       setProfitCenter(unscoped)
+      setProjectToday(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -150,6 +228,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setProfitCenter(envelope(DataState.ERROR, { reason: 'profit_center_failed' }))
+      })
+
+    canonical
+      .projectToday({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setProjectToday(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setProjectToday(envelope(DataState.ERROR, { reason: 'project_today_failed' }))
       })
     return () => {
       active = false
@@ -446,6 +534,18 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       integrations: integrations || NOT_YET_SERVED,
       capabilities: capabilities || NOT_YET_SERVED,
       reports: reports || NOT_YET_SERVED,
+      recommendation:
+        projectToday && projectToday.state === DataState.READY
+          ? todayRecommendationEnvelope(projectToday.data.recommendation, projectToday.traceId)
+          : projectToday || NOT_YET_SERVED,
+      alerts:
+        projectToday && projectToday.state === DataState.READY
+          ? todayAlertsEnvelope(projectToday.data.risk_alerts, projectToday.traceId)
+          : projectToday || NOT_YET_SERVED,
+      audit:
+        projectToday && projectToday.state === DataState.READY
+          ? todayAuditEnvelope(projectToday.data.decision_audit, projectToday.traceId)
+          : projectToday || NOT_YET_SERVED,
     }
   }, [
     session,
@@ -458,6 +558,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     pipeline,
     calendar,
     profitCenter,
+    projectToday,
     knowledgeSearch,
     thread,
     threadKind,

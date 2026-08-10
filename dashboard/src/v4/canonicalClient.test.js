@@ -446,3 +446,131 @@ describe('profit center read', () => {
     await expect(client.profitCenter({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
   })
 })
+
+describe('project today read', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  it('escapes both identifiers in the project-scoped today route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        authorized: true,
+        recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+        kpi: { reason_code: 'canonical_kpi_model_unavailable' },
+        evidence: { reason_code: 'canonical_evidence_model_unavailable' },
+      }),
+    )
+    await createCanonicalClient({ fetchImpl }).projectToday({ workspaceId: 'a/../b', projectId: 'p&x' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/today')
+  })
+
+  it('requires a full scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.projectToday({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('reports a refused read as unavailable, not as empty', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { authorized: false, error_code: 'not_authorized' }))
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('not_authorized')
+  })
+
+  // ORCHESTRATOR_V3=false (the production default) and "no such project in
+  // this workspace" both surface as a plain 404 from the router -- the same
+  // access/not-found path every other canonical read already goes through.
+  it('reports a 404 (flag disabled or project not found) through the shared not-found mapping, never as a crash', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error_code: 'project_scope_not_found' }))
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+
+  it('reports a missing session as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(401, { error_code: 'session_required' }))
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('session_required')
+  })
+
+  it('reports a role the identity lacks as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error_code: 'workspace_role_forbidden' }))
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_role_forbidden')
+  })
+
+  it('passes through only recommendation, risk_alerts and decision_audit -- never kpi or evidence, even though the server sends them', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        authorized: true,
+        recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+        kpi: { reason_code: 'canonical_kpi_model_unavailable' },
+        evidence: { reason_code: 'canonical_evidence_model_unavailable' },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(Object.keys(result.data).sort()).toEqual(['decision_audit', 'recommendation', 'risk_alerts'])
+  })
+
+  it('reads a real recommendation, risk alert and audit entry through untouched', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        authorized: true,
+        recommendation: {
+          item: {
+            action_id: 'a1',
+            workspace_id: 'workspace-1',
+            project_id: 'project-1',
+            action_type: 'publication.publish',
+            intent: 'Опубликовать вечерний ролик',
+            status: 'needs_approval',
+            risk_score: 42,
+            policy_decision: {},
+            created_at: '2026-08-10T09:00:00Z',
+          },
+        },
+        risk_alerts: {
+          items: [
+            {
+              id: 'alert-1',
+              workspace_id: 'workspace-1',
+              project_id: 'project-1',
+              severity: 'critical',
+              kind: 'auth_failure',
+              category: 'auth_failure',
+              message: 'Аккаунт потерял авторизацию',
+              status: 'open',
+              uncertainty: [],
+              occurred_at: '2026-08-10T08:00:00Z',
+            },
+          ],
+        },
+        decision_audit: {
+          items: [
+            {
+              id: 'event-1',
+              workspace_id: 'workspace-1',
+              project_id: 'project-1',
+              event_type: 'action.approved',
+              actor_type: 'operator',
+              actor_id: 'owner-1',
+              explanation: 'Одобрено вручную',
+              occurred_at: '2026-08-10T07:00:00Z',
+            },
+          ],
+        },
+        kpi: { reason_code: 'canonical_kpi_model_unavailable' },
+        evidence: { reason_code: 'canonical_evidence_model_unavailable' },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.recommendation.item.intent).toBe('Опубликовать вечерний ролик')
+    expect(result.data.risk_alerts.items[0].kind).toBe('auth_failure')
+    expect(result.data.decision_audit.items[0].event_type).toBe('action.approved')
+  })
+})

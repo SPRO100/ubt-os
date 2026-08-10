@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import V4Root from './V4Root'
 import { DataState, envelope } from './contracts'
 
-function clientWith({ session, projection = null, health = null }) {
+function clientWith({ session, projection = null, health = null, projectToday = null }) {
   return {
     session: vi.fn().mockResolvedValue(session),
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
@@ -24,6 +24,9 @@ function clientWith({ session, projection = null, health = null }) {
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
     profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+    projectToday: vi.fn().mockResolvedValue(
+      projectToday || envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+    ),
   }
 }
 
@@ -179,6 +182,9 @@ describe('sending a decision', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -243,6 +249,9 @@ describe('sending a decision', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="approvals" />)
@@ -266,6 +275,9 @@ describe('account fleet binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
     }
   }
 
@@ -314,6 +326,9 @@ describe('content pipeline binding', () => {
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
       calendar: vi.fn().mockResolvedValue(calendarResult),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
     }
   }
 
@@ -385,6 +400,9 @@ describe('profit center binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
     }
   }
 
@@ -446,6 +464,9 @@ describe('system health capabilities binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
     }
   }
 
@@ -481,6 +502,9 @@ describe('strategy lab thread binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
       thread: vi.fn().mockResolvedValue(threadResult),
       postThreadMessage: vi.fn().mockResolvedValue(postResult),
     }
@@ -549,6 +573,9 @@ describe('requesting an on-demand report', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
       mutate: vi.fn().mockResolvedValue(mutateResult),
     }
   }
@@ -602,11 +629,200 @@ describe('requesting an on-demand report', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
+      ),
       mutate: vi.fn(),
     }
     const { container } = render(<V4Root client={client} initialSection="reports" />)
     await waitFor(() => expect(client.session).toHaveBeenCalled())
     expect(container.querySelector('.v4-decision')).toBeFalsy()
     expect(client.mutate).not.toHaveBeenCalled()
+  })
+})
+
+describe('Today/Orchestrator real-data wiring', () => {
+  /**
+   * Today mixes two kinds of block: the ones the repository already has a
+   * canonical read for (attention -- `projection.awaiting_decision`, the
+   * thread, and now recommendation/risk alerts/decision audit -- see the
+   * "project today read" describe block below for that wiring) and the ones
+   * it does not yet (kpi, evidence -- both unconditionally `unavailable` on
+   * the server's own `ProjectTodayResponse` this milestone, no canonical
+   * model exists for either). This pins that split: real blocks show the
+   * server's actual data, and the unserved ones show the same honest
+   * `unavailable`/`no_canonical_endpoint` envelope V4Root already builds for
+   * every other not-yet-served section -- never a plausible-looking
+   * placeholder number.
+   */
+  it('renders the projection and thread from the canonical client, and reports kpi/evidence as honestly unavailable', async () => {
+    const client = {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: {
+            paused: false,
+            awaiting_decision: [
+              { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' },
+            ],
+            settled: [],
+            permissions: [],
+          },
+        }),
+      ),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { messages: [{ sequence: 0, author: 'orchestrator', text: 'Реальное сообщение от сервера', occurred_at: '09:00' }] },
+        }),
+      ),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: {
+            recommendation: { item: { intent: 'Опубликовать вечерний ролик', risk_score: 42 } },
+            risk_alerts: { items: [] },
+            decision_audit: { items: [] },
+          },
+        }),
+      ),
+    }
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+
+    // Real: the attention queue, the thread message and the recommendation
+    // headline all came from the mocked server reads, not a seeded fixture.
+    expect(await screen.findByText('publication.publish')).toBeTruthy()
+    expect(screen.getByText('Реальное сообщение от сервера')).toBeTruthy()
+    expect(screen.getByText('Опубликовать вечерний ролик')).toBeTruthy()
+
+    // Not yet served: kpi and evidence still show the honest unavailable
+    // state with their reason, never a plausible number nobody sent.
+    const unavailable = container.querySelectorAll('[data-reason="no_canonical_endpoint"]')
+    expect(unavailable.length).toBe(2)
+    expect(screen.queryByText('Тестовая рекомендация по распределению публикаций')).toBeNull()
+  })
+
+  it('never marks a real production read as test-only, so the demo badge cannot appear outside a seeded render', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, { data: { paused: false, awaiting_decision: [], settled: [] } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projection).toHaveBeenCalled())
+    expect(container.textContent).not.toContain('Демо-данные')
+  })
+})
+
+describe('project today read (recommendation / risk alerts / decision audit)', () => {
+  it('reads with the server-supplied workspace and project scope, the same as every other project-scoped read', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    const call = client.projectToday.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+  })
+
+  it('shows the same honest not-yet-served placeholder while the read is in flight, never a plausible number ahead of the response', async () => {
+    let resolveToday
+    const client = clientWith({ session: SCOPED_SESSION })
+    client.projectToday = vi.fn().mockReturnValue(new Promise(resolve => { resolveToday = resolve }))
+    render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+
+    // In flight: no headline exists yet, and the block reads exactly like
+    // any other not-yet-resolved project-scoped read on this screen.
+    expect(screen.queryByText('Опубликовать вечерний ролик')).toBeNull()
+    expect(screen.getAllByText('Источник недоступен').length).toBeGreaterThan(0)
+
+    resolveToday(
+      envelope(DataState.READY, {
+        data: {
+          recommendation: { item: { intent: 'Опубликовать вечерний ролик', risk_score: 42 } },
+          risk_alerts: { items: [] },
+          decision_audit: { items: [] },
+        },
+      }),
+    )
+    expect(await screen.findByText('Опубликовать вечерний ролик')).toBeTruthy()
+  })
+
+  it('shows an honest empty result for a project with nothing to recommend and no open alerts or audit entries', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: envelope(DataState.READY, {
+        data: {
+          recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+          risk_alerts: { items: [] },
+          decision_audit: { items: [] },
+        },
+      }),
+    })
+    render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+
+    // A genuinely empty recommendation is `no_saved_typed_action`, not a
+    // read failure -- shown with its reason, not as "Источник недоступен"
+    // dressed up as a plausible zero.
+    expect(await screen.findByText('no_saved_typed_action')).toBeTruthy()
+    // Risk alerts and decision audit read fine and are simply empty -- each
+    // section's own honest copy shows, not a generic placeholder.
+    expect(screen.getByText('Активных алертов нет.')).toBeTruthy()
+    expect(screen.getByText('Записей нет.')).toBeTruthy()
+  })
+
+  it('reports an access failure (401/403/404) on the whole read as unavailable across every block, never a partial fake success', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: envelope(DataState.UNAVAILABLE, { reason: 'not_authorized' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelectorAll('[data-reason="not_authorized"]').length).toBe(3)
+  })
+
+  it('reports a 404 (ORCHESTRATOR_V3 disabled, or no such project in this workspace) as empty, not as a crash or a fake queue', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    client.projectToday = vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'project_scope_not_found' }))
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelectorAll('[data-reason="project_scope_not_found"]').length).toBe(3)
+  })
+
+  it('fails closed per block: one source failing does not blank out the others in the same response', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: envelope(DataState.READY, {
+        data: {
+          recommendation: { item: { intent: 'Активировать резервный источник', risk_score: 18 } },
+          // Alerts specifically failed to read this time -- the recommendation
+          // and the audit trail must still render, not disappear with it.
+          risk_alerts: { unavailable: { reason_code: 'alerts_source_unavailable' } },
+          decision_audit: {
+            items: [
+              {
+                event_type: 'action.approved',
+                actor_type: 'operator',
+                actor_id: 'owner-1',
+                occurred_at: '2026-08-10T07:00:00Z',
+              },
+            ],
+          },
+        },
+      }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    expect(await screen.findByText('Активировать резервный источник')).toBeTruthy()
+    expect(screen.getByText('action.approved')).toBeTruthy()
+    // `actor` sits next to `<time>` as a plain text fragment ("... · operator:owner-1"),
+    // not its own element -- checked against the row's combined text.
+    expect(container.textContent).toContain('operator:owner-1')
+    expect(container.querySelector('[data-reason="alerts_source_unavailable"]')).toBeTruthy()
   })
 })
