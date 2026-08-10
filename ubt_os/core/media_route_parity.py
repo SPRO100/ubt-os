@@ -224,7 +224,7 @@ def derive_account_editions(
     resolver = _require_resolver(scope_resolver)
     for target in targets:
         _require_resolved_scope(
-            resolver.account_scope(target.account_id),
+            _resolve_scope(resolver, target.account_id, account=True),
             source_scope,
             "target account is not owned by the source project",
         )
@@ -283,12 +283,25 @@ def _require_resolved_scope(actual: MediaScope | None, expected: MediaScope, mes
         raise ContentProductionError(ContentErrorCode.ARTIFACT_INVALID, message)
 
 
+def _resolve_scope(resolver: MediaScopeResolver, identifier: str, *, account: bool) -> MediaScope | None:
+    try:
+        return resolver.account_scope(identifier) if account else resolver.storage_scope(identifier)
+    except ContentProductionError:
+        raise
+    except Exception as exc:
+        raise ContentProductionError(
+            ContentErrorCode.PROVIDER_UNAVAILABLE,
+            "media scope resolution failed",
+            retryable=True,
+        ) from exc
+
+
 def dispatch_video_delete(providers: MediaProviders, storage_ref: ScopedStorageRef, *, scope: MediaScope) -> None:
     provider = _require(providers.storage, MediaRoute.VIDEO_DELETE)
     _require_scope(storage_ref.scope, scope)
     resolver = _require_resolver(providers.scope_resolver)
     _require_resolved_scope(
-        resolver.storage_scope(storage_ref.storage_ref),
+        _resolve_scope(resolver, storage_ref.storage_ref, account=False),
         scope,
         "storage reference is not owned by the project scope",
     )
@@ -306,13 +319,13 @@ def dispatch_video_cleanup_expired(
     actually deleted -- never the full input list, so a caller cannot read a
     partial cleanup as a complete one."""
     provider = _require(providers.storage, MediaRoute.VIDEO_CLEANUP_EXPIRED)
+    resolver = _require_resolver(providers.scope_resolver)
     deleted: list[str] = []
     for ref in storage_refs:
         try:
             _require_scope(ref.scope, scope)
-            resolver = _require_resolver(providers.scope_resolver)
             _require_resolved_scope(
-                resolver.storage_scope(ref.storage_ref),
+                _resolve_scope(resolver, ref.storage_ref, account=False),
                 scope,
                 "storage reference is not owned by the project scope",
             )

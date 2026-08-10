@@ -312,6 +312,54 @@ def test_cleanup_normalizes_unexpected_storage_errors() -> None:
     assert dispatch_video_cleanup_expired(providers, refs, scope=scope) == ()
 
 
+def test_cleanup_requires_a_scope_resolver_before_processing_refs() -> None:
+    scope = MediaScope("workspace-a", "project-a", "subproject-a")
+    refs = (ScopedStorageRef("memory://content/missing/x", scope),)
+    with pytest.raises(ContentProductionError) as excinfo:
+        dispatch_video_cleanup_expired(MediaProviders(storage=InMemoryContentStorage()), refs, scope=scope)
+    assert excinfo.value.code is ContentErrorCode.UNKNOWN_PROVIDER
+
+
+def test_scope_resolver_failures_are_normalized() -> None:
+    class BrokenResolver(_ScopeResolver):
+        def account_scope(self, account_id: str) -> MediaScope | None:
+            raise TimeoutError("resolver detail must not escape")
+
+        def storage_scope(self, storage_ref: str) -> MediaScope | None:
+            raise TimeoutError("resolver detail must not escape")
+
+    source = _variant_artifact()
+    scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    resolver = BrokenResolver(accounts={}, storage={})
+    with pytest.raises(ContentProductionError) as excinfo:
+        derive_account_editions(
+            source,
+            (AccountEditionTarget("acc-1", scope),),
+            scope_resolver=resolver,
+        )
+    assert excinfo.value.code is ContentErrorCode.PROVIDER_UNAVAILABLE
+
+    storage = InMemoryContentStorage()
+    ref = storage.put("artifact-1", "payload", content_hash=__import__("hashlib").sha256(b"payload").hexdigest())
+    with pytest.raises(ContentProductionError) as excinfo:
+        dispatch_video_delete(
+            MediaProviders(storage=storage, scope_resolver=resolver),
+            ScopedStorageRef(ref, scope),
+            scope=scope,
+        )
+    assert excinfo.value.code is ContentErrorCode.PROVIDER_UNAVAILABLE
+
+    refs = (ScopedStorageRef("memory://content/error/x", scope),)
+    assert (
+        dispatch_video_cleanup_expired(
+            MediaProviders(storage=_FlakyStorage("never"), scope_resolver=resolver),
+            refs,
+            scope=scope,
+        )
+        == ()
+    )
+
+
 # --- honest planned/unavailable capability state, no invented taxonomy -----
 
 
