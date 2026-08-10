@@ -610,3 +610,69 @@ describe('requesting an on-demand report', () => {
     expect(client.mutate).not.toHaveBeenCalled()
   })
 })
+
+describe('Today/Orchestrator real-data wiring', () => {
+  /**
+   * Today mixes two kinds of block: the ones the repository already has a
+   * canonical read for (attention -- `projection.awaiting_decision`, and the
+   * thread) and the ones it does not yet (kpi, recommendation, alerts,
+   * audit, evidence -- no route exists under control-surfaces for any of
+   * them, confirmed against control_surfaces.py). This pins that split: real
+   * blocks show the server's actual data, and the unserved ones show the
+   * same honest `unavailable`/`no_canonical_endpoint` envelope V4Root
+   * already builds for every other not-yet-served section -- never a
+   * plausible-looking placeholder number.
+   */
+  it('renders the projection and thread from the canonical client, and reports every block with no canonical endpoint as honestly unavailable', async () => {
+    const client = {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: {
+            paused: false,
+            awaiting_decision: [
+              { action_id: 'a1', action_type: 'publication.publish', state: 'proposed', risk: 'high' },
+            ],
+            settled: [],
+            permissions: [],
+          },
+        }),
+      ),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { messages: [{ sequence: 0, author: 'orchestrator', text: 'Реальное сообщение от сервера', occurred_at: '09:00' }] },
+        }),
+      ),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+    }
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+
+    // Real: the attention queue and the thread message came from the mocked
+    // server reads, not a seeded fixture.
+    expect(await screen.findByText('publication.publish')).toBeTruthy()
+    expect(screen.getByText('Реальное сообщение от сервера')).toBeTruthy()
+
+    // Not yet served: every one of these still shows the honest unavailable
+    // state with its reason, never a plausible number nobody sent.
+    const unavailable = container.querySelectorAll('[data-reason="no_canonical_endpoint"]')
+    expect(unavailable.length).toBeGreaterThanOrEqual(5)
+    expect(screen.queryByText('Тестовая рекомендация по распределению публикаций')).toBeNull()
+  })
+
+  it('never marks a real production read as test-only, so the demo badge cannot appear outside a seeded render', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projection: envelope(DataState.READY, { data: { paused: false, awaiting_decision: [], settled: [] } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projection).toHaveBeenCalled())
+    expect(container.textContent).not.toContain('Демо-данные')
+  })
+})
