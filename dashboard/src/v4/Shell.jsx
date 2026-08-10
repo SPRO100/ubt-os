@@ -47,7 +47,7 @@ function ContextField({ label, children }) {
  * pending confirmations — so this control reports the choice upward and never
  * changes what is displayed on its own.
  */
-function ContextStrip({ context, projects, onSelectProject, onSelectSubproject }) {
+function ContextStrip({ context, projects, demoData = false, onSelectProject, onSelectSubproject }) {
   const value = context && context.state === DataState.READY ? context.data : null
   if (!value) {
     return (
@@ -108,6 +108,13 @@ function ContextStrip({ context, projects, onSelectProject, onSelectSubproject }
         <span className="v4-pill v4-pill--warn">Статус неизвестен</span>
       )}
 
+      {/* One compact, honest signal for the whole screen, replacing a large
+          banner repeated in every card -- appears only when at least one
+          envelope actually visible right now carries isTestOnly=true.
+          Real partial/unavailable/error states are unaffected: those stay
+          exactly as visible as before, on the card that has them. */}
+      {demoData ? <span className="v4-pill v4-pill--demo">Демо-данные · не боевые показатели</span> : null}
+
       {/* No settings screen exists yet in this SPA -- disabled and says so,
           the same honesty a Decisions button uses when a capability is not
           actually available, rather than a button that looks live and does
@@ -130,6 +137,7 @@ export default function Shell({
   context = null,
   projects = null,
   badges = {},
+  demoData = false,
   onSelectProject = null,
   onSelectSubproject = null,
   children,
@@ -171,20 +179,27 @@ export default function Shell({
         <ContextStrip
           context={context}
           projects={projects}
+          demoData={demoData}
           onSelectProject={onSelectProject}
           onSelectSubproject={onSelectSubproject}
         />
         <main id="v4-main" className="v4-main" tabIndex={-1} aria-label={current.label}>
-          <header className="v4-page-header" data-section-id={current.id}>
-            <div>
-              <p className="v4-page-header__eyebrow">UBT OS <span aria-hidden="true">/</span> {current.id}</p>
-              <h1 className="v4-page-header__title">{current.label}</h1>
-              <p className="v4-page-header__hint">{current.hint}</p>
-            </div>
-            <span className="v4-page-header__section-count" aria-label={`${SECTIONS.length} разделов`}>
-              {String(SECTIONS.length).padStart(2, '0')} разделов
-            </span>
-          </header>
+          {/* The orchestrator brief already carries its own heading and
+              status right at the top of the page -- a second, taller page
+              title above it would just push the actual content down for no
+              reason. Every other section keeps it unchanged. */}
+          {current.id !== 'today' ? (
+            <header className="v4-page-header" data-section-id={current.id}>
+              <div>
+                <p className="v4-page-header__eyebrow">UBT OS <span aria-hidden="true">/</span> {current.id}</p>
+                <h1 className="v4-page-header__title">{current.label}</h1>
+                <p className="v4-page-header__hint">{current.hint}</p>
+              </div>
+              <span className="v4-page-header__section-count" aria-label={`${SECTIONS.length} разделов`}>
+                {String(SECTIONS.length).padStart(2, '0')} разделов
+              </span>
+            </header>
+          ) : null}
           {typeof children === 'function' ? children(section) : children}
         </main>
       </div>

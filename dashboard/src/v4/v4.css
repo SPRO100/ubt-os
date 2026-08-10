@@ -11,12 +11,16 @@
  */
 
 .v4-app {
-  --v4-bg: #080b16;
-  --v4-bg-glow: radial-gradient(1200px 600px at 78% -8%, rgba(88, 101, 242, 0.22), transparent 60%);
-  --v4-surface: rgba(255, 255, 255, 0.035);
-  --v4-surface-raised: rgba(255, 255, 255, 0.06);
-  --v4-border: rgba(120, 140, 255, 0.16);
-  --v4-border-strong: rgba(120, 140, 255, 0.34);
+  --v4-bg: #05070f;
+  --v4-bg-glow: radial-gradient(1400px 720px at 76% -12%, rgba(96, 112, 255, 0.3), transparent 60%),
+    radial-gradient(1000px 560px at 102% 46%, rgba(150, 97, 255, 0.16), transparent 65%);
+  /* Saturated dark blue, not a near-invisible white tint on black -- a card
+   * must read as "a distinct navy surface" at a glance, not "the same black
+   * with a faint edge". */
+  --v4-surface: rgba(32, 42, 84, 0.55);
+  --v4-surface-raised: rgba(42, 54, 104, 0.62);
+  --v4-border: rgba(126, 148, 255, 0.24);
+  --v4-border-strong: rgba(140, 160, 255, 0.46);
   --v4-text: #e7ecf5;
   --v4-muted: #8b98ad;
   --v4-accent: #6b8afd;
@@ -35,8 +39,10 @@
   color-scheme: dark;
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
-  font-size: clamp(0.88rem, 0.84rem + 0.18vw, 1rem);
+  /* A fixed sidebar width, not a fluid minmax: the sidebar is chrome, not
+   * content that should reflow to claim extra space on a wide screen. */
+  grid-template-columns: 205px minmax(0, 1fr);
+  font-size: clamp(0.92rem, 0.86rem + 0.22vw, 1.05rem);
 }
 
 .v4-app,
@@ -148,10 +154,11 @@
 }
 
 .v4-nav__item[aria-current='page'] {
-  background: var(--v4-accent-soft);
+  background: linear-gradient(90deg, var(--v4-accent-soft), rgba(140, 110, 255, 0.1));
   border-color: var(--v4-border-strong);
-  box-shadow: inset 3px 0 0 var(--v4-accent), 0 8px 20px rgba(52, 68, 145, 0.12);
+  box-shadow: inset 3px 0 0 var(--v4-accent), 0 0 0 1px rgba(107, 138, 253, 0.18), 0 10px 30px rgba(107, 138, 253, 0.32);
   color: var(--v4-text);
+  font-weight: 600;
 }
 
 .v4-nav__badge {
@@ -167,13 +174,14 @@
 
 .v4-context-strip {
   align-items: center;
-  background: rgba(8, 11, 22, 0.72);
+  background: rgba(8, 11, 22, 0.78);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--v4-border);
   display: flex;
   flex-wrap: wrap;
   gap: clamp(1rem, 3vw, 2.5rem);
-  padding: 0.9rem clamp(1rem, 3vw, 1.75rem);
+  min-height: 78px;
+  padding: 1rem clamp(1rem, 3vw, 1.75rem);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -221,6 +229,19 @@
 .v4-pill--warn { color: var(--v4-warn); }
 .v4-pill--danger { color: var(--v4-danger); }
 
+/* The one compact, honest "this screen is showing seeded data" signal,
+ * replacing a large banner repeated in every card. It only ever appears
+ * when at least one visible envelope actually carries isTestOnly=true
+ * (CanonicalV4App.jsx computes this from the same envelopes the cards
+ * render, never a guess) -- real partial/unavailable/error states stay
+ * exactly as visible as before, per-card, unaffected by this. */
+.v4-pill--demo {
+  background: rgba(240, 165, 60, 0.12);
+  border-color: rgba(240, 165, 60, 0.4);
+  color: var(--v4-warn);
+  font-weight: 600;
+}
+
 /* Disabled and says why -- no settings screen exists yet, so this must not
  * look like a live control that silently does nothing when clicked. */
 .v4-settings-button {
@@ -242,8 +263,11 @@
 .v4-main {
   display: grid;
   gap: 1.1rem;
-  padding: clamp(1rem, 3vw, 1.75rem);
-  width: min(100%, 94rem);
+  /* Fixed, dense outer margin -- not a fluid clamp that grows past 20px on a
+   * wide screen, and no max-width cap: this is the remaining width after the
+   * sidebar, and it should read as "the content", not "a centered card". */
+  padding: 1.25rem;
+  width: 100%;
 }
 
 .v4-main > * {
@@ -305,8 +329,12 @@
 
 .v4-today {
   display: grid;
-  gap: 1.1rem;
-  grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem);
+  gap: 1.25rem;
+  /* ~2/3 : ~1/3, matching the reference -- a fraction split, not a narrow
+   * fixed-width sidebar-like column, so the right column actually claims a
+   * third of the content width on a wide screen instead of staying pinned
+   * near its minimum. */
+  grid-template-columns: minmax(0, 2fr) minmax(21rem, 1fr);
   grid-template-areas: 'brief side' 'bottom bottom';
   align-items: start;
 }
@@ -370,8 +398,8 @@
 }
 
 .v4-card__title {
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 1.05rem;
+  font-weight: 650;
   margin: 0;
 }
 
@@ -415,8 +443,8 @@
 }
 
 .v4-stat__value {
-  font-size: 1.35rem;
-  font-weight: 600;
+  font-size: 1.55rem;
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -542,6 +570,17 @@
   padding: 0.7rem 0.9rem;
 }
 
+/* Reset the UA default <p> margin -- left unset, two stacked paragraphs
+ * (text + meta) padded a message bubble to roughly double its needed
+ * height, the single biggest source of wasted vertical space on this page. */
+.v4-message p {
+  margin: 0;
+}
+
+.v4-message p + p {
+  margin-top: 0.35rem;
+}
+
 .v4-message[data-author='user'] {
   background: var(--v4-accent-soft);
   justify-self: end;
@@ -606,13 +645,18 @@
 /* --- orchestrator brief (Today) ---------------------------------------- */
 
 .v4-brief {
-  gap: 1.1rem;
+  gap: 1.3rem;
+  padding: 1.4rem;
+  /* One of the "key blocks" the reference gives a soft cobalt/violet glow --
+   * an ambient halo well outside the card, not a harsh drop shadow. */
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 30px 70px -24px rgba(107, 138, 253, 0.35), 0 0 90px -30px rgba(160, 107,
+        253, 0.24);
 }
 
 .v4-brief__header {
   align-items: center;
   display: flex;
-  gap: 0.85rem;
+  gap: 1rem;
 }
 
 /* Same gradient/glow language as .v4-brand__mark -- one visual vocabulary
@@ -620,19 +664,19 @@
 .v4-orchestrator-avatar {
   background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
   border-radius: 999px;
-  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 10px 26px rgba(107, 138, 253, 0.32);
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 12px 32px rgba(130, 120, 253, 0.4);
   flex-shrink: 0;
-  height: 2.6rem;
-  width: 2.6rem;
+  height: 3rem;
+  width: 3rem;
 }
 
 .v4-brief__title {
   align-items: center;
   display: flex;
-  font-size: 1.05rem;
-  font-weight: 650;
-  gap: 0.65rem;
-  margin: 0 0 0.25rem;
+  font-size: 1.4rem;
+  font-weight: 700;
+  gap: 0.7rem;
+  margin: 0 0 0.3rem;
 }
 
 .v4-brief__subtitle {
@@ -656,11 +700,24 @@
 /* --- recommendation --------------------------------------------------- */
 
 .v4-recommendation {
+  background: var(--v4-surface-raised);
   border: 1px solid var(--v4-border-strong);
   border-radius: 12px;
   display: grid;
-  gap: 0.8rem;
-  padding: 1rem;
+  gap: 1rem;
+  padding: 1.3rem;
+  position: relative;
+}
+
+.v4-recommendation::before {
+  background: linear-gradient(90deg, rgba(107, 138, 253, 0.6), rgba(160, 107, 253, 0.4) 70%, transparent);
+  border-radius: 12px 12px 0 0;
+  content: '';
+  height: 2px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 
 .v4-recommendation__header {
@@ -704,10 +761,28 @@
 }
 
 .v4-recommendation__headline {
-  font-size: 1.15rem;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   margin: 0;
+}
+
+/* Wide, equal-width, bold -- the central recommendation's own three
+ * decisions read as the page's primary call to action. Scoped to this one
+ * card rather than every `.v4-decisions` row (e.g. the compact per-item
+ * rows in the side column, or Approvals' list), which must stay compact. */
+.v4-recommendation .v4-decisions {
+  gap: 0.75rem;
+  margin-top: 0.2rem;
+}
+
+.v4-recommendation .v4-decision {
+  border-radius: 10px;
+  flex: 1;
+  font-size: 1rem;
+  font-weight: 650;
+  padding: 0.85rem 1.2rem;
 }
 
 .v4-recommendation__facets {
@@ -849,14 +924,23 @@
   margin: 0;
 }
 
-/* Seeded data must never be mistaken for a live result. */
+/* Seeded data must never be mistaken for a live result -- but a full-width
+ * amber block repeated in every single card reads as "the page is broken",
+ * not "some data is seeded". Compact inline pill instead of a block: still
+ * present, still amber, still says exactly what it says, just not the
+ * dominant visual element of every card. The context bar's single
+ * `.v4-pill--demo` (Shell.jsx) is the primary signal; this is the honest
+ * per-card confirmation, not a second competing banner. */
 .v4-state__test-only {
-  background: rgba(240, 165, 60, 0.16);
-  border-radius: 8px;
+  background: rgba(240, 165, 60, 0.14);
+  border-radius: 999px;
   color: var(--v4-warn);
+  display: inline-flex;
+  font-size: 0.72rem;
   font-weight: 600;
   margin: 0;
-  padding: 0.35rem 0.6rem;
+  padding: 0.15rem 0.55rem;
+  width: fit-content;
 }
 
 .v4-state__uncertainty {

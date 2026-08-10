@@ -76,6 +76,34 @@ describe('Dashboard V4 CSS: Today/Orchestrator redesign', () => {
   })
 })
 
+describe('Dashboard V4 CSS: full-bleed desktop composition', () => {
+  it('fixes the sidebar at ~205px rather than a fluid minmax that can grow', () => {
+    expect(source).toContain('grid-template-columns: 205px minmax(0, 1fr);')
+  })
+
+  it('gives the brief roughly 2x the width of the side column (2fr vs 1fr)', () => {
+    const match = source.match(/\.v4-today \{([\s\S]*?)\}/)
+    expect(match).toBeTruthy()
+    expect(match[1]).toContain('minmax(0, 2fr) minmax(21rem, 1fr)')
+  })
+
+  it('keeps the main content unconstrained by a max-width cap', () => {
+    const match = source.match(/\.v4-main \{([\s\S]*?)\}/)
+    expect(match).toBeTruthy()
+    expect(match[1]).not.toContain('min(100%')
+  })
+
+  it('compacts the per-card test-only banner to an inline pill, not a full-width block', () => {
+    const match = source.match(/\.v4-state__test-only \{([\s\S]*?)\}/)
+    expect(match).toBeTruthy()
+    expect(match[1]).toContain('inline-flex')
+  })
+
+  it('defines a compact demo-data pill for the context bar', () => {
+    expect(source).toContain('.v4-pill--demo {')
+  })
+})
+
 describe('Dashboard V4 CSS: prefers-contrast: more', () => {
   it('strengthens the new focus ring and state-icon tokens, not only the pre-existing border/muted tokens', () => {
     const match = source.match(/@media \(prefers-contrast: more\) \{([\s\S]*)\}\s*$/)
