@@ -159,3 +159,20 @@ All five roadmap gaps are `RESOLVED BY OWNER AMENDMENT` in
 
 Resolution closes roadmap traceability only. It is not implementation evidence,
 does not start R1/R11 and does not change any E2/E3/E4 or production gate.
+
+## Release-candidate reconciliation (2026-08-10)
+
+The repository-only candidate at `c1c6b72c6b554e41d6ec9ed120f9e5efce516683`
+contains the following component evidence without changing requirement scope:
+
+- C11 reconciliation and environment inventory: PRs #129 and #131;
+- Project Brain `CurrencyCode` migration/rollback: PR #132;
+- Account Health legacy-risk landing: PR #133;
+- Dashboard V4 visual polish: PR #130;
+- provider-neutral media parity: PR #134, with routes explicitly `PARTIAL`;
+- authoritative media account/storage scope resolution: PR #136.
+
+Media HTTP wiring, substantive account-edition uniqueness, PostgreSQL 16
+runtime execution, E2/E3/E4 and production readiness remain unresolved or
+runtime-gated. This reconciliation records component ancestry only; it does
+not promote any requirement, route or runtime gate to PASS.
