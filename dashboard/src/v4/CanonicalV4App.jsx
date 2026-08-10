@@ -52,7 +52,20 @@ export default function CanonicalV4App({
       {section => (
         <>
           {section === 'today' ? (
-            <Today health={pick('health')} kpi={pick('kpi')} attention={pick('attention')} risks={pick('risks')} />
+            <Today
+              thread={pick('thread')}
+              recommendation={pick('recommendation')}
+              attention={pick('attention')}
+              alerts={pick('alerts')}
+              kpi={pick('kpi')}
+              evidence={pick('evidence')}
+              audit={pick('audit')}
+              permissions={data.permissions || null}
+              onSend={handlers.onSend || null}
+              onApprove={handlers.onApprove || null}
+              onRevise={handlers.onRevise || null}
+              onReject={handlers.onReject || null}
+            />
           ) : null}
 
           {section === 'strategy' ? (

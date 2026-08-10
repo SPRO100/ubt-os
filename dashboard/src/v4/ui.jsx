@@ -70,6 +70,118 @@ export function Stat({ label, value, delta = null, deltaLabel = '', trend = [] }
   )
 }
 
+/**
+ * Confidence as a ring rather than a bare number -- the reference's own
+ * treatment for the orchestrator's recommendation. Confidence is not a
+ * health/risk signal, so it is drawn in the neutral accent color, never
+ * green/amber/red: those three are reserved for healthy-or-approved,
+ * caution-or-edit, and reject-or-high-risk respectively, and a gauge that
+ * borrowed one would misuse that vocabulary for a fourth, unrelated meaning.
+ */
+export function ConfidenceGauge({ value }) {
+  const numeric = typeof value === 'number' ? value : parseFloat(value)
+  if (!Number.isFinite(numeric)) return null
+  const ratio = Math.max(0, Math.min(1, numeric))
+  const radius = 15
+  const circumference = 2 * Math.PI * radius
+  const dash = circumference * ratio
+  const percent = Math.round(ratio * 100)
+  return (
+    <svg className="v4-gauge" viewBox="0 0 36 36" role="img" aria-label={`Уверенность оркестратора: ${percent}%`}>
+      <circle className="v4-gauge__track" cx="18" cy="18" r={radius} />
+      <circle
+        className="v4-gauge__value"
+        cx="18"
+        cy="18"
+        r={radius}
+        strokeDasharray={`${dash} ${circumference}`}
+        transform="rotate(-90 18 18)"
+      />
+      <text x="18" y="21" textAnchor="middle" className="v4-gauge__text">
+        {percent}%
+      </text>
+    </svg>
+  )
+}
+
+/**
+ * A recommendation with its reasoning, expected effect, cost and risk shown
+ * side by side -- a decision and the grounds for it should not be separated
+ * by navigation. Shared so the orchestrator brief (Today) and Strategy Lab
+ * present the same recommendation shape identically rather than drifting
+ * into two slightly different renderings of the same canonical data.
+ */
+export function Recommendation({ recommendation, onApprove, onRevise, onReject, permissions = null }) {
+  if (!recommendation) return null
+  return (
+    <article className="v4-recommendation">
+      <header className="v4-recommendation__header">
+        <p className="v4-recommendation__headline">{recommendation.headline}</p>
+        {recommendation.confidence !== undefined && recommendation.confidence !== null ? (
+          <div className="v4-recommendation__confidence">
+            <ConfidenceGauge value={recommendation.confidence} />
+            <span className="v4-row__meta">Уверенность</span>
+          </div>
+        ) : null}
+      </header>
+      <div className="v4-recommendation__facets">
+        <div className="v4-facet">
+          <p className="v4-facet__label">Почему</p>
+          <ul>
+            {(recommendation.why || []).map(item => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="v4-facet">
+          <p className="v4-facet__label">Ожидаемый эффект</p>
+          <ul>
+            {(recommendation.expected_effect || []).map(item => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="v4-facet">
+          <p className="v4-facet__label">Стоимость</p>
+          <ul>
+            <li>{recommendation.estimated_cost || 'не оценена'}</li>
+          </ul>
+        </div>
+        <div className="v4-facet">
+          <p className="v4-facet__label">Риск</p>
+          <ul>
+            <li>{recommendation.risk || 'не оценён'}</li>
+            {recommendation.risk_reason ? <li className="v4-row__meta">{recommendation.risk_reason}</li> : null}
+          </ul>
+        </div>
+      </div>
+
+      {(recommendation.evidence || []).length ? (
+        <div>
+          <p className="v4-facet__label">Доказательства</p>
+          <ul className="v4-evidence-chips">
+            {recommendation.evidence.map(item => (
+              <li key={item.reference} className="v4-chip">
+                {item.label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {recommendation.action ? (
+        <Decisions
+          item={recommendation.action}
+          permissions={permissions}
+          onApprove={onApprove}
+          onRevise={onRevise}
+          onReject={onReject}
+        />
+      ) : null}
+    </article>
+  )
+}
+
 export function MoneyRow({ label, entries = [] }) {
   if (!entries.length) {
     return (

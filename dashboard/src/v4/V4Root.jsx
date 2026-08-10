@@ -21,12 +21,11 @@ const NOT_YET_SERVED = envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_e
 
 const UNSERVED_KEYS = [
   'projects',
-  'health',
   'kpi',
-  'risks',
   'recommendation',
   'alerts',
   'audit',
+  'evidence',
   'gaps',
   'conflicts',
   'brainRuns',

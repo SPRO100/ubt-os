@@ -1,102 +1,252 @@
 /**
- * Today — what the project looks like right now and what needs a decision.
+ * Today / Orchestrator — the landing surface.
  *
- * This is the landing surface, so it leads with the thing that needs acting
- * on rather than with the prettiest number. Everything below the decisions is
- * context for them.
+ * Redesigned against the owner's UBT OS Orchestrator Dashboard reference:
+ * a central orchestrator brief (thread + recommendation, with its reasoning,
+ * evidence, expected effect, cost, risk and the three decisions beside it),
+ * a right column for what is waiting on the owner (decisions, risk alerts),
+ * and a bottom row of key KPIs, recent evidence and the decision audit.
+ *
+ * Every panel is wrapped in `Envelope`, so a domain with no canonical
+ * endpoint yet (most of these, today) reports `unavailable` honestly rather
+ * than rendering an empty card that could be mistaken for "nothing to
+ * report". Nothing on this screen is a number this component invented.
  */
+import { useState } from 'react'
+import { DataState } from '../contracts'
 import { Envelope } from '../states'
-import { Card, Empty, Stat } from '../ui'
-import { LIFECYCLE_LABELS, RISK_LABELS } from '../ui'
+import { Card, Decisions, Empty, RISK_LABELS, Recommendation, Stat } from '../ui'
 
-export default function Today({ health = null, kpi = null, attention = null, risks = null }) {
+function OrchestratorHeader({ thread }) {
+  const online = thread && thread.state !== DataState.UNAVAILABLE && thread.state !== DataState.ERROR
   return (
-    <div className="v4-grid">
-      <Card title="Требуют вашего решения" wide hint="Оркестратор не действует сам">
-        <Envelope value={attention}>
-          {data => {
-            const items = (data && data.items) || []
-            if (!items.length) return <Empty>Ничего не ждёт решения.</Empty>
-            return (
-              <ul className="v4-list">
-                {items.map(item => (
-                  <li key={item.action_id} className="v4-row" data-risk={item.risk}>
-                    <span className="v4-row__title">{item.title || item.action_type}</span>
-                    <span className="v4-row__meta">{LIFECYCLE_LABELS[item.state] || item.state}</span>
-                    <span className="v4-row__spacer" />
-                    <span className="v4-row__meta">{RISK_LABELS[item.risk] || item.risk}</span>
-                  </li>
-                ))}
-              </ul>
-            )
-          }}
-        </Envelope>
-      </Card>
+    <header className="v4-brief__header">
+      <span className="v4-orchestrator-avatar" aria-hidden="true" />
+      <div>
+        <p className="v4-brief__title">
+          Оркестратор
+          <span className={`v4-status-badge${online ? ' v4-status-badge--online' : ''}`}>
+            <span aria-hidden="true">●</span> {online ? 'Онлайн' : 'Недоступен'}
+          </span>
+        </p>
+        <p className="v4-brief__subtitle">Ваш ИИ-партнёр по росту. Все данные проверены. Решения — за вами.</p>
+      </div>
+    </header>
+  )
+}
 
-      <Card title="Здоровье проекта">
-        <Envelope value={health}>
-          {data => {
-            if (!data) return null
-            return (
-              <ul className="v4-list">
-                {(data.checks || []).map(check => (
-                  <li key={check.id} className="v4-row" data-severity={check.severity}>
-                    <span className="v4-row__title">{check.label}</span>
-                    <span className="v4-row__spacer" />
-                    <span className="v4-row__meta">{check.state}</span>
-                  </li>
-                ))}
-                {!(data.checks || []).length ? <Empty>Проверок нет.</Empty> : null}
-              </ul>
-            )
-          }}
-        </Envelope>
-      </Card>
+function ThreadLog({ messages, onSend }) {
+  const [draft, setDraft] = useState('')
+  return (
+    <div className="v4-thread">
+      {messages.length ? (
+        <ul className="v4-thread__log">
+          {messages.map(message => (
+            <li
+              key={message.sequence}
+              className="v4-message"
+              data-author={message.author === 'orchestrator' ? 'orchestrator' : 'user'}
+            >
+              <p>{message.text}</p>
+              <p className="v4-message__meta">
+                {message.author === 'orchestrator' ? 'Оркестратор' : 'Вы'}
+                {message.occurred_at ? ` · ${message.occurred_at}` : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>Диалог пуст.</Empty>
+      )}
+      <form
+        className="v4-thread__composer"
+        onSubmit={event => {
+          event.preventDefault()
+          if (onSend && draft.trim()) {
+            onSend(draft.trim())
+            setDraft('')
+          }
+        }}
+      >
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          placeholder="Спросить оркестратора…"
+          aria-label="Сообщение оркестратору"
+          disabled={!onSend}
+        />
+        <button type="submit" className="v4-thread__send" disabled={!onSend || !draft.trim()}>
+          Отправить
+        </button>
+      </form>
+    </div>
+  )
+}
 
-      <Card title="Ключевые показатели" hint="за 7 дней">
-        <Envelope value={kpi}>
-          {data => {
-            const items = (data && data.items) || []
-            if (!items.length) return <Empty />
-            return (
-              <ul className="v4-stats">
-                {items.map(item => (
-                  <Stat
-                    key={item.label}
-                    label={item.label}
-                    value={item.value}
-                    delta={item.delta}
-                    deltaLabel={item.delta_label || ''}
-                    trend={item.trend || []}
-                  />
-                ))}
-              </ul>
-            )
-          }}
-        </Envelope>
-      </Card>
+export default function Today({
+  thread = null,
+  recommendation = null,
+  attention = null,
+  alerts = null,
+  kpi = null,
+  evidence = null,
+  audit = null,
+  permissions = null,
+  onSend = null,
+  onApprove = null,
+  onRevise = null,
+  onReject = null,
+}) {
+  return (
+    <div className="v4-today">
+      <div className="v4-today__brief">
+        {/* Not the shared Card: its header is a plain <h2> title bar, and the
+            brief's header is a distinct hero (avatar, status, subtitle) that
+            must not nest a <header> element inside an <h2>. */}
+        <section className="v4-card v4-card--wide v4-brief">
+          <OrchestratorHeader thread={thread} />
 
-      <Card title="Риски" wide>
-        <Envelope value={risks}>
-          {data => {
-            const items = (data && data.items) || []
-            if (!items.length) return <Empty>Активных рисков нет.</Empty>
-            return (
-              <ul className="v4-list">
-                {items.map(risk => (
-                  <li key={risk.code} className="v4-row" data-severity={risk.severity}>
-                    <span className="v4-row__title">{risk.message}</span>
-                    <span className="v4-row__spacer" />
-                    <span className="v4-row__meta">
-                      <code>{risk.code}</code>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )
-          }}
-        </Envelope>
-      </Card>
+          <Envelope value={thread}>{data => <ThreadLog messages={(data && data.messages) || []} onSend={onSend} />}</Envelope>
+
+          <Envelope value={recommendation}>
+            {data =>
+              data ? (
+                <Recommendation
+                  recommendation={data}
+                  permissions={permissions}
+                  onApprove={onApprove}
+                  onRevise={onRevise}
+                  onReject={onReject}
+                />
+              ) : (
+                <Empty>Рекомендаций нет.</Empty>
+              )
+            }
+          </Envelope>
+        </section>
+      </div>
+
+      <div className="v4-today__side">
+        <Card title="Требуют решения">
+          <Envelope value={attention}>
+            {data => {
+              const items = (data && data.items) || []
+              if (!items.length) return <Empty>Ничего не ждёт решения.</Empty>
+              return (
+                <ul className="v4-list">
+                  {items.map(item => (
+                    <li key={item.action_id} className="v4-row" data-risk={item.risk}>
+                      <div style={{ display: 'grid', gap: '0.2rem', width: '100%' }}>
+                        <span className="v4-row__title">{item.title || item.action_type}</span>
+                        <span className="v4-row__meta">{RISK_LABELS[item.risk] || item.risk}</span>
+                        <Decisions item={item} permissions={permissions} onApprove={onApprove} onRevise={onRevise} onReject={onReject} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }}
+          </Envelope>
+        </Card>
+
+        <Card title="Риск-алерты">
+          <Envelope value={alerts}>
+            {data => {
+              const items = (data && data.items) || []
+              if (!items.length) return <Empty>Активных алертов нет.</Empty>
+              return (
+                <ul className="v4-list">
+                  {items.map(alert => (
+                    <li key={`${alert.kind}:${alert.reason}`} className="v4-row" data-severity={alert.severity}>
+                      <div style={{ display: 'grid', gap: '0.15rem' }}>
+                        <span className="v4-row__title">{alert.reason}</span>
+                        <span className="v4-row__meta">
+                          <code>{alert.kind}</code>
+                          {alert.occurrence > 1 ? ` · повторов: ${alert.occurrence}` : ''}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }}
+          </Envelope>
+        </Card>
+      </div>
+
+      <div className="v4-today__bottom">
+        <Card title="Ключевые KPI" hint="за 7 дней">
+          <Envelope value={kpi}>
+            {data => {
+              const items = (data && data.items) || []
+              if (!items.length) return <Empty />
+              return (
+                <ul className="v4-stats">
+                  {items.map(item => (
+                    <Stat
+                      key={item.label}
+                      label={item.label}
+                      value={item.value}
+                      delta={item.delta}
+                      deltaLabel={item.delta_label || ''}
+                      trend={item.trend || []}
+                    />
+                  ))}
+                </ul>
+              )
+            }}
+          </Envelope>
+        </Card>
+
+        <Card title="Последние доказательства">
+          <Envelope value={evidence}>
+            {data => {
+              const items = (data && data.items) || []
+              if (!items.length) return <Empty>Доказательств нет.</Empty>
+              return (
+                <ul className="v4-list">
+                  {items.map(item => (
+                    <li key={item.id} className="v4-row">
+                      <div style={{ display: 'grid', gap: '0.15rem' }}>
+                        <span className="v4-row__title">{item.title}</span>
+                        <span className="v4-row__meta">
+                          {item.source}
+                          {item.updated_at ? ` · обновлено ${item.updated_at}` : ''}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }}
+          </Envelope>
+        </Card>
+
+        <Card title="Аудит решений">
+          <Envelope value={audit}>
+            {data => {
+              const items = (data && data.items) || []
+              if (!items.length) return <Empty>Записей нет.</Empty>
+              return (
+                <ol className="v4-list">
+                  {items.map(entry => (
+                    <li key={`${entry.occurred_at}:${entry.event}`} className="v4-row">
+                      <div style={{ display: 'grid', gap: '0.15rem' }}>
+                        <span className="v4-row__title">{entry.event}</span>
+                        <span className="v4-row__meta">
+                          <time dateTime={entry.occurred_at}>{entry.occurred_at}</time> · {entry.actor}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )
+            }}
+          </Envelope>
+        </Card>
+      </div>
     </div>
   )
 }

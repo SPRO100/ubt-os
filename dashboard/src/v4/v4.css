@@ -221,6 +221,22 @@
 .v4-pill--warn { color: var(--v4-warn); }
 .v4-pill--danger { color: var(--v4-danger); }
 
+/* Disabled and says why -- no settings screen exists yet, so this must not
+ * look like a live control that silently does nothing when clicked. */
+.v4-settings-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--v4-border);
+  border-radius: 10px;
+  color: var(--v4-muted);
+  cursor: not-allowed;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding: 0.4rem 0.7rem;
+}
+
 /* --- main and cards -------------------------------------------------- */
 
 .v4-main {
@@ -283,6 +299,33 @@
   display: grid;
   gap: 1.1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+/* --- Today / Orchestrator layout ------------------------------------- */
+
+.v4-today {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem);
+  grid-template-areas: 'brief side' 'bottom bottom';
+  align-items: start;
+}
+
+.v4-today__brief { grid-area: brief; min-width: 0; }
+
+.v4-today__side {
+  grid-area: side;
+  display: grid;
+  gap: 1.1rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.v4-today__bottom {
+  grid-area: bottom;
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
 }
 
 .v4-card {
@@ -423,12 +466,17 @@
 
 .v4-row__spacer { margin-left: auto; }
 
+/* 'critical'/'warning' are alerts_core's own severities (AlertKind), next
+ * to 'high'/'medium' from the action-lifecycle risk taxonomy -- two
+ * closed sets that happen to share this row styling, not one. */
 .v4-row[data-severity='high'],
+.v4-row[data-severity='critical'],
 .v4-row[data-risk='high'] {
   border-color: rgba(240, 85, 109, 0.4);
 }
 
-.v4-row[data-severity='medium'] {
+.v4-row[data-severity='medium'],
+.v4-row[data-severity='warning'] {
   border-color: rgba(240, 165, 60, 0.4);
 }
 
@@ -555,6 +603,56 @@
 
 .v4-thread__send:disabled { background: var(--v4-surface); color: var(--v4-muted); cursor: not-allowed; }
 
+/* --- orchestrator brief (Today) ---------------------------------------- */
+
+.v4-brief {
+  gap: 1.1rem;
+}
+
+.v4-brief__header {
+  align-items: center;
+  display: flex;
+  gap: 0.85rem;
+}
+
+/* Same gradient/glow language as .v4-brand__mark -- one visual vocabulary
+ * for "this is the orchestrator speaking", not a second icon system. */
+.v4-orchestrator-avatar {
+  background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 10px 26px rgba(107, 138, 253, 0.32);
+  flex-shrink: 0;
+  height: 2.6rem;
+  width: 2.6rem;
+}
+
+.v4-brief__title {
+  align-items: center;
+  display: flex;
+  font-size: 1.05rem;
+  font-weight: 650;
+  gap: 0.65rem;
+  margin: 0 0 0.25rem;
+}
+
+.v4-brief__subtitle {
+  color: var(--v4-muted);
+  margin: 0;
+}
+
+/* Online reads as a healthy signal (green); anything else stays neutral --
+ * an outage is not "high risk" in the reject/danger sense this palette
+ * reserves red for, so it must not borrow that color. */
+.v4-status-badge {
+  align-items: center;
+  color: var(--v4-muted);
+  display: inline-flex;
+  font-size: 0.78rem;
+  gap: 0.3rem;
+}
+
+.v4-status-badge--online { color: var(--v4-ok); }
+
 /* --- recommendation --------------------------------------------------- */
 
 .v4-recommendation {
@@ -563,6 +661,46 @@
   display: grid;
   gap: 0.8rem;
   padding: 1rem;
+}
+
+.v4-recommendation__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.v4-recommendation__confidence {
+  align-items: center;
+  display: grid;
+  flex-shrink: 0;
+  gap: 0.2rem;
+  justify-items: center;
+  text-align: center;
+}
+
+/* Confidence is neither a health nor a risk signal, so the ring stays in
+ * the neutral accent -- never green/amber/red, which this palette reserves
+ * for healthy-or-approve, caution-or-edit and reject-or-high-risk only. */
+.v4-gauge { height: 2.6rem; width: 2.6rem; }
+
+.v4-gauge__track {
+  fill: none;
+  stroke: var(--v4-border);
+  stroke-width: 3;
+}
+
+.v4-gauge__value {
+  fill: none;
+  stroke: var(--v4-accent);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.v4-gauge__text {
+  fill: var(--v4-text);
+  font-size: 0.62rem;
+  font-weight: 650;
 }
 
 .v4-recommendation__headline {
@@ -786,6 +924,11 @@
   }
 
   .v4-nav__item { white-space: nowrap; }
+
+  .v4-today {
+    grid-template-areas: 'brief' 'side' 'bottom';
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 36rem) {
@@ -797,9 +940,12 @@
   .v4-context-strip { align-items: stretch; gap: 0.75rem; }
   .v4-context-field { flex: 1 1 9rem; }
   .v4-switcher { max-width: none; width: 100%; }
+  .v4-settings-button { margin-left: 0; width: 100%; }
   .v4-thread__composer { align-items: stretch; flex-direction: column; }
   .v4-thread__send { width: 100%; }
   .v4-card__hint { max-width: 100%; text-align: left; }
+  .v4-today__bottom { grid-template-columns: minmax(0, 1fr); }
+  .v4-recommendation__header { align-items: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

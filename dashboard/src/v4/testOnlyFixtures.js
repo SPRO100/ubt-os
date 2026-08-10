@@ -63,17 +63,6 @@ export function testOnlyAttention() {
   })
 }
 
-export function testOnlyHealth() {
-  return testOnlyEnvelope(DataState.READY, {
-    data: {
-      checks: [
-        { id: 'accounts', label: 'Аккаунты', state: 'в норме', severity: 'low' },
-        { id: 'publication', label: 'Публикации', state: 'деградация', severity: 'medium' },
-      ],
-    },
-  })
-}
-
 export function testOnlyKpi() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
@@ -81,17 +70,6 @@ export function testOnlyKpi() {
         { label: 'Лиды', value: 42, delta: 6, delta_label: 'к прошл. неделе', trend: [30, 33, 31, 36, 39, 42] },
         { label: 'Конверсия', value: '4,1%', delta: -0.3, delta_label: 'п.п.', trend: [4.4, 4.3, 4.2, 4.1] },
         { label: 'Публикаций', value: 18, delta: 0, trend: [16, 17, 18, 18] },
-      ],
-    },
-  })
-}
-
-export function testOnlyRisks() {
-  return testOnlyEnvelope(DataState.READY, {
-    data: {
-      items: [
-        { code: 'budget', severity: 'medium', message: 'Тестовое предупреждение о бюджете' },
-        { code: 'auth', severity: 'high', message: 'Тестовая проблема с аутентификацией аккаунта' },
       ],
     },
   })
@@ -154,6 +132,33 @@ export function testOnlyAlerts() {
           reason: 'Тестовое превышение порога бюджета',
           delivery: 'digest',
           occurrence: 3,
+        },
+      ],
+    },
+  })
+}
+
+export function testOnlyEvidence() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          id: 'evidence-test-1',
+          title: 'Отчёт: публикации по дням',
+          source: 'Метрики публикаций',
+          updated_at: '2026-01-01T08:15:00Z',
+        },
+        {
+          id: 'evidence-test-2',
+          title: 'Таблица: доход по источникам',
+          source: 'Атрибуция',
+          updated_at: '2026-01-01T07:50:00Z',
+        },
+        {
+          id: 'evidence-test-3',
+          title: 'Знания проекта: гипотезы квартала',
+          source: 'Project Brain',
+          updated_at: '2025-12-31T21:10:00Z',
         },
       ],
     },
@@ -391,14 +396,13 @@ export function testOnlyDashboard() {
   return {
     context: testOnlyContext(),
     projects: testOnlyProjects(),
-    health: testOnlyHealth(),
     kpi: testOnlyKpi(),
     attention: testOnlyAttention(),
-    risks: testOnlyRisks(),
     thread: testOnlyThread(),
     recommendation: testOnlyRecommendation(),
     alerts: testOnlyAlerts(),
     audit: testOnlyAudit(),
+    evidence: testOnlyEvidence(),
     pipeline: testOnlyPipeline(),
     calendar: testOnlyCalendar(),
     fleet: testOnlyFleet(),
