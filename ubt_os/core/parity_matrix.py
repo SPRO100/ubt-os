@@ -24,6 +24,7 @@ canonical home*. R3 had already defined `ContentCaptionProvider`,
 `ACCOUNT_EDITION` lineage stage for exactly this work. Before marking anything
 `LEGACY_ONLY`, look for the port first.
 """
+
 from __future__ import annotations
 
 import ast
@@ -202,45 +203,62 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         successor="alerts_core digest",
         note="summarizes the dead-letter queue, not business results; the reporting core is unrelated",
     ),
-    # --- media: R3 already laid the ports, only the adapters are missing ---
+    # --- media: R3 already laid the ports; media_route_parity now dispatches onto them ---
     _entry(
         "/caption",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_caption",
-        successor="content_production_core.ContentCaptionProvider",
+        successor="content_production_core.ContentCaptionProvider via media_route_parity.dispatch_caption",
+        evidence="tests/test_media_route_parity.py",
+        note="a real, tested dispatcher exists, but nothing wires the /caption route itself to call it yet -- "
+        "the legacy handler still runs end to end, unchanged.",
     ),
     _entry(
         "/tts",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_tts",
-        successor="content_production_core.ContentTTSProvider",
+        successor="content_production_core.ContentTTSProvider via media_route_parity.dispatch_tts",
+        evidence="tests/test_media_route_parity.py",
+        note="a real, tested dispatcher exists, but nothing wires the /tts route itself to call it yet -- "
+        "the legacy handler still runs end to end, unchanged.",
     ),
     _entry(
         "/video/stock",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_video_stock",
-        successor="content_production_core.VideoGenerationProvider",
-        note="a stock pipeline is one adapter behind the port, not a separate concern",
+        successor="content_production_core.VideoGenerationProvider via media_route_parity.dispatch_video_stock",
+        evidence="tests/test_media_route_parity.py",
+        note="a stock pipeline is one adapter behind the port, not a separate concern. A real, tested dispatcher "
+        "exists, but nothing wires the /video/stock route itself to call it yet.",
     ),
     _entry(
         "/video/uniqualize",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_video_uniqualize",
-        successor="content_production_core LineageStage.ACCOUNT_EDITION",
-        note="producing a per-account edition of a master is exactly what the lineage stage models",
+        successor="content_production_core LineageStage.ACCOUNT_EDITION via media_route_parity.derive_account_editions",
+        evidence="tests/test_media_route_parity.py",
+        note="producing a per-account edition of a master is exactly what the lineage stage models, and a real, "
+        "pure, tested derivation now exists. Nothing wires the /video/uniqualize route itself to call it yet, "
+        "and the legacy ffmpeg jitter (speed/zoom/brightness/mirror) has no Core equivalent -- this derivation "
+        "only produces the lineage bookkeeping, not a re-encoded file.",
     ),
     _entry(
         "/video/delete",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_video_delete",
-        successor="content_production_core.ContentStoragePort",
+        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_delete",
+        evidence="tests/test_media_route_parity.py",
+        note="a real, tested dispatcher exists, but nothing wires the /video/delete route itself to call it yet -- "
+        "the legacy handler still runs end to end, unchanged.",
     ),
     _entry(
         "/video/cleanup-expired",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_video_cleanup_expired",
-        successor="content_production_core.ContentStoragePort",
-        note="cron-driven, but the deletion itself is the storage port's",
+        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_cleanup_expired",
+        evidence="tests/test_media_route_parity.py",
+        note="cron-driven, but the deletion itself is the storage port's. A real, tested best-effort bulk-delete "
+        "dispatcher exists, but nothing wires the /video/cleanup-expired route itself to call it yet.",
     ),
     _entry(
         "/risk/run",
@@ -255,11 +273,30 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         "never calling this mapping or AccountFleet.",
     ),
     # --- no successor designed ---
-    _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"),
-    _entry("/obsidian/append", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_append", note="operator vault tooling"),
-    _entry("/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"),
-    _entry("/accounts/parse-file", ParityStatus.LEGACY_ONLY, legacy_handler="_run_parse_file", note="operator import tooling"),
-    _entry("/accounts/delete-cascade", ParityStatus.LEGACY_ONLY, legacy_handler="_run_delete_account_cascade", note="operator maintenance tooling"),
+    _entry(
+        "/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"
+    ),
+    _entry(
+        "/obsidian/append",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_obsidian_append",
+        note="operator vault tooling",
+    ),
+    _entry(
+        "/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"
+    ),
+    _entry(
+        "/accounts/parse-file",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_parse_file",
+        note="operator import tooling",
+    ),
+    _entry(
+        "/accounts/delete-cascade",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_delete_account_cascade",
+        note="operator maintenance tooling",
+    ),
     _entry("/metrics", ParityStatus.LEGACY_ONLY, note="scrape endpoint; the observability contract is separate"),
     _entry("/health/env", ParityStatus.LEGACY_ONLY, note="diagnostic endpoint, not part of the canonical surface"),
 )

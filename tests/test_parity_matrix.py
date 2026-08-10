@@ -5,6 +5,7 @@ test that matters most parses the legacy server and fails when a route has no
 entry — a matrix maintained by hand would drift silently, and drift is exactly
 what a cutover checklist cannot survive.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -78,6 +79,19 @@ def test_media_routes_are_not_written_off_as_legacy_only(route: str) -> None:
     entry = PARITY_MATRIX[route]
     assert entry.status is not ParityStatus.LEGACY_ONLY
     assert entry.successor and "content_production_core" in entry.successor
+
+
+@pytest.mark.parametrize("route", MEDIA_ROUTES)
+def test_media_routes_are_upgraded_to_partial_with_a_real_dispatcher_named(route: str) -> None:
+    """A real, tested dispatcher now exists (media_route_parity.py) for all
+    six media routes -- PARTIAL, not PROVEN, because nothing wires the
+    routes themselves to call it yet; the note must say so rather than
+    overclaim."""
+    entry = PARITY_MATRIX[route]
+    assert entry.status is ParityStatus.PARTIAL
+    assert "media_route_parity" in entry.successor
+    assert entry.evidence == "tests/test_media_route_parity.py"
+    assert "wires the" in entry.note
 
 
 def test_risk_scoring_points_at_where_its_decisions_land() -> None:
