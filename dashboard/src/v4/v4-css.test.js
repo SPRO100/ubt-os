@@ -37,6 +37,21 @@ describe('Dashboard V4 CSS: clean-ready success indicator', () => {
   })
 })
 
+describe('Dashboard V4 CSS: per-section accent hues stay in the cool blue/violet/cyan family', () => {
+  it('never uses the warm warning/danger hue family as a section primary accent', () => {
+    const match = source.match(/\/\* Each workspace area gets a restrained accent[\s\S]*?\n\n/)
+    expect(match).toBeTruthy()
+    const block = match[0]
+    // approvals and accounts previously used amber (#f0b35a) and orange (#ff9a72) --
+    // the same warm family as --v4-warn/--v4-danger. The design direction reserves
+    // warm orange/red for warnings only, never as a section's own brand accent.
+    expect(block).not.toContain('#f0b35a')
+    expect(block).not.toContain('#ff9a72')
+    expect(block).toContain("[data-section='approvals'] { --v4-accent: #6fb6ff")
+    expect(block).toContain("[data-section='accounts'] { --v4-accent: #8f7cf0")
+  })
+})
+
 describe('Dashboard V4 CSS: prefers-contrast: more', () => {
   it('strengthens the new focus ring and state-icon tokens, not only the pre-existing border/muted tokens', () => {
     const match = source.match(/@media \(prefers-contrast: more\) \{([\s\S]*)\}\s*$/)
