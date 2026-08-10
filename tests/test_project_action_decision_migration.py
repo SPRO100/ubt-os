@@ -30,6 +30,7 @@ def test_migration_is_additive_guarded_and_never_enqueues() -> None:
     assert "p_decision_id" in function
     assert "decision_idempotency_conflict" in function
     assert "action_status_changed" in function
+    assert "WHEN 'revised' THEN 'revise'" in function
 
 
 def test_rollback_refuses_revision_data_before_constraint_restore() -> None:

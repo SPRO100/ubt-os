@@ -60,7 +60,10 @@ DECLARE
     selected_action action_proposals%ROWTYPE;
     existing_approval approvals%ROWTYPE;
     selected_role TEXT;
-    decision_value TEXT := lower(btrim(p_decision));
+    decision_value TEXT := CASE lower(btrim(p_decision))
+        WHEN 'revised' THEN 'revise'
+        ELSE lower(btrim(p_decision))
+    END;
     reason_value TEXT := btrim(p_reason);
     final_status TEXT;
     approval_decision TEXT;
