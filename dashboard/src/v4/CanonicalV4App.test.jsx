@@ -41,6 +41,27 @@ describe('shell', () => {
     expect(screen.getByText('09 разделов')).toBeTruthy()
   })
 
+  it('skips the tall page-header title on Today (the brief is its own heading) but keeps it everywhere else', () => {
+    const { container: today } = renderApp({}, {}, 'today')
+    expect(today.querySelector('.v4-page-header')).toBeNull()
+
+    const { container: profit } = renderApp({}, {}, 'profit')
+    expect(profit.querySelector('.v4-page-header')).toBeTruthy()
+  })
+
+  it('shows the one compact demo-data badge when something visible is test-only, and never invents it otherwise', () => {
+    const { container: seeded } = renderApp()
+    expect(within(seeded).getByText('Демо-данные · не боевые показатели')).toBeTruthy()
+
+    // A data set with no isTestOnly=true envelope anywhere (real production
+    // shape) must not show the badge -- it is derived from the envelopes
+    // themselves, never assumed.
+    const context = testOnlyDashboard().context
+    const liveData = { context: envelope(DataState.READY, { data: context.data }) }
+    const { container: live } = render(<CanonicalV4App data={liveData} handlers={{}} initialSection="today" />)
+    expect(within(live).queryByText('Демо-данные · не боевые показатели')).toBeNull()
+  })
+
   it('switches section on click', () => {
     renderApp()
     goTo('profit')
