@@ -24,6 +24,7 @@ canonical home*. R3 had already defined `ContentCaptionProvider`,
 `ACCOUNT_EDITION` lineage stage for exactly this work. Before marking anything
 `LEGACY_ONLY`, look for the port first.
 """
+
 from __future__ import annotations
 
 import ast
@@ -272,11 +273,30 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         "never calling this mapping or AccountFleet.",
     ),
     # --- no successor designed ---
-    _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"),
-    _entry("/obsidian/append", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_append", note="operator vault tooling"),
-    _entry("/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"),
-    _entry("/accounts/parse-file", ParityStatus.LEGACY_ONLY, legacy_handler="_run_parse_file", note="operator import tooling"),
-    _entry("/accounts/delete-cascade", ParityStatus.LEGACY_ONLY, legacy_handler="_run_delete_account_cascade", note="operator maintenance tooling"),
+    _entry(
+        "/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"
+    ),
+    _entry(
+        "/obsidian/append",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_obsidian_append",
+        note="operator vault tooling",
+    ),
+    _entry(
+        "/run/obsidian-sync", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian", note="operator vault tooling"
+    ),
+    _entry(
+        "/accounts/parse-file",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_parse_file",
+        note="operator import tooling",
+    ),
+    _entry(
+        "/accounts/delete-cascade",
+        ParityStatus.LEGACY_ONLY,
+        legacy_handler="_run_delete_account_cascade",
+        note="operator maintenance tooling",
+    ),
     _entry("/metrics", ParityStatus.LEGACY_ONLY, note="scrape endpoint; the observability contract is separate"),
     _entry("/health/env", ParityStatus.LEGACY_ONLY, note="diagnostic endpoint, not part of the canonical surface"),
 )

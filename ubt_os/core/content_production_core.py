@@ -335,7 +335,7 @@ class ContentCaptionProvider(Protocol):
 class ContentStoragePort(Protocol):
     def put(self, artifact_id: str, payload: str, *, content_hash: str) -> str: ...
 
-    def delete(self, storage_ref: str) -> None: ...
+    def delete(self, storage_ref: str) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,9 +446,12 @@ class InMemoryContentStorage:
         self.objects[artifact_id] = payload
         return f"memory://content/{artifact_id}/{content_hash}"
 
-    def delete(self, storage_ref: str) -> None:
-        artifact_id = storage_ref.rsplit("/", 2)[-2]
-        self.objects.pop(artifact_id, None)
+    def delete(self, storage_ref: str) -> bool:
+        match = re.fullmatch(r"memory://content/([A-Za-z0-9._:-]{1,200})/[a-f0-9]{64}", storage_ref)
+        if match is None:
+            raise ContentProductionError(ContentErrorCode.ARTIFACT_INVALID, "storage reference is invalid")
+        artifact_id = match.group(1)
+        return self.objects.pop(artifact_id, None) is not None
 
 
 class DeterministicTextProvider:

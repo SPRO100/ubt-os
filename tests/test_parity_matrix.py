@@ -5,6 +5,7 @@ test that matters most parses the legacy server and fails when a route has no
 entry — a matrix maintained by hand would drift silently, and drift is exactly
 what a cutover checklist cannot survive.
 """
+
 from __future__ import annotations
 
 import pytest

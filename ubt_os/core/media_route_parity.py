@@ -16,6 +16,7 @@ whose port has no provider registered raises the same
 `ContentProductionError(UNKNOWN_PROVIDER)` every other unregistered port
 call in this codebase raises, never a fabricated success.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -73,6 +74,39 @@ MEDIA_ROUTE_CAPABILITY: dict[MediaRoute, Capability] = {
 
 
 @dataclass(frozen=True, slots=True)
+class MediaScope:
+    """The tenant/project boundary required by every media mutation."""
+
+    workspace_id: str
+    project_id: str
+    subproject_id: str
+
+    def __post_init__(self) -> None:
+        if not all(value.strip() for value in (self.workspace_id, self.project_id, self.subproject_id)):
+            raise ValueError("media scope identifiers are required")
+
+
+@dataclass(frozen=True, slots=True)
+class AccountEditionTarget:
+    account_id: str
+    scope: MediaScope
+
+    def __post_init__(self) -> None:
+        if not self.account_id.strip():
+            raise ValueError("account id is required")
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedStorageRef:
+    storage_ref: str
+    scope: MediaScope
+
+    def __post_init__(self) -> None:
+        if not self.storage_ref.strip():
+            raise ValueError("storage reference is required")
+
+
+@dataclass(frozen=True, slots=True)
 class MediaProviders:
     """What is actually wired for this dispatch -- every field honestly
     `Optional`. No default ever fabricates a provider that was not given."""
@@ -95,11 +129,15 @@ def media_capability_snapshot(providers: MediaProviders) -> dict[Capability, Cap
     """
     registry = IntegrationMaturityRegistry()
     if providers.caption is not None:
-        registry.declare(providers.caption.provider_key, Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA}))
+        registry.declare(
+            providers.caption.provider_key, Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA})
+        )
     if providers.tts is not None:
         registry.declare(providers.tts.provider_key, Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA}))
     if providers.video is not None:
-        registry.declare(providers.video.provider_key, Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA}))
+        registry.declare(
+            providers.video.provider_key, Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.MEDIA})
+        )
     if providers.storage is not None:
         registry.declare("content_storage", Maturity.EXPERIMENTAL, capabilities=frozenset({Capability.STORAGE}))
     return registry.capability_snapshot()
@@ -141,7 +179,9 @@ def dispatch_video_stock(
 _UNIQUALIZABLE_STAGES = frozenset({LineageStage.MASTER, LineageStage.REVISION, LineageStage.PLATFORM_VARIANT})
 
 
-def derive_account_editions(source: ContentArtifact, target_account_ids: tuple[str, ...]) -> tuple[ContentArtifact, ...]:
+def derive_account_editions(
+    source: ContentArtifact, targets: tuple[AccountEditionTarget, ...]
+) -> tuple[ContentArtifact, ...]:
     """Pure Core operation: produce one `ACCOUNT_EDITION` artifact per target
     account from an existing artifact -- the "account_edition lineage stage"
     `parity_matrix.py` names as `/video/uniqualize`'s real successor.
@@ -159,16 +199,23 @@ def derive_account_editions(source: ContentArtifact, target_account_ids: tuple[s
         raise ContentProductionError(
             ContentErrorCode.ARTIFACT_INVALID, "only a master, revision or platform variant can be uniqualized"
         )
-    if not target_account_ids:
+    if not targets:
         raise ContentProductionError(ContentErrorCode.INVALID_BLUEPRINT, "at least one target account is required")
-    if len(set(target_account_ids)) != len(target_account_ids):
+    if len({target.account_id for target in targets}) != len(targets):
         raise ContentProductionError(ContentErrorCode.INVALID_BLUEPRINT, "target accounts must be unique")
-    if any(not account_id.strip() for account_id in target_account_ids):
-        raise ContentProductionError(ContentErrorCode.INVALID_BLUEPRINT, "target account id is required")
+    source_scope = MediaScope(source.workspace_id, source.project_id, source.subproject_id)
+    if any(target.scope != source_scope for target in targets):
+        raise ContentProductionError(
+            ContentErrorCode.ARTIFACT_INVALID,
+            "target account is outside the source project scope",
+        )
 
     editions = []
-    for account_id in target_account_ids:
-        artifact_id = hashlib.sha256(f"{LineageStage.ACCOUNT_EDITION}:{source.artifact_id}:{account_id}".encode()).hexdigest()[:24]
+    for target in targets:
+        account_id = target.account_id
+        artifact_id = hashlib.sha256(
+            f"{LineageStage.ACCOUNT_EDITION}:{source.artifact_id}:{account_id}".encode()
+        ).hexdigest()[:24]
         editions.append(
             replace(
                 source,
@@ -184,12 +231,40 @@ def derive_account_editions(source: ContentArtifact, target_account_ids: tuple[s
     return tuple(editions)
 
 
-def dispatch_video_delete(providers: MediaProviders, storage_ref: str) -> None:
+def _delete_one(provider: ContentStoragePort, storage_ref: str) -> None:
+    try:
+        confirmed = provider.delete(storage_ref)
+    except ContentProductionError:
+        raise
+    except Exception as exc:
+        raise ContentProductionError(
+            ContentErrorCode.PROVIDER_UNAVAILABLE,
+            "storage deletion failed",
+            retryable=True,
+        ) from exc
+    if confirmed is not True:
+        raise ContentProductionError(ContentErrorCode.ARTIFACT_INVALID, "storage deletion was not confirmed")
+
+
+def _require_scope(actual: MediaScope, expected: MediaScope) -> None:
+    if actual != expected:
+        raise ContentProductionError(
+            ContentErrorCode.ARTIFACT_INVALID, "storage reference is outside the project scope"
+        )
+
+
+def dispatch_video_delete(providers: MediaProviders, storage_ref: ScopedStorageRef, *, scope: MediaScope) -> None:
     provider = _require(providers.storage, MediaRoute.VIDEO_DELETE)
-    provider.delete(storage_ref)
+    _require_scope(storage_ref.scope, scope)
+    _delete_one(provider, storage_ref.storage_ref)
 
 
-def dispatch_video_cleanup_expired(providers: MediaProviders, storage_refs: tuple[str, ...]) -> tuple[str, ...]:
+def dispatch_video_cleanup_expired(
+    providers: MediaProviders,
+    storage_refs: tuple[ScopedStorageRef, ...],
+    *,
+    scope: MediaScope,
+) -> tuple[str, ...]:
     """Best-effort bulk delete, matching the legacy cron's own semantics: one
     failure does not block the rest. Returns exactly the refs that were
     actually deleted -- never the full input list, so a caller cannot read a
@@ -198,8 +273,9 @@ def dispatch_video_cleanup_expired(providers: MediaProviders, storage_refs: tupl
     deleted: list[str] = []
     for ref in storage_refs:
         try:
-            provider.delete(ref)
+            _require_scope(ref.scope, scope)
+            _delete_one(provider, ref.storage_ref)
         except ContentProductionError:
             continue
-        deleted.append(ref)
+        deleted.append(ref.storage_ref)
     return tuple(deleted)
