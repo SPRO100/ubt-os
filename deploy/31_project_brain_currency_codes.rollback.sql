@@ -36,14 +36,16 @@ DECLARE
     definition TEXT;
     restored_definition TEXT;
 BEGIN
+    -- See migration 31's matching comment: named parameters mean
+    -- pg_get_function_identity_arguments() never equals a bare
+    -- "uuid, uuid, ..." string, so this matches by name and argument count.
     SELECT pg_get_functiondef(p.oid)
       INTO definition
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public'
        AND p.proname = 'record_experiment_learning_v4'
-       AND pg_get_function_identity_arguments(p.oid)
-           = 'uuid, uuid, uuid, uuid, uuid, uuid, jsonb';
+       AND p.pronargs = 7;
     IF definition IS NULL THEN
         RAISE EXCEPTION
             'record_experiment_learning_v4 must be present before rollback 31';

@@ -22,14 +22,19 @@ DECLARE
     definition TEXT;
     updated_definition TEXT;
 BEGIN
+    -- Matched by name and argument count, not a hardcoded identity-arguments
+    -- string: migration 19 names its parameters (p_event_id uuid, ...), so
+    -- pg_get_function_identity_arguments() returns "p_event_id uuid, ..."
+    -- rather than the bare "uuid, uuid, ..." an earlier version of this
+    -- guard compared against -- that never matched, so the guard fired on
+    -- every real run. There is exactly one overload of this function.
     SELECT pg_get_functiondef(p.oid)
       INTO definition
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public'
        AND p.proname = 'record_experiment_learning_v4'
-       AND pg_get_function_identity_arguments(p.oid)
-           = 'uuid, uuid, uuid, uuid, uuid, uuid, jsonb';
+       AND p.pronargs = 7;
     IF definition IS NULL THEN
         RAISE EXCEPTION
             'record_experiment_learning_v4 must be present before migration 31';

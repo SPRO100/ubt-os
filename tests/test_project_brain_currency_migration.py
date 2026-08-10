@@ -177,9 +177,14 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
                 connection.execute(ROLLBACK.read_text(encoding="utf-8"))
             connection.rollback()
 
+            # experiment_learning_events, knowledge_items and knowledge_sources
+            # are migration 19's own append-only tables (a BEFORE UPDATE OR
+            # DELETE trigger unconditionally rejects both) -- by design, once
+            # a USDT record lands there it can never be edited or deleted, only
+            # TRUNCATEd (a fixture reset, not a code path migration 31 or real
+            # usage relies on). DELETE would raise "is append-only" here.
             connection.execute(
-                "DELETE FROM experiment_learning_events WHERE id=%s",
-                (EXPERIMENT_ID,),
+                "TRUNCATE experiment_learning_events, knowledge_items, knowledge_sources CASCADE"
             )
             connection.execute(
                 "DELETE FROM learning_runs WHERE id = ANY(%s::uuid[])",
@@ -190,23 +195,22 @@ def test_project_brain_currency_migration_accepts_usdt_and_guarded_rollback() ->
                 (list(LEARNING_JOB_IDS),),
             )
             connection.execute(
-                "DELETE FROM knowledge_items WHERE id=%s",
-                (EXPERIMENT_ITEM_ID,),
-            )
-            connection.execute(
-                "DELETE FROM knowledge_sources WHERE id=%s",
-                (EXPERIMENT_SOURCE_ID,),
-            )
-            connection.execute(
                 "DELETE FROM workspace_learning_settings WHERE workspace_id=%s",
                 (WORKSPACE_ID,),
             )
+            # The rollback's function_restore step does CREATE OR REPLACE
+            # FUNCTION, which service_role (least-privilege, no schema-level
+            # CREATE on public -- matching real RLS grants) cannot run;
+            # migrations/rollbacks are always applied by the privileged
+            # connection role, never the app role, so drop back to it here.
+            connection.execute("RESET ROLE")
             connection.execute(ROLLBACK.read_text(encoding="utf-8"))
             assert connection.execute(
                 "SELECT character_maximum_length FROM information_schema.columns "
                 "WHERE table_schema='public' AND table_name='workspace_learning_settings' "
                 "AND column_name='currency'",
             ).fetchone() == (3,)
+            connection.execute("SET ROLE service_role")
 
             with pytest.raises(psycopg.Error, match="experiment learning values are invalid"):
                 connection.execute(
