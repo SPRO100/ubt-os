@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updatedAtUtc": "2026-08-09T00:00:00Z",
+  "updatedAtUtc": "2026-08-10T08:00:00Z",
   "currentMilestone": "R6",
   "milestoneStatus": "complete",
   "ralphPhase": "lean_core_compact_loop",
@@ -9,12 +9,12 @@
   "modeNote": "Owner-authorized. Compact loop: self-review plus one independent review for non-trivial changes; no standing three-auditor pass and no completion report per block. R6 is the last registered milestone and it is complete; the blocks in mergedBlocks are Lean Core work on top of it, prioritized against the parity matrix rather than numbered milestones. The earlier stop-before-R7 rule no longer applies.",
   "branch": "codex/repository-first-core",
   "baseSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
-  "integrationSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
-  "implementationSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
-  "evidenceHeadSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
+  "integrationSha": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683",
+  "implementationSha": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683",
+  "evidenceHeadSha": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683",
   "documentationHeadSha": "23a3b6decd01978c44dacc2ce481121736224afa",
   "implementationShaNote": "PRs #98-#125 as previously recorded, plus PR #127 (Strategy Lab / Project Thread kind switching wired into V4Root -- the UI's threadKind was hardcoded to strategy_lab even though the Project Thread Core path (PR #114) and the receiving screen's kind-aware rendering both already existed; ARL-0118). PR #118 is a separate, owner-opened PR from codex/repository-first-core into main -- not created by or acted on by this session. #103-#127 merged on owner-authorized departure from the CI gate (ARL-0107); full local verification stood in for each (a real running PostgreSQL 16 for Python-touching PRs, vitest/eslint/build for dashboard-only ones like #127). #97-#102 merged with normal green CI.",
-  "lastVerifiedSha": "999ff8e697db85c21b876eda716e5e3175eea6eb",
+  "lastVerifiedSha": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683",
   "pullRequest": {
     "number": 76,
     "url": "https://github.com/SPRO100/ubt-os/pull/76",
@@ -93,7 +93,13 @@
     {"block": "Reconcile execution state with PRs #120-#123; record ARL-0114-0116; close C11", "pr": 124, "merge": "48ffb375c2bd71d5f660ab395726f53c6bd62c86"},
     {"block": "C7 closed: real-execution tests for the remaining 12 migration/rollback scripts; found and fixed a genuine ambiguous-column-reference bug blocking every phase8 rollback", "pr": 125, "merge": "8ac183b77ab49345036a298f36b430cefada2729"},
     {"block": "Reconcile execution state with PR #125; record ARL-0117; correct V4-C07-001", "pr": 126, "merge": "87546e9a4ef34a76aa295a2bc3c14cadac9b4f48"},
-    {"block": "C10: Strategy Lab / Project Thread kind switching wired into V4Root (threadKind = scope ? project_thread : strategy_lab)", "pr": 127, "merge": "999ff8e697db85c21b876eda716e5e3175eea6eb"}
+    {"block": "C10: Strategy Lab / Project Thread kind switching wired into V4Root (threadKind = scope ? project_thread : strategy_lab)", "pr": 127, "merge": "999ff8e697db85c21b876eda716e5e3175eea6eb"},
+    {"block": "Reconcile Lean Core evidence and environment inventory", "pr": 129, "merge": "41fafaa64c938f77564f0d5866fbd758a17f38f8"},
+    {"block": "C11 environment inventory false-positive remediation", "pr": 131, "merge": "b9f124a5c138c8af06c6672e2194625ed6519486"},
+    {"block": "R2 Project Brain CurrencyCode migration and guarded rollback", "pr": 132, "merge": "1c8e87f5f0a668e03e6832c8dcc2f3c4e2bf2bda"},
+    {"block": "Account Health legacy-risk parity", "pr": 133, "merge": "1c5d79219412004ac454a7e4e61445569a9bf0ab"},
+    {"block": "Canonical media parity landing, explicitly PARTIAL", "pr": 134, "merge": "b3ff2da08b4a7d8825fad1623784e71d268f8c02"},
+    {"block": "Authoritative media account/storage scope resolution", "pr": 136, "merge": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683"}
   ],
   "e1Exclusions": [
     "R11 SaaS Productization",
@@ -102,10 +108,10 @@
     "external resources, credentials, providers, publications or feature flags"
   ],
   "testStatus": {
-    "localSuite": "1270 passed, 0 skipped at 8ac183b (with RLS_TEST_DATABASE_URL pointed at a real local PostgreSQL 16 this session started in its own sandbox); no pre-existing environment-only failure reproduced once dev dependencies were fully installed",
+    "localSuite": "At c1c6b72: 1262 passed, 67 skipped, 3 environment-blocked failures because RLS_TEST_DATABASE_URL is absent; targeted media scope suite 70 passed",
     "localToolchain": "ruff, mypy (156 source files; one pre-existing unrelated yaml stub note), bandit (-ll, exit 0), the committed-secret-scan CLI, and git diff --check all pass at 8ac183b (last Python-touching PR); dashboard verified independently at 999ff8e (PR #127, dashboard-only): 191 vitest tests (was 190), eslint, and npm run build all clean; dashboard-static/ rebuilt and confirmed byte-identical -- Dashboard V4 stays dead-code-eliminated from the default production bundle while VITE_DASHBOARD_V4 is unset",
     "localEnvironmentNote": "This session's sandbox had no dev dependencies installed at all; installed deploy/requirements-dev.txt in full except telethon/pyrogram. Also started a local PostgreSQL 16 server to run every Postgres-integration test for real. dashboard-static/ rebuilt after every dashboard change, confirmed unchanged for the C10 blocks (#111-#114): Dashboard V4 stays dead-code-eliminated from the default production bundle while VITE_DASHBOARD_V4 is unset, matching C10's own 'disabled flags stay disabled' rule -- verified this deliberately with a temporary marker-string build experiment rather than assumed.",
-    "lastIntegrationMergeCi": "PR #102 (ff972f8): 6/6 GitHub Actions checks completed successfully on the exact head commit before merge — the last PR merged under a normal green CI gate. Starting with PR #103, Actions began rejecting every job at duration_ms=0, consistent with this private Free-tier repo's included Actions minutes being exhausted mid-session. Still exhausted through PR #127. PRs #103-#127 merged on owner-authorized departure (ARL-0107) with full local verification standing in; PR #104 records the departure itself in the narrative log."
+    "lastIntegrationMergeCi": "At c1c6b72, GitHub Actions runs 31367204894 and 31367200312 failed before steps because of the account billing/spending-limit blocker; no green CI claim is made."
   },
   "independentAuditStatus": {
     "model": "lean_core_single_reviewer_for_non_trivial_changes",
@@ -156,21 +162,22 @@
     "note": "Not claimed. Server-enforced protection remains optional hardening and requires a separate owner decision."
   },
   "currentReconciliation": {
-    "integrationHead": "23a3b6decd01978c44dacc2ce481121736224afa",
+    "integrationHead": "c1c6b72c6b554e41d6ec9ed120f9e5efce516683",
     "source": "GitHub remote codex/repository-first-core",
     "status": "PARTIAL/BLOCKED",
     "ci": {
-      "push": "https://github.com/SPRO100/ubt-os/actions/runs/31249296617",
-      "pullRequest": "https://github.com/SPRO100/ubt-os/actions/runs/31249297842",
-      "result": "FAILURE; test/security/dashboard jobs ended without steps while Actions quota is exhausted"
+      "push": "https://github.com/SPRO100/ubt-os/actions/runs/31367204894",
+      "pullRequest": "https://github.com/SPRO100/ubt-os/actions/runs/31367200312",
+      "result": "FAILURE before steps; account billing/spending-limit blocker; not green evidence"
     },
     "evidenceBoundary": "Historical component SHAs and local verification do not prove the current integration HEAD."
   },
   "openFindings": [
     "R6 report and manifest are now reconciled as PARTIAL/BLOCKED; visual-source acceptance and durable runtime persistence remain unpassed.",
     "C7/C10/C11 Lean Core blocks have log/state records but no dedicated milestone evidence manifests or locked registry entries.",
-    "The current integration push and PR CI are red because GitHub Actions jobs terminate without steps while the repository quota is exhausted.",
-    "C11 environment inventory now requires a separate deploy/workflow name scan; values remain out of scope."
+    "The current integration push and PR CI are red before steps because GitHub Actions is blocked by account billing/spending-limit state.",
+    "PostgreSQL 16 integration is not executable in the current workspace: no PostgreSQL/Docker and no RLS_TEST_DATABASE_URL.",
+    "Canonical media routes remain PARTIAL: HTTP handlers are not wired end-to-end and substantive account-edition uniqueness is not claimed."
   ],
   "ownerDecisionsPending": [
     "The parity matrix marks the media pipeline (/video/*, /caption, /tts) LEGACY_ONLY, meaning it retires with the legacy server. That is an assumption made while building the matrix, not an owner decision.",
@@ -196,8 +203,8 @@
   ],
   "nextStep": "Owner directed sequential Lean Core work through C7/C8/C9/C10, then extended standing authorization to engineering judgment generally, then directed reaching C11, then directed continuing through the remaining items in order ('продолжай доделывать по очереди'), then -- after every one of those items closed -- directed not to stop ('продолжай делать до конца, зачем ты останавливаешься'). Closed: all four C10 items (PRs #111-#114); C11 (Cutover and Handover) repository scope in full (PRs #116/#119/#121/#122/#123, ARL-0112-0116); C7's real-execution-tests item (PR #125, ARL-0117, which found and fixed a genuine ambiguous-column-reference bug blocking every Phase 8 rollback); and, on continued instruction, C10's last named follow-up -- Strategy Lab actually switching to a Project Thread once a project resolves (PR #127, ARL-0118), the one deferredTasks item that was both concrete and repository-buildable without a new product decision. What remains open now is exclusively owner-gated or Runtime-gated: C7's metric/event-taxonomy item stays surfaced as a question, not built, for lack of a taxonomy to ground one in; Project Brain's gaps/conflicts/brainRuns need a backend concept that doesn't exist yet, which is a product decision, not a wiring gap; C8/C9 calendars and budget-breach automatic actions are unbuilt by explicit owner decision; Dashboard V4 visual acceptance needs raster sources this repository has never had; everything else in deferredTasks needs a deployed release candidate or Runtime authorization a repository-only session cannot supply on its own.",
   "blockers": [
-    "Do not merge PR #118 into main: mainMergeAuthorized is false and the PR is not Draft.",
-    "Exact-head CI is not green on 23a3b6decd01978c44dacc2ce481121736224afa.",
+    "Do not merge PR #118 into main: mainMergeAuthorized is false; PR #118 is Draft.",
+    "Exact-head CI is not green on c1c6b72c6b554e41d6ec9ed120f9e5efce516683.",
     "Runtime E2/E3/E4 and production readiness remain blocked by the Deferred Infrastructure Register."
   ],
   "productionReadiness": "NO-GO"
