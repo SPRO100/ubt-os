@@ -249,11 +249,29 @@
  * (CanonicalV4App.jsx computes this from the same envelopes the cards
  * render, never a guess) -- real partial/unavailable/error states stay
  * exactly as visible as before, per-card, unaffected by this. */
+/* Quieter than a status pill on purpose -- it must stay legible without
+ * competing with the project/period/goal it sits beside. Muted text with a
+ * small amber dot carries the honesty signal; a loud bold amber block would
+ * read as more important than the actual project context around it. */
 .v4-pill--demo {
-  background: rgba(240, 165, 60, 0.12);
-  border-color: rgba(240, 165, 60, 0.4);
-  color: var(--v4-warn);
-  font-weight: 600;
+  align-items: center;
+  background: rgba(240, 165, 60, 0.07);
+  border-color: rgba(240, 165, 60, 0.28);
+  color: var(--v4-muted);
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 500;
+  gap: 0.35rem;
+  padding: 0.15rem 0.6rem 0.15rem 0.5rem;
+}
+
+.v4-pill--demo::before {
+  background: var(--v4-warn);
+  border-radius: 999px;
+  content: '';
+  flex-shrink: 0;
+  height: 0.4rem;
+  width: 0.4rem;
 }
 
 /* Disabled and says why -- no settings screen exists yet, so this must not
@@ -379,15 +397,13 @@
   overflow: hidden;
 }
 
-.v4-today__bottom .v4-card > :last-child,
-.v4-today__side .v4-card > :last-child {
+.v4-today__bottom .v4-card > :last-child {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-.v4-today__bottom .v4-card > :last-child::-webkit-scrollbar,
-.v4-today__side .v4-card > :last-child::-webkit-scrollbar {
+.v4-today__bottom .v4-card > :last-child::-webkit-scrollbar {
   display: none;
 }
 
@@ -414,6 +430,20 @@
   right: 1rem;
   top: 0;
 }
+
+/* Each card gets its own accent (top edge + title icon), reusing the same
+ * icon name already passed to Card -- so the bottom row and right rail read
+ * as distinct objects with their own identity, not five copies of the same
+ * gray-blue panel. Never used to encode state; purely which card this is. */
+.v4-card[data-tone='attention']::before { background: linear-gradient(90deg, rgba(111, 139, 255, 0.6), transparent 70%); }
+.v4-card[data-tone='alerts']::before { background: linear-gradient(90deg, rgba(240, 165, 60, 0.55), transparent 70%); }
+.v4-card[data-tone='kpi']::before { background: linear-gradient(90deg, rgba(111, 139, 255, 0.6), transparent 70%); }
+.v4-card[data-tone='evidence']::before { background: linear-gradient(90deg, rgba(95, 209, 197, 0.55), transparent 70%); }
+.v4-card[data-tone='audit']::before { background: linear-gradient(90deg, rgba(155, 107, 255, 0.6), transparent 70%); }
+
+.v4-card[data-tone='alerts'] .v4-card__title-icon { color: var(--v4-warn); }
+.v4-card[data-tone='evidence'] .v4-card__title-icon { color: #5fd1c5; }
+.v4-card[data-tone='audit'] .v4-card__title-icon { color: var(--v4-accent-violet); }
 
 .v4-card:hover {
   border-color: var(--v4-border-strong);
@@ -507,10 +537,11 @@
 /* A key number -- one of the few things earning its own glow, alongside the
  * sidebar's active item and the brief/recommendation surfaces. */
 .v4-stat__value {
-  font-size: 1.65rem;
-  font-weight: 700;
+  color: #ffffff;
+  font-size: 1.8rem;
+  font-weight: 750;
   letter-spacing: -0.02em;
-  text-shadow: 0 0 24px rgba(111, 139, 255, 0.45);
+  text-shadow: 0 0 26px rgba(111, 139, 255, 0.5);
 }
 
 .v4-stat__delta {
@@ -591,33 +622,34 @@
 
 /* --- right rail: bigger rows, a large severity glyph, a colored left edge -- */
 
-/* Bounded like the bottom row's own cards (same reasoning: a card that
- * would overflow scrolls internally, so enlarging these rows can never push
- * the bottom KPI/Evidence/Audit row off a 960px screen). Two cards at 296px
- * plus the 1rem gap between them stay safely under the brief's own height,
- * so this column never grows the shared grid row past what the brief
- * already sets. */
+/* Unlike the bottom row, these must never hide content behind an internal
+ * scrollbar -- every waiting decision and every risk alert has to actually
+ * be readable. So: no fixed height, no clipping. Compact padding/gaps keep
+ * two items comfortably inside the brief's own height in the common case;
+ * if a real workload needs more room than that, the page scrolls -- an
+ * honest trade the bottom row's bounded KPI/Evidence/Audit cards don't need
+ * to make, since summaries there are inherently capped in size. */
 .v4-today__side .v4-card {
-  gap: 0.85rem;
-  grid-template-rows: auto 1fr;
-  height: 296px;
-  overflow: hidden;
-  padding: 1.15rem;
+  gap: 0.65rem;
+  padding: 0.95rem 1rem;
 }
 
-.v4-today__side .v4-list { gap: 0.65rem; }
+.v4-today__side .v4-list { gap: 0.5rem; }
+.v4-today__side .v4-card__header { padding-bottom: 0.5rem; }
+.v4-today__side .v4-decisions { gap: 0.4rem; margin-top: 0.1rem; }
 
 .v4-row--attention,
 .v4-row--alert {
   align-items: flex-start;
-  padding: 0.8rem 0.9rem;
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
 }
 
 .v4-severity-icon {
   flex-shrink: 0;
-  height: 1.6rem;
+  height: 1.3rem;
   margin-top: 0.05rem;
-  width: 1.6rem;
+  width: 1.3rem;
 }
 
 .v4-severity-icon--danger { color: var(--v4-danger); }
@@ -628,8 +660,8 @@
  * above -- the severity reads before the text does. */
 .v4-row--alert {
   border-left-width: 3px;
-  padding-left: calc(0.9rem - 2px);
-  padding-right: 4.4rem;
+  padding-left: calc(0.75rem - 2px);
+  padding-right: 4.2rem;
   position: relative;
 }
 
@@ -650,23 +682,47 @@
  * can never wrap onto its own line and push the row wider. */
 .v4-row__delivery {
   color: var(--v4-muted);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   letter-spacing: 0.03em;
   position: absolute;
-  right: 0.9rem;
+  right: 0.75rem;
   text-transform: uppercase;
-  top: 0.85rem;
+  top: 0.6rem;
 }
 
 /* --- evidence / audit: icon + badge treatment, not bare text lines ------- */
 
 .v4-row--evidence { align-items: center; }
 
+/* A small colored source badge, not a bare glyph -- reads as "this came
+ * from somewhere specific", matching the evidence chips already used
+ * elsewhere on the page. */
 .v4-row--evidence .v4-card__title-icon {
-  color: var(--v4-muted);
-  height: 1.3rem;
-  width: 1.3rem;
+  background: rgba(95, 209, 197, 0.14);
+  border-radius: 8px;
+  color: #5fd1c5;
+  height: 1.6rem;
+  padding: 0.3rem;
+  width: 1.6rem;
+}
+
+/* A connecting rail behind the dots, not just isolated markers -- audit is
+ * a sequence of events and should read as one continuous timeline. The line
+ * sits behind each row's own (near-opaque) background, so it only shows
+ * through the gaps between entries. */
+.v4-list--timeline {
+  position: relative;
+}
+
+.v4-list--timeline::before {
+  background: var(--v4-border);
+  bottom: 0.2rem;
+  content: '';
+  left: 1.1rem;
+  position: absolute;
+  top: 0.2rem;
+  width: 1px;
 }
 
 /* A small timeline marker per entry -- audit is a sequence of events, and
@@ -851,8 +907,8 @@
   padding: 1.05rem;
   /* The central, dominant block -- a strong ambient cobalt/violet halo, one
    * of only a handful of elements this palette lets glow at all. */
-  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 36px 86px -20px rgba(111, 139, 255, 0.48), 0 0 120px -26px rgba(155, 107,
-        255, 0.36);
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 40px 96px -18px rgba(111, 139, 255, 0.54), 0 0 140px -22px rgba(155, 107,
+        255, 0.42);
 }
 
 .v4-brief__header {
@@ -913,7 +969,7 @@
   /* A distinct raised surface, one visual step above the brief card around
    * it -- its own glow, not just a border, so the eye reads it as the page's
    * single most important object. */
-  box-shadow: 0 24px 58px -18px rgba(111, 139, 255, 0.46), 0 0 52px -16px rgba(155, 107, 255, 0.32);
+  box-shadow: 0 26px 64px -16px rgba(111, 139, 255, 0.52), 0 0 60px -14px rgba(155, 107, 255, 0.38);
 }
 
 .v4-recommendation::before {
@@ -946,7 +1002,11 @@
 /* Confidence is neither a health nor a risk signal, so the ring stays in
  * the neutral accent -- never green/amber/red, which this palette reserves
  * for healthy-or-approve, caution-or-edit and reject-or-high-risk only. */
-.v4-gauge { height: 3.3rem; width: 3.3rem; }
+.v4-gauge {
+  filter: drop-shadow(0 0 10px rgba(111, 139, 255, 0.4));
+  height: 4rem;
+  width: 4rem;
+}
 
 .v4-gauge__track {
   fill: none;
@@ -963,17 +1023,17 @@
 
 .v4-gauge__text {
   fill: var(--v4-text);
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   font-weight: 700;
 }
 
 /* The single largest headline on the page -- the recommendation is the
  * thing the whole screen exists to surface. */
 .v4-recommendation__headline {
-  font-size: 1.85rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.22;
+  font-size: 2.1rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.16;
   margin: 0;
 }
 
@@ -997,18 +1057,18 @@
 
 .v4-recommendation__facets {
   display: grid;
-  gap: 0.85rem;
+  gap: 0.65rem;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Four distinct blocks, not one wrapped list with faint dividers -- each
+ * facet is its own small raised surface so "Почему / Эффект / Стоимость /
+ * Риск" reads at a glance as four separate answers, not one paragraph. */
 .v4-facet {
-  border-right: 1px solid rgba(131, 156, 255, 0.14);
-  padding-right: 0.85rem;
-}
-
-.v4-facet:last-child {
-  border-right: none;
-  padding-right: 0;
+  background: rgba(15, 24, 56, 0.55);
+  border: 1px solid rgba(131, 156, 255, 0.16);
+  border-radius: 10px;
+  padding: 0.7rem 0.75rem;
 }
 
 .v4-facet__label {

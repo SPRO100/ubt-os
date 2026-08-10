@@ -248,7 +248,7 @@ export default function Today({
               const items = (data && data.items) || []
               if (!items.length) return <Empty>Записей нет.</Empty>
               return (
-                <ol className="v4-list">
+                <ol className="v4-list v4-list--timeline">
                   {items.map(entry => (
                     <li key={`${entry.occurred_at}:${entry.event}`} className="v4-row v4-row--audit">
                       <div style={{ display: 'grid', gap: '0.15rem' }}>
