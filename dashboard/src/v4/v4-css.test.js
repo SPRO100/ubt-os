@@ -81,10 +81,10 @@ describe('Dashboard V4 CSS: full-bleed desktop composition', () => {
     expect(source).toContain('grid-template-columns: 205px minmax(0, 1fr);')
   })
 
-  it('gives the brief roughly 2x the width of the side column (2fr vs 1fr)', () => {
+  it('fixes the side column near 390px and lets the brief claim the rest', () => {
     const match = source.match(/\.v4-today \{([\s\S]*?)\}/)
     expect(match).toBeTruthy()
-    expect(match[1]).toContain('minmax(0, 2fr) minmax(21rem, 1fr)')
+    expect(match[1]).toContain('minmax(0, 1fr) 390px')
   })
 
   it('keeps the main content unconstrained by a max-width cap', () => {

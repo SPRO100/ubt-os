@@ -10,14 +10,32 @@ import { DataState, RUSSIAN_STATE_LABELS } from './contracts'
 export function StateBlock({ state, reason = null, uncertainty = [], testOnly = false, children = null }) {
   // "Clean" means genuinely live and unqualified -- no seeded-data banner, no
   // named uncertainty. Only this case may ever show a success indicator: a
-  // ready render that also carries testOnly or uncertainty falls through to
-  // the general branch below and gets the same neutral "i" icon every other
+  // ready render that also carries named uncertainty falls through to the
+  // general branch below and gets the same neutral "i" icon every other
   // caveated state gets, never the checkmark, so a viewer can never read
-  // "confirmed good" next to "this is not real data" / "this figure is
-  // uncertain" (see v4.css's `.v4-state--clean` vs `.v4-state[data-state]`).
-  if (state === DataState.READY && !testOnly && uncertainty.length === 0) {
+  // "confirmed good" next to "this figure is uncertain" (see v4.css's
+  // `.v4-state--clean` vs `.v4-state[data-state]`).
+  const unqualifiedReady = state === DataState.READY && uncertainty.length === 0
+  if (unqualifiedReady && !testOnly) {
     return (
       <div className="v4-state v4-state--clean" data-state="ready" data-clean="true">
+        {children}
+      </div>
+    )
+  }
+  // Seeded but otherwise unqualified: no per-card "Данные полные" label and
+  // no repeated amber banner -- the one honest, page-level "this screen is
+  // showing demo data" signal (Shell.jsx's context-bar badge, driven by the
+  // same isTestOnly flags) already covers it, so eight further repetitions
+  // are noise, not honesty. Never the checkmark though: `--quiet` has no
+  // `::before` at all, unlike `--clean`'s `✓` -- this must never be read as
+  // "verified", only as "nothing extra to add here". A test-only card that
+  // also carries real uncertainty still gets the full banner below: seeded
+  // data with an unresolved caveat (e.g. mixed currency) is not the same
+  // claim as seeded-and-otherwise-fine.
+  if (unqualifiedReady && testOnly) {
+    return (
+      <div className="v4-state v4-state--quiet" data-state="ready" data-test-only-quiet="true">
         {children}
       </div>
     )
