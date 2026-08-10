@@ -1,11 +1,18 @@
 """Database boundary for Telegram V2, reporting and Dashboard V3."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from ubt_os.api.errors import ApiProblem
+from ubt_os.api.orchestrator_contracts import C1_ACTION_TYPES
+from ubt_os.core.alerts_core import AlertCore, AlertKind, AlertSeverity
+from ubt_os.core.today_read_model import (
+    TodayAlertObservation,
+    TodayReadModel,
+    build_today_read_model,
+)
 from ubt_os.services.job_errors import sanitize_job_error_summary
 
 
@@ -291,6 +298,219 @@ class Phase8Store:
             trace_id=trace_id,
         )
         return self._object(row, "snapshot")
+
+    @staticmethod
+    def _today_timestamp(value: Any) -> datetime | None:
+        if isinstance(value, datetime):
+            return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        if not isinstance(value, str) or not value.strip():
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+    @staticmethod
+    def _today_alert_observation(
+        row: dict[str, Any],
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+    ) -> TodayAlertObservation | None:
+        """Adapt a persisted alert only after passing it through AlertCore."""
+        if (
+            str(row.get("workspace_id") or "") != str(workspace_id)
+            or str(row.get("project_id") or "") != str(project_id)
+        ):
+            return None
+        alert_id = Phase8Store._today_uuid(row.get("id"))
+        if alert_id is None:
+            return None
+        try:
+            kind = AlertKind(str(row.get("reason_code") or ""))
+            severity = AlertSeverity(str(row.get("severity") or ""))
+            alert = AlertCore().build(
+                kind=kind,
+                severity=severity,
+                workspace_id=str(workspace_id),
+                project_id=str(project_id),
+                reason=str(row.get("message") or ""),
+                detail=str(row.get("cause") or ""),
+            )
+        except (TypeError, ValueError):
+            return None
+        occurred_at = Phase8Store._today_timestamp(row.get("created_at"))
+        status = str(row.get("status") or "")
+        if not alert_id or status not in {"open", "acknowledged"} or occurred_at is None:
+            return None
+        return TodayAlertObservation(
+            alert_id=alert_id,
+            alert=alert,
+            status=status,
+            occurred_at=occurred_at,
+        )
+
+    @staticmethod
+    def _today_uuid(value: Any) -> str | None:
+        try:
+            return str(UUID(str(value)))
+        except (TypeError, ValueError):
+            return None
+
+    async def project_today(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        auth_user_id: str,
+        trace_id: str,
+    ) -> TodayReadModel:
+        """Read one project without turning missing data into a green state."""
+        if not auth_user_id.strip():
+            raise ApiProblem(401, "dashboard_session_required", "Dashboard session is required")
+        project_rows = await self._data_client.rows(
+            "projects",
+            [
+                ("select", "id,workspace_id"),
+                ("id", f"eq.{project_id}"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("limit", "1"),
+            ],
+            trace_id=trace_id,
+        )
+        if (
+            len(project_rows) != 1
+            or str(project_rows[0].get("id") or "") != str(project_id)
+            or str(project_rows[0].get("workspace_id") or "") != str(workspace_id)
+        ):
+            raise ApiProblem(
+                404,
+                "project_scope_not_found",
+                "Project is not available in this workspace",
+            )
+
+        try:
+            action_rows = await self._data_client.rows(
+                "action_proposals",
+                [
+                    (
+                        "select",
+                        "id,workspace_id,project_id,action_type,intent,status,"
+                        "risk_score,policy_decision,created_at",
+                    ),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("project_id", f"eq.{project_id}"),
+                    ("status", "in.(needs_approval,approved,queued,running)"),
+                    ("order", "created_at.desc,id.desc"),
+                    ("limit", "50"),
+                ],
+                trace_id=trace_id,
+            )
+            recommendation_source_available = True
+        except ApiProblem:
+            action_rows = []
+            recommendation_source_available = False
+        try:
+            alert_rows = await self._data_client.rows(
+                "alerts",
+                [
+                    (
+                        "select",
+                        "id,workspace_id,project_id,severity,reason_code,message,cause,status,created_at",
+                    ),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("project_id", f"eq.{project_id}"),
+                    ("status", "in.(open,acknowledged)"),
+                    ("order", "created_at.desc,id.desc"),
+                    ("limit", "50"),
+                ],
+                trace_id=trace_id,
+            )
+            alerts_source_available = True
+        except ApiProblem:
+            alert_rows = []
+            alerts_source_available = False
+        try:
+            audit_rows = await self._data_client.rows(
+                "audit_events",
+                [
+                    (
+                        "select",
+                        "id,workspace_id,project_id,event_type,actor_type,actor_id,"
+                        "explanation,created_at",
+                    ),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("project_id", f"eq.{project_id}"),
+                    ("order", "created_at.desc,id.desc"),
+                    ("limit", "50"),
+                ],
+                trace_id=trace_id,
+            )
+            decision_audit_source_available = True
+        except ApiProblem:
+            audit_rows = []
+            decision_audit_source_available = False
+        observations = tuple(
+            observation
+            for row in alert_rows
+            if (observation := self._today_alert_observation(
+                row,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            ))
+            is not None
+        )
+        # ``audit_events.created_at`` is the durable event occurrence time;
+        # the API contract calls it ``occurred_at`` and never substitutes the
+        # current clock or an action's updated_at.
+        normalized_audit = [
+            {**row, "occurred_at": row.get("created_at")}
+            for row in audit_rows
+        ]
+        audit_source_has_valid_rows = any(
+            self._today_uuid(row.get("id")) is not None
+            and str(row.get("workspace_id") or "") == str(workspace_id)
+            and str(row.get("project_id") or "") == str(project_id)
+            and all(str(row.get(field) or "").strip() for field in (
+                    "event_type",
+                    "actor_type",
+                    "actor_id",
+                    "explanation",
+                ))
+            and self._today_timestamp(row.get("created_at")) is not None
+            for row in audit_rows
+        )
+        return build_today_read_model(
+            workspace_id=str(workspace_id),
+            project_id=str(project_id),
+            action_rows=(
+                {
+                    **row,
+                    "id": self._today_uuid(row.get("id")) or "",
+                    "created_at": self._today_timestamp(row.get("created_at")),
+                }
+                for row in action_rows
+            ),
+            alert_observations=observations,
+            audit_rows=(
+                {
+                    **row,
+                    "id": self._today_uuid(row.get("id")) or "",
+                    "occurred_at": self._today_timestamp(row.get("occurred_at")),
+                }
+                for row in normalized_audit
+            ),
+            # project.propose/project.create are intentionally workspace-scoped
+            # in migration 26 and therefore cannot leak into a project view.
+            allowed_action_types=C1_ACTION_TYPES - {"project.propose", "project.create"},
+            recommendation_source_available=recommendation_source_available,
+            alerts_source_available=alerts_source_available and (not alert_rows or len(observations) == len(alert_rows)),
+            decision_audit_source_available=(
+                decision_audit_source_available
+                and (not audit_rows or audit_source_has_valid_rows)
+            ),
+        )
 
     async def project_360(
         self,
