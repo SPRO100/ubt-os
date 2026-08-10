@@ -1,21 +1,23 @@
 {
   "schema": "ubt-os-claude-handoff-1",
   "repository": "SPRO100/ubt-os",
-  "branch": "codex/r06-control-surfaces-core",
-  "head_sha": "1a2abcfde36cecd334bd929b86bd9b40abdfb723",
+  "branch": "codex/repository-first-core",
+  "head_sha": "23a3b6decd01978c44dacc2ce481121736224afa",
+  "reconciliation_branch": "codex/reconciliation-evidence",
   "component_implementation_sha": "b92f188a86abe6f7bcbbbe0db452d44b4a9cf3a2",
   "base_integration_sha": "cf348f2956c1057c65e9353457454cd5a862e572",
   "pull_request": {
-    "number": 76,
-    "url": "https://github.com/SPRO100/ubt-os/pull/76",
+    "number": 118,
+    "url": "https://github.com/SPRO100/ubt-os/pull/118",
     "state": "OPEN",
-    "draft": true,
-    "base": "codex/repository-first-core"
+    "draft": false,
+    "base": "main",
+    "merge_prohibited": true
   },
   "ci": {
-    "push": "https://github.com/SPRO100/ubt-os/actions/runs/30933139789",
-    "pull_request": "https://github.com/SPRO100/ubt-os/actions/runs/30933142754",
-    "result": "success"
+    "push": "https://github.com/SPRO100/ubt-os/actions/runs/31249296617",
+    "pull_request": "https://github.com/SPRO100/ubt-os/actions/runs/31249297842",
+    "result": "failure_without_steps_quota_exhausted"
   },
   "phase": {
     "milestone": "R6",
@@ -24,7 +26,7 @@
     "e3": "PENDING",
     "e4": "PENDING",
     "production_readiness": "NO-GO",
-    "next_milestone": "R7_BLOCKED"
+    "next_milestone": "reconciliation_required_before_next_milestone"
   },
   "blocked_criteria": [
     "R6-AC-08",
@@ -44,7 +46,9 @@
     "docs/governance/autonomous-ralph-loop-protocol.md",
     "docs/governance/autonomous-execution-state.json",
     "docs/completion/R6-completion-report.md",
-    "docs/completion/evidence/R6/manifest.json"
+    "docs/completion/evidence/R6/manifest.json",
+    "docs/runbooks/operator.md",
+    "tests/test_reconciliation_evidence.py"
   ],
   "prohibited": [
     "main merge",

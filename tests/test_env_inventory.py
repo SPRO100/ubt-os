@@ -5,6 +5,7 @@ tests run the AST scanner against the real repository, so a future PR that
 reads a new env var without declaring it (or declares one that gets deleted
 from the code) fails CI instead of silently drifting.
 """
+
 from __future__ import annotations
 
 import ast
@@ -15,6 +16,8 @@ from ubt_os.core.env_inventory import (
     _environ_aliases,
     _referenced_in_tree,
     declared_env_names,
+    operational_env_inventory,
+    operational_env_names,
     referenced_env_names,
     undeclared_env_vars,
     unreferenced_declared_vars,
@@ -87,9 +90,7 @@ def test_env_flag_helper_call_is_referenced() -> None:
 
 
 def test_list_literal_of_names_counts_only_alongside_a_real_env_access() -> None:
-    with_access = ast.parse(
-        'import os\nkeys = ["LIST_VAR_ONE", "LIST_VAR_TWO"]\nos.environ.get("ANCHOR_VAR")\n'
-    )
+    with_access = ast.parse('import os\nkeys = ["LIST_VAR_ONE", "LIST_VAR_TWO"]\nos.environ.get("ANCHOR_VAR")\n')
     assert {"LIST_VAR_ONE", "LIST_VAR_TWO"} <= _referenced_in_tree(with_access)
 
     without_access = ast.parse('keys = ["LIST_VAR_ONE", "LIST_VAR_TWO"]\n')
@@ -152,12 +153,8 @@ def test_undeclared_and_unreferenced_are_computed_by_set_difference(tmp_path: Pa
         'import os\nos.getenv("DECLARED_AND_READ")\nos.getenv("READ_ONLY")\n',
     )
 
-    assert declared_env_names(template) - referenced_env_names(source_root) == {
-        "DECLARED_ONLY"
-    }
-    assert referenced_env_names(source_root) - declared_env_names(template) == {
-        "READ_ONLY"
-    }
+    assert declared_env_names(template) - referenced_env_names(source_root) == {"DECLARED_ONLY"}
+    assert referenced_env_names(source_root) - declared_env_names(template) == {"READ_ONLY"}
 
 
 # ── real-repository enforcement (mirrors parity_matrix's own gate) ──────
@@ -181,9 +178,7 @@ def test_unreferenced_declared_vars_are_all_accounted_for_outside_ubt_os() -> No
     consumed by `docker-compose.yml` / deploy scripts, not dead template
     cruft -- confirmed by grepping the whole repository, not assumed.
     """
-    expected_cross_boundary = frozenset(
-        {"KEITARO_DOMAIN", "POSTGRES_PASSWORD", "REDIS_PASSWORD"}
-    )
+    expected_cross_boundary = frozenset({"KEITARO_DOMAIN", "POSTGRES_PASSWORD", "REDIS_PASSWORD"})
     assert unreferenced_declared_vars() == expected_cross_boundary
 
 
@@ -192,3 +187,30 @@ def test_env_template_still_parses_with_a_default_argument() -> None:
     assert len(declared_env_names(None)) > 0
     with tempfile.TemporaryDirectory():
         pass  # smoke-check import surface only; real-repo cases covered above
+
+
+def test_operational_inventory_covers_deploy_and_workflow_boundaries(tmp_path: Path) -> None:
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n  api:\n    environment:\n      URL: ${DATABASE_URL}\n",
+        encoding="utf-8",
+    )
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    _write(scripts, "preflight.sh", ': "${BACKUP_DIR:?required}"\n')
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    _write(
+        workflows,
+        "staging.yml",
+        "url: https://${{ vars.C1_STAGING_HOSTNAME }}\nkey: ${{ secrets.C1_STAGING_SSH_PRIVATE_KEY }}\n",
+    )
+
+    names = operational_env_names(tmp_path)
+    assert {"DATABASE_URL", "BACKUP_DIR", "C1_STAGING_HOSTNAME", "C1_STAGING_SSH_PRIVATE_KEY"} <= names
+
+
+def test_real_operational_inventory_exposes_runtime_only_names() -> None:
+    inventory = operational_env_inventory()
+    assert "DATABASE_URL" in inventory["deployment_and_workflow"]
+    assert "C1_STAGING_SSH_PRIVATE_KEY" in inventory["deployment_and_workflow"]
+    assert inventory["all"] == inventory["application_python"] | inventory["deployment_and_workflow"]

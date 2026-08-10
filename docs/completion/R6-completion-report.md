@@ -1,9 +1,21 @@
 # R6 Completion Report — Control Surfaces Core
 
-Status: **E1 COMPLETE (repository-only)**
+Status: **E1 PARTIAL / BLOCKED (repository-only)**
 Base integration SHA: `cf348f2956c1057c65e9353457454cd5a862e572`
 Branch: `codex/r06-control-surfaces-core`
 PR: #76
+
+## Reconciliation note
+
+This is the historical R6 component report for PR #76, not a current release
+candidate report. The accompanying manifest is authoritative for criterion
+disposition: `R6-AC-08`, `R6-AC-09`, `R6-AC-10`, `R6-AC-14` and `R6-AC-15`
+remain blocked pending visual-source acceptance and durable server-owned
+persistence. The historical CI result on `1b80ee9` cannot be reused as CI
+evidence for the current integration HEAD `23a3b6decd01978c44dacc2ce481121736224afa`.
+Current push and PR CI are failing because GitHub Actions jobs terminate
+without steps while the repository quota is exhausted. E2/E3/E4 remain
+unpassed and production readiness remains `NO-GO`.
 
 Component implementation SHAs:
 

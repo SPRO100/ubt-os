@@ -8,11 +8,12 @@ variable the code reads but the template never declares is undocumented by
 definition, and a variable the template declares but nothing reads is dead
 weight nobody would notice removing.
 
-This mirrors `ubt_os/core/parity_matrix.py`'s own discipline exactly --
-`undeclared_routes()` there is `undeclared_env_vars()` here, and for the
-same reason: parsed from the real source with `ast` rather than copied by
-hand, so the two cannot drift silently.
+The Python application surface is parsed with `ast`. Deployment scripts,
+Compose files and GitHub workflows use different syntaxes, so those are
+inventoried separately instead of pretending that a Python-only scan covers
+the runtime boundary.
 """
+
 from __future__ import annotations
 
 import ast
@@ -29,6 +30,21 @@ _TEMPLATE_KEY = re.compile(r"^([A-Z][A-Z0-9_]*)=")
 #: that are not env-var names at all (e.g. a LinkedIn API enum value like
 #: `"PUBLIC"`) from the list/dict-literal candidate heuristic below.
 _ENV_SHAPED = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
+
+# `${NAME:?message}`, `${NAME:-default}` and `${NAME:+value}` are the shell
+# forms used by this repository for required/defaulted deployment inputs. We
+# deliberately do not treat every `$NAME` as configuration: shell locals such
+# as `$DC`, `$HOME` and `$BASH_SOURCE` are not project environment variables.
+_SHELL_PARAMETER = re.compile(r"\$\{([A-Z][A-Z0-9_]+)(?::[-?+])")
+_COMPOSE_PARAMETER = re.compile(r"\$\{([A-Z][A-Z0-9_]+)(?:[:?+\-][^}]*)?\}")
+_GITHUB_CONTEXT = re.compile(r"\$\{\{\s*(?:secrets|vars|env)\.([A-Z][A-Z0-9_]+)")
+
+_OPERATIONAL_FILES = (
+    "docker-compose.yml",
+    ".github/workflows",
+    "scripts",
+    "deploy",
+)
 
 #: os.environ / os.getenv access forms this module recognizes.
 _ENV_ACCESSORS = frozenset({"getenv"})
@@ -152,7 +168,11 @@ def _referenced_in_tree(tree: ast.AST) -> set[str]:
                 value = _string_constant(node.args[0])
             else:
                 value = next(
-                    (_string_constant(kw.value) for kw in node.keywords if kw.arg == "name" and _string_constant(kw.value)),
+                    (
+                        _string_constant(kw.value)
+                        for kw in node.keywords
+                        if kw.arg == "name" and _string_constant(kw.value)
+                    ),
                     None,
                 )
             if value:
@@ -196,6 +216,59 @@ def referenced_env_names(source_root: Path | None = None) -> frozenset[str]:
             continue
         names.update(_referenced_in_tree(tree))
     return frozenset(names)
+
+
+def _operational_files(root: Path) -> list[Path]:
+    """Return deploy/workflow files whose names are part of the inventory."""
+    paths: list[Path] = []
+    compose = root / "docker-compose.yml"
+    if compose.is_file():
+        paths.append(compose)
+    for relative in _OPERATIONAL_FILES[1:]:
+        directory = root / relative
+        if directory.is_dir():
+            paths.extend(
+                path
+                for path in sorted(directory.rglob("*"))
+                if path.is_file() and path.suffix.lower() in {".sh", ".yml", ".yaml"}
+            )
+    return paths
+
+
+def operational_env_names(source_root: Path | None = None) -> frozenset[str]:
+    """Names consumed by Compose, deployment scripts and GitHub workflows.
+
+    These names are intentionally reported separately from
+    :func:`referenced_env_names`: staging-only GitHub Environment names and
+    deploy-time inputs do not belong in the application `.env.template`, but
+    they must still be visible to C11 operators. Values are never parsed or
+    returned.
+    """
+    root = source_root or ROOT
+    names: set[str] = set()
+    for path in _operational_files(root):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if path.name == "docker-compose.yml" or path.suffix.lower() in {".yml", ".yaml"}:
+            names.update(match.group(1) for match in _COMPOSE_PARAMETER.finditer(text))
+            names.update(match.group(1) for match in _GITHUB_CONTEXT.finditer(text))
+        else:
+            names.update(match.group(1) for match in _SHELL_PARAMETER.finditer(text))
+    return frozenset(names)
+
+
+def operational_env_inventory(source_root: Path | None = None) -> dict[str, frozenset[str]]:
+    """Return the C11 name-only inventory split by source boundary."""
+    root = source_root or ROOT
+    application = referenced_env_names(root / "ubt_os")
+    operational = operational_env_names(root)
+    return {
+        "application_python": application,
+        "deployment_and_workflow": operational,
+        "all": application | operational,
+    }
 
 
 def undeclared_env_vars() -> frozenset[str]:
