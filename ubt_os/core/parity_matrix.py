@@ -244,10 +244,15 @@ _ENTRIES: tuple[ParityEntry, ...] = (
     ),
     _entry(
         "/risk/run",
-        ParityStatus.PLANNED,
+        ParityStatus.PARTIAL,
         legacy_handler="_run_risk",
-        successor="account_health assessment + orchestrator control plane pause",
-        note="the score has no canonical Core and does not need a second one; where its decisions land does",
+        successor="legacy_risk_parity.from_legacy_risk_level / apply_legacy_risk_to_fleet onto account_health's AccountHealth/AccountSafetyState",
+        evidence="tests/test_legacy_risk_parity.py",
+        note="the score has no canonical Core and does not need a second one; where its decisions land does. "
+        "A pure, tested mapping from an already-computed legacy risk level (safe/caution/high/stop) onto the "
+        "canonical health/safety pair now exists, but nothing wires it to the route yet -- /risk/run still runs "
+        "the legacy RiskScorer end to end and writes accounts.publishing_enabled/max_posts_per_day directly, "
+        "never calling this mapping or AccountFleet.",
     ),
     # --- no successor designed ---
     _entry("/obsidian/write", ParityStatus.LEGACY_ONLY, legacy_handler="_run_obsidian_write", note="operator vault tooling"),

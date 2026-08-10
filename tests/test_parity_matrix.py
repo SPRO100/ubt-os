@@ -81,9 +81,15 @@ def test_media_routes_are_not_written_off_as_legacy_only(route: str) -> None:
 
 
 def test_risk_scoring_points_at_where_its_decisions_land() -> None:
+    """A real, tested mapping from an already-computed legacy risk level onto
+    AccountHealth/AccountSafetyState now exists (legacy_risk_parity.py) --
+    PARTIAL, not PROVEN, because nothing wires the /risk/run route itself to
+    call it yet; the note must say so rather than overclaim."""
     entry = PARITY_MATRIX["/risk/run"]
-    assert entry.status is ParityStatus.PLANNED
+    assert entry.status is ParityStatus.PARTIAL
     assert entry.successor and "account_health" in entry.successor
+    assert "legacy_risk_parity" in entry.successor
+    assert "AccountFleet" in entry.note
 
 
 def test_route_extraction_reads_the_real_server() -> None:
