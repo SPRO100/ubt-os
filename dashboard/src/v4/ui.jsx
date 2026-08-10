@@ -96,7 +96,10 @@ export function SeverityIcon({ value }) {
 
 export function Card({ title, hint = null, wide = false, icon = null, headerRight = null, children }) {
   return (
-    <section className={`v4-card${wide ? ' v4-card--wide' : ''}`}>
+    // data-tone reuses the same icon name to give each card its own accent
+    // (the top edge line, the title icon color) -- purely presentational, it
+    // never changes what a card's own state/content says.
+    <section className={`v4-card${wide ? ' v4-card--wide' : ''}`} data-tone={icon || undefined}>
       <header className="v4-card__header">
         <h2 className="v4-card__title">
           {icon ? <CardIcon name={icon} /> : null}
