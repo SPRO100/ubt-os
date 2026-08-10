@@ -54,6 +54,20 @@ control-surfaces projection.
    API layer, would leave the proposal, approval, audit, and replay state
    non-atomic and would bypass the authoritative policy/RLS function.
 
+5. **The current source-state guard is too broad for a new contract.**
+   `decide_action_c1` checks equality with caller-supplied `p_expected_status`,
+   but does not itself restrict that value to `needs_approval`. The existing
+   API accepts the expected status as input. Without tightening this in the
+   authoritative transaction, a caller could attempt to decide a queued,
+   running, or terminal proposal.
+
+6. **Existing replay checks are not sufficient for this surface.** The
+   duplicate-proposal path does not compare every decision-relevant field,
+   and the approval lookup is keyed by approval ID without a workspace
+   predicate. The queue idempotency conflict also does not prove that an
+   existing job has the same action payload. A Today mutation contract must
+   close these gaps before claiming safe duplicate/replay behavior.
+
 ## Required unblock before implementation
 
 A future, separately reviewed repository change must provide a durable,
@@ -69,6 +83,10 @@ provider-neutral decision contract that:
 - changes no execution/job state and cannot call providers; and
 - makes the subsequent project Today read return the new decision/audit state.
 
+The implementation must also constrain the source state in the database
+transaction (not only in request validation), bind every replay lookup to the
+workspace/project/action tuple, and reject conflicting idempotency payloads.
+
 That change will require an explicit migration/RPC design review. It must not
 reuse the legacy control-surfaces mutation endpoint or silently broaden the
 current `approvals` enum.
@@ -77,9 +95,10 @@ current `approvals` enum.
 
 No new mutation tests are claimed because no mutation was introduced. The
 future implementation must add targeted tests for approve, revise, reject,
-401/403/404, cross-project access, duplicate/replay, actor/occurred-at audit,
-and refreshed Today state. Existing lifecycle tests remain evidence of the
-current `decide_action_c1` behavior only; they do not close this blocker.
+401/403/404, cross-project access, invalid source states, duplicate/replay,
+conflicting idempotency payloads, actor/occurred-at audit, and refreshed Today
+state. Existing lifecycle tests remain evidence of the current
+`decide_action_c1` behavior only; they do not close this blocker.
 
 ## Scope confirmation
 
