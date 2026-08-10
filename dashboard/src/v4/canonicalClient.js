@@ -45,6 +45,8 @@ const ROUTES = Object.freeze({
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  projectToday: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/today`,
 })
 
 export class CanonicalClientError extends Error {
@@ -226,6 +228,41 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         data: {
           profit_by_currency: result.data.profit_by_currency || [],
           attribution: result.data.attribution || null,
+        },
+      })
+    },
+
+    /**
+     * Read one project's Today snapshot: recommendation, risk alerts and
+     * decision audit.
+     *
+     * The server contract also carries `kpi` and `evidence`, but both are
+     * unconditionally `unavailable` this milestone (no canonical read model
+     * exists for either yet) -- this client does not surface them at all,
+     * so a caller cannot be tempted to render a field the server itself
+     * already says has nothing behind it.
+     *
+     * Refused the same way as the other reads: `unavailable` with the
+     * server's reason, never an empty snapshot.
+     */
+    async projectToday({ workspaceId, projectId, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'project today requires a workspace and a project')
+      }
+      const result = await request(ROUTES.projectToday(workspaceId, projectId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      if (result.data.authorized !== true) {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: result.data.error_code || 'not_authorized',
+          traceId: result.traceId,
+        })
+      }
+      return envelope(DataState.READY, {
+        traceId: result.traceId,
+        data: {
+          recommendation: result.data.recommendation || null,
+          risk_alerts: result.data.risk_alerts || null,
+          decision_audit: result.data.decision_audit || null,
         },
       })
     },
