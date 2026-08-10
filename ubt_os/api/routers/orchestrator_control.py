@@ -63,10 +63,7 @@ def _resource_id(kind: str, parent: UUID, actor: str, key: str) -> UUID:
 
 
 def _project_decision_id(action_id: UUID, actor: str, key: str) -> UUID:
-    return uuid5(
-        _CONTROL_NAMESPACE,
-        f"project-decision\0{action_id}\0{actor}\0{key}",
-    )
+    return uuid5(_CONTROL_NAMESPACE, f"{action_id}\0{actor}\0{key}")
 
 
 async def _role(
@@ -468,22 +465,26 @@ async def _decide_project_action(
     user: AuthenticatedUser,
 ) -> ProjectActionDecisionResponse:
     role = await _role(request, user, workspace_id)
-    action = await request.app.state.orchestrator_control_store.get_action(
-        action_id=action_id,
-        workspace_id=workspace_id,
-        project_id=project_id,
-        trace_id=trace_id_for(request),
-    )
-    require_action_decision_role(role, action)
-    if action.get("status") != body.expected_status:
-        raise ApiProblem(
-            409,
-            "action_status_changed",
-            "Action status changed before the decision was recorded",
-        )
     decision_id = _project_decision_id(action_id, user.id, key)
 
     async def execute() -> dict[str, Any]:
+        # Keep the optimistic pre-check inside the idempotent operation. A
+        # retry with the same key must be served by Redis before this block is
+        # entered, even though the first decision changed the proposal's
+        # status away from needs_approval.
+        action = await request.app.state.orchestrator_control_store.get_action(
+            action_id=action_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            trace_id=trace_id_for(request),
+        )
+        require_action_decision_role(role, action)
+        if action.get("status") != body.expected_status:
+            raise ApiProblem(
+                409,
+                "action_status_changed",
+                "Action status changed before the decision was recorded",
+            )
         return await request.app.state.orchestrator_control_store.decide_project_scoped_action(
             decision_id=decision_id,
             workspace_id=workspace_id,
