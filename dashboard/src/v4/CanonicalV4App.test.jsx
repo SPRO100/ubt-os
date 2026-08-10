@@ -68,6 +68,12 @@ describe('shell', () => {
     renderApp({ context: { ...context, data: { ...context.data, paused: true } } })
     expect(screen.getByText('Работа остановлена')).toBeTruthy()
   })
+
+  it('disables the project-settings control rather than offering a button that does nothing', () => {
+    renderApp()
+    const button = screen.getByRole('button', { name: 'Настройки проекта' })
+    expect(button.disabled).toBe(true)
+  })
 })
 
 describe('project and subproject switcher', () => {
@@ -91,10 +97,35 @@ describe('project and subproject switcher', () => {
 })
 
 describe('Today', () => {
-  it('leads with what needs a decision', () => {
+  it('opens with the orchestrator brief: online status, the thread and the recommendation', () => {
+    const { container } = renderApp()
+    expect(container.querySelector('.v4-brief__title').textContent).toContain('Оркестратор')
+    expect(screen.getByText('Онлайн')).toBeTruthy()
+    expect(screen.getByText('Ваш ИИ-партнёр по росту. Все данные проверены. Решения — за вами.')).toBeTruthy()
+    expect(screen.getByText('Что произошло за ночь?')).toBeTruthy()
+    expect(screen.getByText('Тестовая рекомендация по распределению публикаций')).toBeTruthy()
+    for (const facet of ['Почему', 'Ожидаемый эффект', 'Стоимость', 'Риск', 'Доказательства']) {
+      expect(screen.getByText(facet)).toBeTruthy()
+    }
+  })
+
+  it('offers approve/revise/reject beside the recommendation', () => {
+    const { container } = renderApp()
+    const decisions = container.querySelectorAll('.v4-recommendation .v4-decision')
+    expect(decisions).toHaveLength(3)
+  })
+
+  it('lists decisions waiting on the owner in the right column, each with its own approve/revise/reject', () => {
     renderApp()
-    expect(screen.getByRole('heading', { name: 'Требуют вашего решения' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Требуют решения' })).toBeTruthy()
     expect(screen.getByText('Опубликовать тестовый материал')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Одобрить' }).length).toBeGreaterThan(1)
+  })
+
+  it('shows risk alerts beside the pending decisions', () => {
+    renderApp()
+    expect(screen.getByRole('heading', { name: 'Риск-алерты' })).toBeTruthy()
+    expect(screen.getByText('Тестовый сбой аутентификации аккаунта')).toBeTruthy()
   })
 
   it('shows KPI with their movement', () => {
@@ -105,9 +136,22 @@ describe('Today', () => {
     expect(container.querySelectorAll('.v4-sparkline').length).toBeGreaterThan(0)
   })
 
+  it('lists recent evidence and the decision audit at the bottom', () => {
+    renderApp()
+    expect(screen.getByRole('heading', { name: 'Последние доказательства' })).toBeTruthy()
+    expect(screen.getByText('Отчёт: публикации по дням')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Аудит решений' })).toBeTruthy()
+    expect(screen.getByText('action.proposed')).toBeTruthy()
+  })
+
   it('says so when nothing is waiting', () => {
     renderApp({ attention: envelope(DataState.READY, { data: { items: [] } }) })
     expect(screen.getByText('Ничего не ждёт решения.')).toBeTruthy()
+  })
+
+  it('reports the orchestrator as unavailable rather than a false "online"', () => {
+    renderApp({ thread: envelope(DataState.UNAVAILABLE, { reason: 'no_active_workspace' }) })
+    expect(screen.getByText('Недоступен')).toBeTruthy()
   })
 })
 

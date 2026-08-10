@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import { DataState } from './contracts'
 
 export const SECTIONS = Object.freeze([
-  { id: 'today', label: 'Today', hint: 'Состояние проекта на сегодня' },
+  { id: 'today', label: 'Оркестратор', hint: 'Утренний брифинг, рекомендация и решения на сегодня' },
   { id: 'strategy', label: 'Strategy Lab', hint: 'Диалог с оркестратором и решения' },
   { id: 'approvals', label: 'Решения и алерты', hint: 'Что ждёт вас и что сломалось' },
   { id: 'content', label: 'Контент и календарь', hint: 'Конвейер от блюпринта до публикации' },
@@ -107,6 +107,20 @@ function ContextStrip({ context, projects, onSelectProject, onSelectSubproject }
       ) : (
         <span className="v4-pill v4-pill--warn">Статус неизвестен</span>
       )}
+
+      {/* No settings screen exists yet in this SPA -- disabled and says so,
+          the same honesty a Decisions button uses when a capability is not
+          actually available, rather than a button that looks live and does
+          nothing when clicked. */}
+      <button
+        type="button"
+        className="v4-settings-button"
+        disabled
+        title="Настройки проекта пока не подключены"
+        aria-label="Настройки проекта"
+      >
+        <span aria-hidden="true">⚙</span> Настройки
+      </button>
     </div>
   )
 }

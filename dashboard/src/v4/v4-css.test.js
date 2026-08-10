@@ -52,6 +52,30 @@ describe('Dashboard V4 CSS: per-section accent hues stay in the cool blue/violet
   })
 })
 
+describe('Dashboard V4 CSS: Today/Orchestrator redesign', () => {
+  it('lays the brief, side column and bottom row out as a named grid, collapsing to one column under 60rem', () => {
+    expect(source).toContain(".v4-today {")
+    expect(source).toContain("grid-template-areas: 'brief side' 'bottom bottom';")
+    const narrow = source.match(/@media \(max-width: 60rem\) \{([\s\S]*?)\n\}/)
+    expect(narrow).toBeTruthy()
+    expect(narrow[1]).toContain('.v4-today {')
+  })
+
+  it('keeps the confidence gauge in the neutral accent color, never green/amber/red', () => {
+    const match = source.match(/\.v4-gauge__value \{([\s\S]*?)\}/)
+    expect(match).toBeTruthy()
+    expect(match[1]).toContain('var(--v4-accent)')
+    expect(match[1]).not.toContain('--v4-ok')
+    expect(match[1]).not.toContain('--v4-warn')
+    expect(match[1]).not.toContain('--v4-danger')
+  })
+
+  it("colors alerts_core's own 'critical'/'warning' severities the same as the risk taxonomy's 'high'/'medium'", () => {
+    expect(source).toContain("data-severity='critical']")
+    expect(source).toContain("data-severity='warning']")
+  })
+})
+
 describe('Dashboard V4 CSS: prefers-contrast: more', () => {
   it('strengthens the new focus ring and state-icon tokens, not only the pre-existing border/muted tokens', () => {
     const match = source.match(/@media \(prefers-contrast: more\) \{([\s\S]*)\}\s*$/)
