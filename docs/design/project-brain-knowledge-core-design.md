@@ -1,7 +1,7 @@
 # Project Brain Knowledge Core — Design
 
 Status: **DESIGN-ONLY — NO PRODUCTION IMPLEMENTATION**
-Base: `codex/repository-first-core` at `86a577a17c5eca2076d20bedb64157d09396242d`
+Base: `codex/repository-first-core` at `7d6bd4fc08fe36dcad261e7795d428283ed14a7c`
 
 This document defines the canonical, project-isolated memory boundary for
 Project Brain. It adds no tables, routes, migrations, workers, schedulers,
