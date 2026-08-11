@@ -4,6 +4,8 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 MIGRATION = (ROOT / "deploy/34_publication_calendar_core.sql").read_text(encoding="utf-8")
 ROLLBACK = (ROOT / "deploy/34_publication_calendar_core.rollback.sql").read_text(encoding="utf-8")
+ROUTER = (ROOT / "ubt_os/api/routers/publication_calendar.py").read_text(encoding="utf-8")
+SUPABASE_DATA = (ROOT / "ubt_os/services/supabase_data.py").read_text(encoding="utf-8")
 
 
 def test_migration_is_additive_and_scoped() -> None:
@@ -16,9 +18,11 @@ def test_migration_is_additive_and_scoped() -> None:
     assert "publication_calendar_transition_keys" in MIGRATION
     assert "request_fingerprint" in MIGRATION
     assert "uq_publication_schedule_editions_live_slot" in MIGRATION
+    assert "'version', version" in MIGRATION
 
 
 def test_migration_guards_published_and_timezone_contract() -> None:
+    assert "calendar publication receipt required" in MIGRATION
     assert "published requires a confirmed platform post id" in MIGRATION
     assert "pg_timezone_names" in MIGRATION
     assert "dst_fold" in MIGRATION
@@ -39,3 +43,9 @@ def test_guarded_rollback_refuses_live_rows_and_drops_functions() -> None:
 
 def test_runtime_postgres_is_explicitly_not_simulated() -> None:
     assert "psql" not in MIGRATION.lower()
+
+
+def test_public_route_blocks_client_published_and_rpc_maps_calendar_errors() -> None:
+    assert '"calendar_platform_receipt_required"' in ROUTER
+    assert "target_state == \"published\"" in ROUTER
+    assert "calendar_rpc_problem(" in SUPABASE_DATA

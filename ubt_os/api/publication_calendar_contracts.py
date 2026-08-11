@@ -42,10 +42,19 @@ class CalendarTransition(CalendarModel):
     error_code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_.-]{1,99}$")
 
 
+class CalendarReadItem(CalendarModel):
+    """Server-owned entry envelope; version is never synthesized by a client."""
+
+    entry_id: UUID
+    entry_kind: Literal["master", "edition"]
+    version: int = Field(ge=1)
+    data: dict[str, Any]
+
+
 class CalendarReadResponse(CalendarModel):
     status: Literal["ready", "empty", "partial", "unavailable"]
     workspace_id: UUID
     project_id: UUID
-    items: list[dict[str, Any]] = Field(default_factory=list)
+    items: list[CalendarReadItem] = Field(default_factory=list)
     freshness: dict[str, Any] | None = None
     unavailable: dict[str, Any] | None = None

@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request
 
 from ubt_os.api.dependencies import require_dashboard_session, require_publication_v6_enabled, require_trusted_origin
-from ubt_os.api.errors import trace_id_for
+from ubt_os.api.errors import ApiProblem, trace_id_for
 from ubt_os.api.publication_calendar_contracts import (
     CalendarEditionOverrideCreate,
     CalendarMasterCreate,
@@ -77,7 +77,6 @@ async def create_override(workspace_id: UUID, project_id: UUID, master_id: UUID,
                           user: AuthenticatedUser = Depends(require_dashboard_session)) -> dict:
     await _scope(request, user, workspace_id, project_id, write=True)
     if body.master_id != master_id:
-        from ubt_os.api.errors import ApiProblem
         raise ApiProblem(409, "calendar_scope_conflict", "Master path and body do not match")
     payload = body.model_dump(mode="json")
     payload.update(master_id=str(master_id), edition_schedule_id=str(body.edition_schedule_id), account_id=str(body.account_id), account_edition_id=str(body.account_edition_id))
@@ -92,6 +91,12 @@ async def transition_calendar(workspace_id: UUID, project_id: UUID, entry_id: UU
                              request: Request, key: IdempotencyKey,
                              user: AuthenticatedUser = Depends(require_dashboard_session)) -> dict:
     await _scope(request, user, workspace_id, project_id, write=True)
+    if body.target_state == "published":
+        raise ApiProblem(
+            422,
+            "calendar_platform_receipt_required",
+            "Publishing requires a trusted platform receipt",
+        )
     return await request.app.state.publication_calendar_store.transition(
         workspace_id=str(workspace_id), project_id=str(project_id), actor_id=user.id, entry_id=str(entry_id),
         entry_kind=body.entry_kind, target_state=body.target_state, expected_version=body.expected_version, approval_id=str(body.approval_id) if body.approval_id else None,
