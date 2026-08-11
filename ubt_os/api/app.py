@@ -28,6 +28,7 @@ from ubt_os.api.routers import (
     dashboard_mutations,
     expansion,
     content_v3,
+    media,
     control_surfaces,
     domain,
     health,
@@ -67,6 +68,7 @@ from ubt_os.services.supabase_auth import DashboardAuthProvider, SupabaseAuthCli
 from ubt_os.services.telegram_identity import TelegramIdentityStore
 from ubt_os.services.telegram_bot import TelegramApiClient, TelegramBotService
 from ubt_os.services.white_pilots import WhitePilotStore
+from ubt_os.core.media_route_parity import MediaProviders
 from ubt_os.services.webhook_replay import (
     AsyncRedisWebhookReplayStore,
     AsyncWebhookReplayStore,
@@ -100,6 +102,7 @@ def create_app(
     telegram_bot_service: TelegramBotService | None = None,
     white_pilot_store: WhitePilotStore | None = None,
     expansion_store: ExpansionStore | None = None,
+    media_providers: MediaProviders | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -197,6 +200,8 @@ def create_app(
     )
     app.state.white_pilot_store = canonical_white_pilot_store
     app.state.expansion_store = expansion_store or ExpansionStore(data_client)
+    # Provider-neutral by default: no adapter means structured provider_unavailable.
+    app.state.media_providers = media_providers or MediaProviders()
 
     cors_origins = [
         origin
@@ -297,6 +302,7 @@ def create_app(
         prefix="/api/v1",
         tags=["content-v3"],
     )
+    app.include_router(media.router, prefix="/api/v1", tags=["media"])
     app.include_router(
         publication.read_router,
         prefix="/api/v1",

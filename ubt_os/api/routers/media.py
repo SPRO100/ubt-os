@@ -1,0 +1,230 @@
+"""Canonical internal HTTP handlers for the provider-neutral media ports.
+
+The handlers only authorize and dispatch to already-defined Core ports.  The
+composition root intentionally registers no providers by default, so an
+unconfigured runtime returns ``provider_unavailable`` rather than fabricating
+success or making an outbound call.
+"""
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID, uuid5
+
+from fastapi import APIRouter, Depends, Header, Request
+
+from ubt_os.api.dependencies import (
+    require_content_v3_enabled,
+    require_dashboard_session,
+    require_trusted_origin,
+)
+from ubt_os.api.errors import ApiProblem, trace_id_for
+from ubt_os.api.media_contracts import (
+    CleanupRequest,
+    MediaDispatchResponse,
+    MediaTextRequest,
+    SourceArtifactRequest,
+    StorageRefRequest,
+    UniqualizeRequest,
+    VideoStockRequest,
+)
+from ubt_os.core.content_production_core import (
+    ContentArtifact,
+    ContentErrorCode,
+    ContentProductionError,
+    LineageStage,
+    ModerationStatus,
+    VideoGenerationRequest,
+)
+from ubt_os.core.media_route_parity import (
+    AccountEditionTarget,
+    MediaProviders,
+    MediaScope,
+    ScopedStorageRef,
+    derive_account_editions,
+    dispatch_caption,
+    dispatch_tts,
+    dispatch_video_cleanup_expired,
+    dispatch_video_delete,
+    dispatch_video_stock,
+)
+from ubt_os.services.security_audit import execute_audited_idempotent
+from ubt_os.services.supabase_auth import AuthenticatedUser
+
+IdempotencyKey = Annotated[
+    str,
+    Header(
+        alias="Idempotency-Key",
+        min_length=8,
+        max_length=200,
+        pattern=r"^[A-Za-z0-9._:-]+$",
+    ),
+]
+
+router = APIRouter(
+    dependencies=[Depends(require_content_v3_enabled), Depends(require_trusted_origin)]
+)
+_MEDIA_NAMESPACE = UUID("49fd1192-c6ea-4f89-a7d7-d3870b7f6c86")
+
+
+async def _scope(request: Request, user: AuthenticatedUser, workspace_id: UUID, project_id: UUID) -> None:
+    await request.app.state.domain_store.require_workspace_role(
+        workspace_id=workspace_id,
+        auth_user_id=user.id,
+        trace_id=trace_id_for(request),
+        write=True,
+    )
+    checker = getattr(request.app.state.domain_store, "require_project_scope", None)
+    if checker is not None:
+        await checker(workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request))
+
+
+def _providers(request: Request) -> MediaProviders:
+    return getattr(request.app.state, "media_providers", MediaProviders())
+
+
+def _safe_content_error(exc: ContentProductionError) -> ApiProblem:
+    if exc.code in {ContentErrorCode.UNKNOWN_PROVIDER, ContentErrorCode.PROVIDER_UNAVAILABLE}:
+        return ApiProblem(503, "provider_unavailable", "Media provider is unavailable")
+    if exc.code == ContentErrorCode.DUPLICATE_JOB:
+        return ApiProblem(409, "duplicate_job", "Media request is already recorded")
+    return ApiProblem(422, str(exc.code), "Media request is invalid")
+
+
+async def _dispatch(
+    *, request: Request, user: AuthenticatedUser, workspace_id: UUID, project_id: UUID,
+    key: str, route: str, subproject_id: str, payload: dict[str, Any], operation_name: str,
+    operation: Any,
+) -> MediaDispatchResponse:
+    resource_id = uuid5(_MEDIA_NAMESPACE, f"{route}\0{workspace_id}\0{project_id}\0{key}")
+    try:
+        result = await execute_audited_idempotent(
+            writer=request.app.state.security_audit_writer,
+            idempotency_store=request.app.state.idempotency_store,
+            route=f"/api/v1{route}/workspaces/{workspace_id}/projects/{project_id}",
+            key=key,
+            payload=payload,
+            operation=operation,
+            event_type=f"media.{operation_name}",
+            actor_id=user.id,
+            trace_id=trace_id_for(request),
+            resource_type="media_operation",
+            resource_id=str(resource_id),
+        )
+    except ContentProductionError as exc:
+        raise _safe_content_error(exc) from None
+    return MediaDispatchResponse(
+        route=route,
+        workspace_id=str(workspace_id),
+        project_id=str(project_id),
+        subproject_id=subproject_id,
+        idempotency_key=key,
+        result=result,
+    )
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/caption", response_model=MediaDispatchResponse)
+async def caption(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, request: Request,
+                  key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/caption", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="caption",
+                           operation=lambda: _caption_result(_providers(request), body.text, key, scope))
+
+
+async def _caption_result(providers: MediaProviders, text: str, key: str, scope: MediaScope) -> dict[str, Any]:
+    del scope
+    return {"text_ref": dispatch_caption(providers, text, idempotency_key=key)}
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/tts", response_model=MediaDispatchResponse)
+async def tts(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, request: Request,
+              key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/tts", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="tts",
+                           operation=lambda: _tts_result(_providers(request), body.text, key, scope))
+
+
+async def _tts_result(providers: MediaProviders, text: str, key: str, scope: MediaScope) -> dict[str, Any]:
+    del scope
+    return {"audio_ref": dispatch_tts(providers, text, idempotency_key=key)}
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/stock", response_model=MediaDispatchResponse)
+async def video_stock(workspace_id: UUID, project_id: UUID, body: VideoStockRequest, request: Request,
+                      key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    try:
+        request_model = VideoGenerationRequest(job_id=str(uuid5(_MEDIA_NAMESPACE, key)), workspace_id=str(workspace_id),
+            project_id=str(project_id), blueprint_id=body.blueprint_id, prompt=body.prompt, width=body.width,
+            height=body.height, duration_ms=body.duration_ms, output_format=body.output_format,
+            model_profile=body.model_profile, operation=body.operation, frame_rate=body.frame_rate,
+            input_artifact_refs=body.input_artifact_refs, parameters=body.parameters)
+    except ValueError:
+        raise ApiProblem(422, "invalid_video_request", "Media request is invalid") from None
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/video/stock", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="video_stock",
+                           operation=lambda: _video_result(_providers(request), request_model, key, scope))
+
+
+async def _video_result(providers: MediaProviders, model: VideoGenerationRequest, key: str, scope: MediaScope) -> dict[str, Any]:
+    del scope
+    result = dispatch_video_stock(providers, model, idempotency_key=key)
+    return {"provider_job_id": result.provider_job_id, "artifact_payload": result.artifact_payload}
+
+
+def _artifact(source: SourceArtifactRequest, workspace_id: UUID, project_id: UUID, subproject_id: str) -> ContentArtifact:
+    try:
+        return ContentArtifact(artifact_id=source.artifact_id, stage=LineageStage(source.stage), parent_id=None,
+            workspace_id=str(workspace_id), project_id=str(project_id), subproject_id=subproject_id,
+            content_hash=source.content_hash, payload=source.payload, claims=tuple(), provenance=source.provenance,
+            moderation=ModerationStatus.NOT_REQUESTED)
+    except ValueError:
+        raise ApiProblem(422, "invalid_artifact", "Media artifact is invalid") from None
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/uniqualize", response_model=MediaDispatchResponse)
+async def video_uniqualize(workspace_id: UUID, project_id: UUID, body: UniqualizeRequest, request: Request,
+                           key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    source = _artifact(body.source, workspace_id, project_id, body.subproject_id)
+    targets = tuple(AccountEditionTarget(account_id=a, scope=scope) for a in body.account_ids)
+    async def execute() -> dict[str, Any]:
+        editions = derive_account_editions(source, targets, scope_resolver=_providers(request).scope_resolver)
+        return {"artifacts": [edition.artifact_id for edition in editions]}
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/video/uniqualize", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="video_uniqualize", operation=execute)
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/delete", response_model=MediaDispatchResponse)
+async def video_delete(workspace_id: UUID, project_id: UUID, body: StorageRefRequest, request: Request,
+                       key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    async def execute() -> dict[str, Any]:
+        dispatch_video_delete(_providers(request), ScopedStorageRef(body.storage_ref, scope), scope=scope)
+        return {"deleted": body.storage_ref}
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/video/delete", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="video_delete", operation=execute)
+
+
+@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/cleanup-expired", response_model=MediaDispatchResponse)
+async def video_cleanup(workspace_id: UUID, project_id: UUID, body: CleanupRequest, request: Request,
+                        key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
+    await _scope(request, user, workspace_id, project_id)
+    scope = MediaScope(str(workspace_id), str(project_id), body.subproject_id)
+    async def execute() -> dict[str, Any]:
+        refs = tuple(ScopedStorageRef(ref, scope) for ref in body.storage_refs)
+        return {"deleted": list(dispatch_video_cleanup_expired(_providers(request), refs, scope=scope))}
+    return await _dispatch(request=request, user=user, workspace_id=workspace_id, project_id=project_id,
+                           key=key, route="/video/cleanup-expired", subproject_id=body.subproject_id,
+                           payload=body.model_dump(mode="json"), operation_name="video_cleanup_expired", operation=execute)

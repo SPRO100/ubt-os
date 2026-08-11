@@ -208,57 +208,63 @@ _ENTRIES: tuple[ParityEntry, ...] = (
         "/caption",
         ParityStatus.PARTIAL,
         legacy_handler="_run_caption",
-        successor="content_production_core.ContentCaptionProvider via media_route_parity.dispatch_caption",
+        successor="content_production_core.ContentCaptionProvider via media_route_parity.dispatch_caption; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/caption",
         evidence="tests/test_media_route_parity.py",
-        note="a real, tested dispatcher exists, but nothing wires the /caption route itself to call it yet -- "
-        "the legacy handler still runs end to end, unchanged.",
+        note="the internal HTTP handler wires the route through the provider-neutral dispatcher, but provider "
+        "availability is still runtime-dependent; the legacy handler remains unchanged and parity is not PROVEN.",
     ),
     _entry(
         "/tts",
         ParityStatus.PARTIAL,
         legacy_handler="_run_tts",
-        successor="content_production_core.ContentTTSProvider via media_route_parity.dispatch_tts",
+        successor="content_production_core.ContentTTSProvider via media_route_parity.dispatch_tts; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/tts",
         evidence="tests/test_media_route_parity.py",
-        note="a real, tested dispatcher exists, but nothing wires the /tts route itself to call it yet -- "
-        "the legacy handler still runs end to end, unchanged.",
+        note="the internal HTTP handler wires the route through the provider-neutral dispatcher, but provider "
+        "availability is still runtime-dependent; the legacy handler remains unchanged and parity is not PROVEN.",
     ),
     _entry(
         "/video/stock",
         ParityStatus.PARTIAL,
         legacy_handler="_run_video_stock",
-        successor="content_production_core.VideoGenerationProvider via media_route_parity.dispatch_video_stock",
+        successor="content_production_core.VideoGenerationProvider via media_route_parity.dispatch_video_stock; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/video/stock",
         evidence="tests/test_media_route_parity.py",
-        note="a stock pipeline is one adapter behind the port, not a separate concern. A real, tested dispatcher "
-        "exists, but nothing wires the /video/stock route itself to call it yet.",
+        note="a stock pipeline is one adapter behind the port, not a separate concern. The internal HTTP handler "
+        "wires the route through the dispatcher, but provider availability remains runtime-dependent and parity "
+        "is not PROVEN.",
     ),
     _entry(
         "/video/uniqualize",
         ParityStatus.PARTIAL,
         legacy_handler="_run_video_uniqualize",
-        successor="content_production_core LineageStage.ACCOUNT_EDITION via media_route_parity.derive_account_editions",
+        successor="content_production_core LineageStage.ACCOUNT_EDITION via media_route_parity.derive_account_editions; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/video/uniqualize",
         evidence="tests/test_media_route_parity.py",
-        note="producing a per-account edition of a master is exactly what the lineage stage models, and a real, "
-        "pure, tested derivation now exists. Nothing wires the /video/uniqualize route itself to call it yet, "
-        "and the legacy ffmpeg jitter (speed/zoom/brightness/mirror) has no Core equivalent -- this derivation "
-        "only produces the lineage bookkeeping, not a re-encoded file.",
+        note="producing a per-account edition of a master is exactly what the lineage stage models. The internal "
+        "HTTP handler wires the pure derivation, but the scope resolver/provider remains runtime-dependent; the "
+        "legacy ffmpeg jitter has no Core equivalent, so parity is not PROVEN.",
     ),
     _entry(
         "/video/delete",
         ParityStatus.PARTIAL,
         legacy_handler="_run_video_delete",
-        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_delete",
+        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_delete; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/video/delete",
         evidence="tests/test_media_route_parity.py",
-        note="a real, tested dispatcher exists, but nothing wires the /video/delete route itself to call it yet -- "
-        "the legacy handler still runs end to end, unchanged.",
+        note="the internal HTTP handler wires the route through the provider-neutral storage dispatcher, but "
+        "storage availability is runtime-dependent; no file is deleted without an adapter and parity is not PROVEN.",
     ),
     _entry(
         "/video/cleanup-expired",
         ParityStatus.PARTIAL,
         legacy_handler="_run_video_cleanup_expired",
-        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_cleanup_expired",
+        successor="content_production_core.ContentStoragePort via media_route_parity.dispatch_video_cleanup_expired; "
+        "/api/v1/workspaces/{workspace_id}/projects/{project_id}/media/video/cleanup-expired",
         evidence="tests/test_media_route_parity.py",
-        note="cron-driven, but the deletion itself is the storage port's. A real, tested best-effort bulk-delete "
-        "dispatcher exists, but nothing wires the /video/cleanup-expired route itself to call it yet.",
+        note="cron-driven, but the deletion itself is the storage port's. The internal HTTP handler wires the "
+        "best-effort dispatcher; storage availability remains runtime-dependent and parity is not PROVEN.",
     ),
     _entry(
         "/risk/run",

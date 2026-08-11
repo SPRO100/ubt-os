@@ -1,7 +1,7 @@
 """Canonical Core landing for the legacy media routes (R3 media parity).
 
-`parity_matrix.py` marks `/caption`, `/tts`, `/video/stock`,
-`/video/uniqualize`, `/video/delete` and `/video/cleanup-expired` PLANNED,
+`parity_matrix.py` keeps `/caption`, `/tts`, `/video/stock`,
+`/video/uniqualize`, `/video/delete` and `/video/cleanup-expired` PARTIAL,
 not `LEGACY_ONLY`: R3 already defined `ContentCaptionProvider`,
 `ContentTTSProvider`, `VideoGenerationProvider`, `ContentStoragePort` and the
 `ACCOUNT_EDITION` lineage stage (`content_production_core.py`) for exactly
@@ -9,12 +9,12 @@ this work. What was still missing is the landing -- a dispatcher that routes
 each legacy call onto its named port, rather than leaving the mapping as
 documentation only.
 
-This module calls no vendor, holds no credential and selects no concrete
-adapter. The provider behind each port is whatever the caller registers --
-a deterministic fake in every test in this repository, nothing real. A route
-whose port has no provider registered raises the same
-`ContentProductionError(UNKNOWN_PROVIDER)` every other unregistered port
-call in this codebase raises, never a fabricated success.
+The canonical HTTP router calls this module, but it calls no vendor, holds no
+credential and selects no concrete adapter. The provider behind each port is
+whatever the composition root registers -- a deterministic fake in tests,
+nothing real. A route whose port has no provider registered raises a normalized
+`ContentProductionError` and the HTTP boundary returns structured
+`provider_unavailable`, never a fabricated success.
 """
 
 from __future__ import annotations
