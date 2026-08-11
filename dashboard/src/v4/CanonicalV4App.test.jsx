@@ -485,6 +485,140 @@ describe('media operations', () => {
       expect(field.disabled).toBe(true)
     }
   })
+
+  it('never calls onCreate on a direct form submit while sending, even bypassing the disabled submit button', () => {
+    const onCreateMediaOperation = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation }}
+        createMediaOperationOutcome={{ state: 'sending' }}
+        initialSection="media"
+      />,
+    )
+    // A real disabled button already blocks a mouse click, but Enter inside
+    // a text field dispatches the form's submit event directly -- the
+    // busy guard inside onSubmit has to hold on its own, not rely on the
+    // disabled attribute being the only line of defense.
+    fireEvent.submit(container.querySelector('form'))
+    expect(onCreateMediaOperation).not.toHaveBeenCalled()
+  })
+
+  it('every field carries its own visible label naming it -- not just an aria-label nobody sighted can see', () => {
+    renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    for (const label of ['Тип операции', 'ID подпроекта', 'Текст']) {
+      const field = screen.getByLabelText(label)
+      expect(field.tagName === 'INPUT' || field.tagName === 'SELECT').toBe(true)
+    }
+  })
+
+  it('shows a named validation message only after a submit attempt, listing exactly what is missing, and clears once fixed', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    const form = container.querySelector('form')
+    expect(container.querySelector('[data-validation="incomplete"]')).toBeNull()
+
+    fireEvent.submit(form)
+    const validation = container.querySelector('[data-validation="incomplete"]')
+    expect(validation).toBeTruthy()
+    expect(validation.getAttribute('role')).toBe('alert')
+    expect(validation.textContent).toContain('ID подпроекта')
+    expect(validation.textContent).toContain('Текст')
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    expect(container.querySelector('[data-validation="incomplete"]')).toBeNull()
+  })
+
+  it('flags an invalid content hash format for uniqualize by name, not only as a missing field', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    fireEvent.change(screen.getByLabelText('Тип операции'), { target: { value: 'video_uniqualize' } })
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('ID исходного артефакта'), { target: { value: 'artifact-1' } })
+    fireEvent.change(screen.getByLabelText('sha256 содержимого артефакта'), { target: { value: 'not-a-hash' } })
+    fireEvent.change(screen.getByLabelText('Содержимое артефакта'), { target: { value: 'payload text' } })
+    fireEvent.change(screen.getByLabelText('ID целевых аккаунтов через запятую'), { target: { value: 'acc-1' } })
+
+    fireEvent.submit(container.querySelector('form'))
+    const validation = container.querySelector('[data-validation="incomplete"]')
+    expect(validation).toBeTruthy()
+    expect(validation.textContent).toContain('нужны 64 hex-символа')
+  })
+
+  it('does not move focus anywhere in the form while a create is merely sending -- only a resolved outcome earns it', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'sending' }}
+        initialSection="media"
+      />,
+    )
+    expect(container.querySelector('[data-outcome]')).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves keyboard focus to the succeeded outcome message once the server actually confirms it', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'succeeded', operationId: 'op-real-1' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="succeeded"]'))
+  })
+
+  it('moves keyboard focus to the duplicate outcome message', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'duplicate', reason: 'duplicate_job' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="duplicate"]'))
+  })
+
+  it('moves keyboard focus to the failed outcome message', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'failed', reason: 'provider_unavailable' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="failed"]'))
+  })
+
+  it('moves keyboard focus to the validation message when a submit attempt fails client-side validation', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    fireEvent.submit(container.querySelector('form'))
+    expect(document.activeElement).toBe(container.querySelector('[data-validation="incomplete"]'))
+  })
+
+  it('shows any genuine failure reason honestly, not only provider_unavailable, and never as a success', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'failed', reason: 'media_operation_failed' }}
+        initialSection="media"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="failed"]')
+    expect(outcome.getAttribute('role')).toBe('alert')
+    expect(outcome.textContent).toContain('media_operation_failed')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('renders no create form at all when there is no project-context handler, so nothing can ever be submitted', () => {
+    const { container } = renderApp({}, {}, 'media')
+    expect(container.querySelector('form')).toBeNull()
+    expect(screen.queryByLabelText('Тип операции')).toBeNull()
+  })
 })
 
 describe('account fleet', () => {
