@@ -17,7 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { Envelope } from '../states'
-import { Card, Empty } from '../ui'
+import { Card, Empty, Field } from '../ui'
 
 const OPERATION_TYPES = Object.freeze([
   { value: 'caption', label: 'Субтитры' },
@@ -60,24 +60,6 @@ const STATUS_TONE = Object.freeze({
 function StatusPill({ status }) {
   const tone = STATUS_TONE[status]
   return <span className={`v4-pill${tone ? ` v4-pill--${tone}` : ''}`}>{STATUS_LABELS[status] || status}</span>
-}
-
-/**
- * A native `<label>` wrapping its own caption and control -- the accessible
- * name and the visible text are the same element, so they can never drift
- * apart (WCAG 2.5.3 by construction, not by duplicating `aria-label`
- * alongside a `<label>` and hoping the two stay in sync). The caption reuses
- * `.v4-row__meta`'s existing small/muted text style; the grid layout is an
- * inline style, the same one-off-structure convention already used
- * throughout Today.jsx/Approvals.jsx/ProjectBrain.jsx -- no new CSS class.
- */
-function Field({ label, children }) {
-  return (
-    <label style={{ display: 'grid', gap: '0.2rem', flex: 1, minWidth: '10rem' }}>
-      <span className="v4-row__meta">{label}</span>
-      {children}
-    </label>
-  )
 }
 
 const CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/

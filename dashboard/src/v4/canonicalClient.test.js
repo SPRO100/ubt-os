@@ -1232,3 +1232,273 @@ describe('media operations registry: detail (PR #151 contract)', () => {
     expect(result.reason).toBe('media_registry_unavailable')
   })
 })
+
+describe('publication calendar: list (Publication Calendar Core, PR #155 contract)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  function masterItem(overrides = {}) {
+    return {
+      entry_id: 'entry-1',
+      entry_kind: 'master',
+      data: {
+        master_entry_id: null,
+        account_id: null,
+        content_lineage: { ref: 'platform_variant:1' },
+        state: 'approved',
+        scheduled_at_utc: '2026-08-11T09:00:00+00:00',
+        timezone: 'Europe/Moscow',
+        local_datetime: '2026-08-11T12:00:00',
+        owner_moscow_datetime: '2026-08-11T12:00:00',
+        dst_resolution: 'not_applicable',
+        approval: { approval_id: 'appr-1', actor: 'owner', occurred_at: '2026-08-11T08:00:00Z', policy_version: null },
+        publication: { platform_post_id: null, published_at: null },
+        audit: { created_at: '2026-08-11T07:00:00Z', updated_at: '2026-08-11T08:00:00Z', last_actor: 'owner' },
+        media_operation: null,
+        error_code: null,
+      },
+      ...overrides,
+    }
+  }
+
+  it('escapes both identifiers and sends the limit as a query parameter, on a route distinct from the legacy calendar path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', workspace_id: 'workspace-1', project_id: 'project-1', items: [], freshness: { complete: true } }),
+    )
+    await createCanonicalClient({ fetchImpl }).publicationCalendar({ workspaceId: 'a/../b', projectId: 'p&x', limit: 10 })
+    const [url] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/publication-calendar?limit=10')
+    expect(url).not.toContain('control-surfaces')
+  })
+
+  it('requires workspace and project scope without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendar({ workspaceId: '', projectId: 'project-1' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects a limit outside the server-declared 1-500 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendar({ ...SCOPE, limit: 0 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.publicationCalendar({ ...SCOPE, limit: 501 })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a genuinely empty project as empty, with no items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', workspace_id: 'workspace-1', project_id: 'project-1', items: [], freshness: { complete: true } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.data.items).toEqual([])
+  })
+
+  it('passes real master and edition entries through untouched on ready, in their real nested {entry_id, entry_kind, data} shape', async () => {
+    const item = masterItem()
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'ready', workspace_id: 'workspace-1', project_id: 'project-1', items: [item], freshness: { complete: true } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.items).toHaveLength(1)
+    expect(result.data.items[0].entry_kind).toBe('master')
+    expect(result.data.items[0].data.owner_moscow_datetime).toBe('2026-08-11T12:00:00')
+  })
+
+  it('reports a capped list as partial, still carrying the returned items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        status: 'partial', workspace_id: 'workspace-1', project_id: 'project-1',
+        items: [masterItem()], freshness: { complete: false, limit: 1 },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar({ ...SCOPE, limit: 1 })
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.data.items).toHaveLength(1)
+  })
+
+  it('reports a registry failure as unavailable from a populated 200-body "unavailable" value, not as a false empty result', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        status: 'unavailable', workspace_id: 'workspace-1', project_id: 'project-1',
+        items: [], unavailable: { reason: 'publication_calendar_unavailable' }, freshness: { complete: false },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('publication_calendar_unavailable')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable, not empty -- a genuinely empty project is the 200-body "empty" case above', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('reports a denied read (403) as unavailable via the normal HTTP-status path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_access_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendar(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_access_denied')
+  })
+})
+
+describe('publication calendar: create master (Publication Calendar Core, PR #155 contract)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    masterId: 'master-uuid-1',
+    contentLineageRef: 'platform_variant:1',
+    desiredLocalAt: '2026-09-01T10:00',
+    timezone: 'Europe/Moscow',
+    idempotencyKey: 'calendar-master-key-1234',
+  }
+
+  it('builds the exact project-scoped masters route and sends the typed snake_case body, including the client-supplied master id', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'master-uuid-1', state: 'planned', version: 1 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster({ ...BASE, workspaceId: 'a/../b', projectId: 'p&x' })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/publication-calendar/masters')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('calendar-master-key-1234')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      master_id: 'master-uuid-1',
+      content_lineage_ref: 'platform_variant:1',
+      desired_local_at: '2026-09-01T10:00',
+      timezone: 'Europe/Moscow',
+      dst_fold: null,
+      subproject_id: null,
+      policy_version_id: null,
+    })
+  })
+
+  it('sends dst_fold and the optional subproject/policy-version fields when supplied', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'master-uuid-1', state: 'planned', version: 1 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster({
+      ...BASE, dstFold: 1, subprojectId: 'sub-1', policyVersionId: 'policy-1',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.dst_fold).toBe(1)
+    expect(body.subproject_id).toBe('sub-1')
+    expect(body.policy_version_id).toBe('policy-1')
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of ['workspaceId', 'projectId', 'masterId', 'contentLineageRef', 'desiredLocalAt', 'timezone', 'idempotencyKey']) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.publicationCalendarCreateMaster(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarCreateMaster({ ...BASE, idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a genuine conflict (409 -- idempotency-key reuse or a concurrent race) as PARTIAL, the same shared 409 mapping as every other route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'dashboard_data_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('dashboard_data_conflict')
+  })
+
+  it('reports a rejected mutation (422 -- e.g. an invalid IANA timezone) honestly, never as success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster(BASE)
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('dashboard_data_mutation_rejected')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('reports a denied write (403, viewer role) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_write_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateMaster(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_write_denied')
+  })
+})
+
+describe('publication calendar: create Account Edition override (Publication Calendar Core, PR #155 contract)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    masterId: 'master-uuid-1',
+    editionScheduleId: 'edition-uuid-1',
+    accountId: 'account-uuid-1',
+    accountEditionId: 'edition-ref-uuid-1',
+    contentLineageRef: 'platform_variant:1',
+    desiredLocalAt: '2026-09-01T11:00',
+    timezone: 'America/New_York',
+    idempotencyKey: 'calendar-override-key-1234',
+  }
+
+  it('builds the exact project- and master-scoped editions route and sends the typed snake_case body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'edition-uuid-1', state: 'planned', version: 1 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarCreateOverride({ ...BASE, workspaceId: 'a/../b', projectId: 'p&x' })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/publication-calendar/masters/master-uuid-1/editions')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('calendar-override-key-1234')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      edition_schedule_id: 'edition-uuid-1',
+      master_id: 'master-uuid-1',
+      account_id: 'account-uuid-1',
+      account_edition_id: 'edition-ref-uuid-1',
+      content_lineage_ref: 'platform_variant:1',
+      desired_local_at: '2026-09-01T11:00',
+      timezone: 'America/New_York',
+      dst_fold: null,
+    })
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of [
+      'workspaceId', 'projectId', 'masterId', 'editionScheduleId', 'accountId', 'accountEditionId',
+      'contentLineageRef', 'desiredLocalAt', 'timezone', 'idempotencyKey',
+    ]) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.publicationCalendarCreateOverride(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a genuine slot conflict as PARTIAL -- the migration has no dedicated calendar_conflict code, only the gateway generic 409', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'dashboard_data_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateOverride(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('dashboard_data_conflict')
+  })
+
+  it('reports a rejected mutation (422 -- e.g. an out-of-project account/edition id) honestly, never as success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateOverride(BASE)
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('dashboard_data_mutation_rejected')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarCreateOverride(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+})

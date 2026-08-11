@@ -20,7 +20,7 @@ describe('shell', () => {
     for (const section of SECTIONS) {
       expect(screen.getByRole('button', { name: new RegExp(section.label) })).toBeTruthy()
     }
-    expect(SECTIONS).toHaveLength(10)
+    expect(SECTIONS).toHaveLength(11)
   })
 
   it('falls back to Today for an unknown hash', () => {
@@ -38,7 +38,7 @@ describe('shell', () => {
     renderApp({}, {}, 'profit')
     expect(screen.getByRole('heading', { level: 1, name: 'Profit Center' })).toBeTruthy()
     expect(screen.getByText('Выручка, затраты и атрибуция')).toBeTruthy()
-    expect(screen.getByText('10 разделов')).toBeTruthy()
+    expect(screen.getByText('11 разделов')).toBeTruthy()
   })
 
   it('skips the tall page-header title on Today (the brief is its own heading) but keeps it everywhere else', () => {
@@ -618,6 +618,375 @@ describe('media operations', () => {
     const { container } = renderApp({}, {}, 'media')
     expect(container.querySelector('form')).toBeNull()
     expect(screen.queryByLabelText('Тип операции')).toBeNull()
+  })
+})
+
+describe('Content & Calendar (Publication Calendar Core, PR #155)', () => {
+  it('never touches the legacy ContentPipeline.jsx calendar binding -- distinct section, distinct heading, distinct data key', () => {
+    const { container } = renderApp(
+      {},
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Расписание публикаций' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Записи расписания' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Календарь публикаций' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Конвейер контента' })).toBeNull()
+    expect(container.textContent).not.toContain('Опубликовать сейчас')
+
+    // The legacy 'content' section still renders exactly as before, from its
+    // own untouched `pipeline`/`calendar` keys -- proving no accidental
+    // coupling was introduced either direction.
+    const { container: legacy } = renderApp({}, {}, 'content')
+    expect(within(legacy).getByRole('heading', { name: 'Календарь публикаций' })).toBeTruthy()
+  })
+
+  it('shows master schedule and Account Edition entries as distinct, labelled groups -- never a fabricated event', () => {
+    const { container } = renderApp(
+      {},
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(screen.getByRole('heading', { name: 'Мастер-расписание', level: 3 })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Account Edition — копии и overrides', level: 3 })).toBeTruthy()
+    expect(container.textContent).toContain('Мастер-запись: platform_variant:test-only-1')
+    expect(container.textContent).toContain('Account Edition: platform_variant:test-only-1')
+    expect(container.textContent).toContain('Аккаунт: account-test-1')
+    expect(container.textContent).toContain('Account Edition: account-edition-test-1')
+    expect(container.querySelector('video')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('shows MSK time verbatim from the server, plus the local time/timezone and DST resolution as visible text', () => {
+    const { container } = renderApp(
+      {},
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    // Bound exactly as the fixture states them -- never recomputed from
+    // scheduled_at_utc by this component.
+    expect(container.textContent).toContain('2026-01-02T12:00:00')
+    expect(container.textContent).toContain('2026-01-02T12:30:00')
+    expect(container.textContent).toContain('местное: 2026-01-02T04:30:00 (America/New_York)')
+    expect(container.textContent).toContain('DST: Первое повторение (fold 0)')
+    expect(container.textContent).toContain('DST: Не требуется')
+  })
+
+  it('shows approval state when present, and an explicit "no approval" when absent', () => {
+    const { container } = renderApp(
+      {
+        publicationCalendar: envelope(DataState.READY, {
+          data: {
+            items: [
+              {
+                entry_id: 'entry-planned-1',
+                entry_kind: 'master',
+                data: {
+                  master_entry_id: null, account_id: null,
+                  content_lineage: { ref: 'platform_variant:no-approval' },
+                  state: 'planned', scheduled_at_utc: '2026-01-03T09:00:00+00:00',
+                  timezone: 'Europe/Moscow', local_datetime: '2026-01-03T12:00:00', owner_moscow_datetime: '2026-01-03T12:00:00',
+                  dst_resolution: 'not_applicable', approval: { approval_id: null, actor: null, occurred_at: null, policy_version: null },
+                  publication: { platform_post_id: null, published_at: null },
+                  audit: { created_at: '2026-01-03T08:00:00Z', updated_at: '2026-01-03T08:00:00Z', last_actor: 'test-only-owner' },
+                  media_operation: null, error_code: null,
+                },
+              },
+            ],
+            freshness: { complete: true },
+          },
+        }),
+      },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(container.textContent).toContain('Одобрения нет')
+    expect(container.textContent).not.toContain('Одобрено:')
+  })
+
+  it('flags an unconfirmed "published" state as an integrity anomaly, never as a trusted success', () => {
+    const { container } = renderApp(
+      {
+        publicationCalendar: envelope(DataState.READY, {
+          data: {
+            items: [
+              {
+                entry_id: 'entry-fake-published',
+                entry_kind: 'master',
+                data: {
+                  master_entry_id: null, account_id: null,
+                  content_lineage: { ref: 'platform_variant:unconfirmed' },
+                  state: 'published', scheduled_at_utc: '2026-01-03T09:00:00+00:00',
+                  timezone: 'Europe/Moscow', local_datetime: '2026-01-03T12:00:00', owner_moscow_datetime: '2026-01-03T12:00:00',
+                  dst_resolution: 'not_applicable', approval: { approval_id: 'a1', actor: 'owner', occurred_at: '2026-01-03T08:00:00Z', policy_version: 'p1' },
+                  publication: { platform_post_id: null, published_at: null },
+                  audit: { created_at: '2026-01-03T08:00:00Z', updated_at: '2026-01-03T08:00:00Z', last_actor: 'test-only-owner' },
+                  media_operation: null, error_code: null,
+                },
+              },
+            ],
+            freshness: { complete: true },
+          },
+        }),
+      },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    const anomaly = container.querySelector('[data-integrity="unconfirmed-published"]')
+    expect(anomaly).toBeTruthy()
+    expect(anomaly.getAttribute('role')).toBe('alert')
+    expect(container.querySelector('[data-state="published"] .v4-pill--ok')).toBeNull()
+    expect(container.querySelector('[data-publication-confirmed="true"]')).toBeNull()
+  })
+
+  it('shows a genuinely confirmed published entry as published, with its real post id -- and never renders scheduled as published', () => {
+    const { container } = renderApp(
+      {
+        publicationCalendar: envelope(DataState.READY, {
+          data: {
+            items: [
+              {
+                entry_id: 'entry-real-published',
+                entry_kind: 'master',
+                data: {
+                  master_entry_id: null, account_id: null,
+                  content_lineage: { ref: 'platform_variant:confirmed' },
+                  state: 'published', scheduled_at_utc: '2026-01-03T09:00:00+00:00',
+                  timezone: 'Europe/Moscow', local_datetime: '2026-01-03T12:00:00', owner_moscow_datetime: '2026-01-03T12:00:00',
+                  dst_resolution: 'not_applicable', approval: { approval_id: 'a1', actor: 'owner', occurred_at: '2026-01-03T08:00:00Z', policy_version: 'p1' },
+                  publication: { platform_post_id: 'real-post-id-123', published_at: '2026-01-03T09:05:00Z' },
+                  audit: { created_at: '2026-01-03T08:00:00Z', updated_at: '2026-01-03T09:05:00Z', last_actor: 'test-only-owner' },
+                  media_operation: null, error_code: null,
+                },
+              },
+              {
+                entry_id: 'entry-scheduled',
+                entry_kind: 'edition',
+                data: {
+                  master_entry_id: 'entry-real-published', account_id: 'account-test-2', account_edition_ref: 'edition-test-2',
+                  content_lineage: { ref: 'platform_variant:confirmed' },
+                  state: 'scheduled', scheduled_at_utc: '2026-01-03T10:00:00+00:00',
+                  timezone: 'Europe/Moscow', local_datetime: '2026-01-03T13:00:00', owner_moscow_datetime: '2026-01-03T13:00:00',
+                  dst_resolution: 'not_applicable', approval: { approval_id: 'a1', actor: 'owner', occurred_at: '2026-01-03T08:00:00Z', policy_version: null },
+                  publication: { platform_post_id: null, published_at: null },
+                  audit: { created_at: '2026-01-03T08:00:00Z', updated_at: '2026-01-03T08:00:00Z', last_actor: 'test-only-owner' },
+                  media_operation: null, error_code: null,
+                },
+              },
+            ],
+            freshness: { complete: true },
+          },
+        }),
+      },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(container.querySelector('[data-integrity="unconfirmed-published"]')).toBeNull()
+    const confirmed = container.querySelector('[data-publication-confirmed="true"]')
+    expect(confirmed).toBeTruthy()
+    expect(confirmed.textContent).toContain('real-post-id-123')
+    // The scheduled edition's own row must show the scheduled label, never
+    // "Опубликовано" -- scoped to that specific row, not the whole page,
+    // since the page also legitimately contains one real "Опубликовано".
+    const scheduledRow = container.querySelector('[data-entry-kind="edition"][data-state="scheduled"]')
+    expect(scheduledRow).toBeTruthy()
+    expect(within(scheduledRow).getByText('Ожидает публикации')).toBeTruthy()
+    expect(within(scheduledRow).queryByText('Опубликовано')).toBeNull()
+  })
+
+  it('shows an honest empty calendar, not a fabricated schedule', () => {
+    const { container } = renderApp(
+      { publicationCalendar: envelope(DataState.EMPTY, { reason: 'publication_calendar_empty' }) },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(container.querySelector('.v4-state--empty')).toBeTruthy()
+    expect(screen.getByText('publication_calendar_empty')).toBeTruthy()
+    expect(container.querySelectorAll('.v4-row').length).toBe(0)
+  })
+
+  it('shows a capped (partial) list honestly, with the items it does have', () => {
+    const { container } = renderApp(
+      {
+        publicationCalendar: envelope(DataState.PARTIAL, {
+          data: {
+            items: [
+              {
+                entry_id: 'entry-partial-1',
+                entry_kind: 'master',
+                data: {
+                  master_entry_id: null, account_id: null,
+                  content_lineage: { ref: 'platform_variant:partial' },
+                  state: 'planned', scheduled_at_utc: '2026-01-03T09:00:00+00:00',
+                  timezone: 'Europe/Moscow', local_datetime: '2026-01-03T12:00:00', owner_moscow_datetime: '2026-01-03T12:00:00',
+                  dst_resolution: 'not_applicable', approval: { approval_id: null, actor: null, occurred_at: null, policy_version: null },
+                  publication: { platform_post_id: null, published_at: null },
+                  audit: { created_at: '2026-01-03T08:00:00Z', updated_at: '2026-01-03T08:00:00Z', last_actor: 'test-only-owner' },
+                  media_operation: null, error_code: null,
+                },
+              },
+            ],
+            freshness: { complete: false },
+          },
+        }),
+      },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    // The master picker option also legitimately contains this ref, so this
+    // scopes to the list card's own rows rather than a page-wide text query.
+    expect(container.querySelectorAll('.v4-row')).toHaveLength(1)
+    expect(container.textContent).toContain('platform_variant:partial')
+    expect(screen.getByText('Список неполный. Показаны не все записи проекта.')).toBeTruthy()
+  })
+
+  it('shows a genuine registry failure as unavailable, never as an empty or successful list', () => {
+    renderApp(
+      { publicationCalendar: envelope(DataState.UNAVAILABLE, { reason: 'publication_calendar_unavailable' }) },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    expect(screen.getByText('Источник недоступен')).toBeTruthy()
+    expect(screen.getByText('publication_calendar_unavailable')).toBeTruthy()
+    expect(screen.queryByText('Расписание пусто.')).toBeNull()
+  })
+
+  it('renders neither create form when there is no project context, so nothing can ever be submitted', () => {
+    const { container } = renderApp({}, {}, 'publication-calendar')
+    expect(container.querySelectorAll('form').length).toBe(0)
+    expect(screen.queryByLabelText('Ссылка на content lineage мастер-записи')).toBeNull()
+    expect(screen.queryByLabelText('Мастер-запись')).toBeNull()
+  })
+
+  it('validates the master form, submits exactly the typed payload -- no client-generated id or idempotency key from the form itself', () => {
+    const onCreateCalendarMaster = vi.fn()
+    const { container } = renderApp(
+      {},
+      { onCreateCalendarMaster, onCreateCalendarOverride: vi.fn() },
+      'publication-calendar',
+    )
+    const masterForm = screen.getByRole('button', { name: 'Создать мастер-запись' }).closest('form')
+    fireEvent.submit(masterForm)
+    const validation = within(masterForm).getByText(/Заполните или исправьте/)
+    expect(validation.textContent).toContain('Ссылка на content lineage мастер-записи')
+    expect(validation.textContent).toContain('Дата и время мастер-записи (местные)')
+    expect(validation.textContent).toContain('Часовой пояс мастер-записи (IANA)')
+    expect(document.activeElement).toBe(container.querySelector('[data-validation="incomplete"]'))
+    expect(onCreateCalendarMaster).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Ссылка на content lineage мастер-записи'), { target: { value: 'platform_variant:new-1' } })
+    fireEvent.change(screen.getByLabelText('Дата и время мастер-записи (местные)'), { target: { value: '2026-02-01T10:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс мастер-записи (IANA)'), { target: { value: 'Europe/Moscow' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать мастер-запись' }))
+
+    expect(onCreateCalendarMaster).toHaveBeenCalledWith({
+      contentLineageRef: 'platform_variant:new-1',
+      desiredLocalAt: '2026-02-01T10:00',
+      timezone: 'Europe/Moscow',
+      dstFold: null,
+      subprojectId: null,
+      policyVersionId: null,
+    })
+  })
+
+  it('offers a master picker sourced from the real read; disables the override submit and names the missing master until one is chosen', () => {
+    const onCreateCalendarOverride = vi.fn()
+    renderApp({}, { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride }, 'publication-calendar')
+    const overrideSubmit = screen.getByRole('button', { name: 'Создать override' })
+    expect(overrideSubmit.disabled).toBe(true)
+
+    const picker = screen.getByLabelText('Мастер-запись')
+    expect(within(picker).getByText('platform_variant:test-only-1 (Одобрено)')).toBeTruthy()
+
+    fireEvent.change(picker, { target: { value: 'calendar-master-test-1' } })
+    fireEvent.change(screen.getByLabelText('ID аккаунта'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('ID Account Edition'), { target: { value: '22222222-2222-4222-8222-222222222222' } })
+    fireEvent.change(screen.getByLabelText('Дата и время override (местные)'), { target: { value: '2026-02-01T11:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс override (IANA)'), { target: { value: 'America/New_York' } })
+    expect(overrideSubmit.disabled).toBe(false)
+    fireEvent.click(overrideSubmit)
+
+    expect(onCreateCalendarOverride).toHaveBeenCalledWith({
+      masterId: 'calendar-master-test-1',
+      accountId: '11111111-1111-4111-8111-111111111111',
+      accountEditionId: '22222222-2222-4222-8222-222222222222',
+      // Pre-filled from the selected master's own lineage ref when the field
+      // was still empty -- still an explicit, editable value, not silently
+      // inherited server-side.
+      contentLineageRef: 'platform_variant:test-only-1',
+      desiredLocalAt: '2026-02-01T11:00',
+      timezone: 'America/New_York',
+      dstFold: null,
+    })
+  })
+
+  it('flags an invalid account/edition id format by name -- a real slot/idempotency conflict is shown informationally, distinct from a hard failure', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() }}
+        createCalendarOverrideOutcome={{ state: 'conflict', reason: 'dashboard_data_conflict' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="conflict"]')
+    expect(outcome).toBeTruthy()
+    expect(outcome.getAttribute('role')).toBe('status')
+    expect(outcome.textContent).toContain('dashboard_data_conflict')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+    expect(container.querySelector('[data-outcome="failed"]')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('ID аккаунта'), { target: { value: 'not-a-uuid' } })
+    fireEvent.submit(screen.getByRole('button', { name: 'Создать override' }).closest('form'))
+    expect(screen.getByText(/ID аккаунта \(нужен UUID\)/)).toBeTruthy()
+  })
+
+  it('shows a genuinely failed master create honestly, and a duplicate/conflict outcome distinctly, never as a quiet success', () => {
+    const { container: failedRender } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() }}
+        createCalendarMasterOutcome={{ state: 'failed', reason: 'calendar_master_create_failed' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const failedOutcome = failedRender.querySelector('[data-outcome="failed"]')
+    expect(failedOutcome.getAttribute('role')).toBe('alert')
+    expect(failedOutcome.textContent).toContain('calendar_master_create_failed')
+
+    const { container: succeededRender } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn() }}
+        createCalendarMasterOutcome={{ state: 'succeeded', entryId: 'calendar-master-real-1' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const succeeded = succeededRender.querySelector('[data-outcome="succeeded"]')
+    expect(succeeded.getAttribute('role')).toBe('status')
+    expect(succeeded.textContent).toContain('calendar-master-real-1')
+  })
+
+  it('never calls onCreate on a direct form submit while a create is sending, even bypassing the disabled submit button', () => {
+    const onCreateCalendarMaster = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster, onCreateCalendarOverride: vi.fn() }}
+        createCalendarMasterOutcome={{ state: 'sending' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const masterForm = screen.getByRole('button', { name: 'Создать мастер-запись' }).closest('form')
+    expect(masterForm.getAttribute('aria-busy')).toBe('true')
+    fireEvent.submit(masterForm)
+    expect(onCreateCalendarMaster).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(document.body)
+    for (const field of container.querySelectorAll('.v4-thread__input, .v4-switcher')) {
+      // Only the master form's own fields are busy-disabled here -- the
+      // override form has its own independent outcome/busy state.
+      if (field.closest('form') === masterForm) expect(field.disabled).toBe(true)
+    }
   })
 })
 
