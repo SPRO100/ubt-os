@@ -72,6 +72,7 @@ export default function CanonicalV4App({
               evidence={pick('evidence')}
               audit={pick('audit')}
               permissions={data.permissions || null}
+              decision={decision}
               onSend={handlers.onSend || null}
               onApprove={handlers.onApprove || null}
               onRevise={handlers.onRevise || null}

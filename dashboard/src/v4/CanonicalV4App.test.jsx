@@ -138,7 +138,7 @@ describe('Today', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Требуют решения' })).toBeTruthy()
     expect(screen.getByText('Опубликовать тестовый материал')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Одобрить' }).length).toBeGreaterThan(1)
+    expect(screen.getAllByRole('button', { name: /^Одобрить/ }).length).toBeGreaterThan(1)
   })
 
   it('shows risk alerts beside the pending decisions', () => {
@@ -240,15 +240,15 @@ describe('Strategy Lab', () => {
 describe('decisions', () => {
   it('offers all three answers the core supports', () => {
     renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
-    expect(screen.getAllByRole('button', { name: 'Одобрить' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: 'Изменить' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: 'Отклонить' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /^Одобрить/ }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /^Изменить/ }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /^Отклонить/ }).length).toBeGreaterThan(0)
   })
 
   it('requires a note before a revision can be sent, like the core does', () => {
     const onRevise = vi.fn()
     renderApp({}, { onApprove: vi.fn(), onRevise, onReject: vi.fn() }, 'approvals')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Изменить' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: /^Изменить/ })[0])
     const send = screen.getByRole('button', { name: 'Вернуть' })
     expect(send.disabled).toBe(true)
     fireEvent.change(screen.getByLabelText('Что изменить в предложении'), { target: { value: 'снизить лимит' } })
@@ -266,13 +266,142 @@ describe('decisions', () => {
     const { container } = renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
     const rows = container.querySelectorAll('.v4-row')
     const returned = [...rows].find(row => row.textContent.includes('На доработке'))
-    expect(within(returned).getByRole('button', { name: 'Одобрить' }).disabled).toBe(true)
+    expect(within(returned).getByRole('button', { name: /^Одобрить/ }).disabled).toBe(true)
   })
 
   it('labels a returned proposal distinctly from a rejected one', () => {
     renderApp({}, {}, 'approvals')
     expect(screen.getByText(/На доработке/)).toBeTruthy()
     expect(ActionLifecycle.REVISION_REQUESTED).not.toBe(ActionLifecycle.REJECTED)
+  })
+
+  it('gives each decision button a name that includes its own subject, not the same bare label repeated on every row', () => {
+    renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
+    const approveButtons = screen.getAllByRole('button', { name: /^Одобрить/ })
+    expect(approveButtons.length).toBeGreaterThan(1)
+    const names = approveButtons.map(button => button.getAttribute('aria-label'))
+    // Distinguishable out of context -- e.g. a screen reader's flat button
+    // list would otherwise read "Одобрить, Одобрить, ..." with no way to
+    // tell which row each one belongs to.
+    expect(new Set(names).size).toBe(names.length)
+    for (const name of names) {
+      // WCAG 2.5.3 Label in Name: the visible text stays an exact prefix.
+      expect(name.startsWith('Одобрить')).toBe(true)
+    }
+  })
+
+  it('never sends a request from a disabled decision control (not pending)', () => {
+    const onApprove = vi.fn()
+    const { container } = renderApp({}, { onApprove, onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
+    const rows = container.querySelectorAll('.v4-row')
+    const returned = [...rows].find(row => row.textContent.includes('На доработке'))
+    const approveButton = within(returned).getByRole('button', { name: /^Одобрить/ })
+    expect(approveButton.disabled).toBe(true)
+    fireEvent.click(approveButton)
+    expect(onApprove).not.toHaveBeenCalled()
+  })
+
+  it('moves focus into the revise note field when it opens, and returns it to the same row\'s "Изменить" on cancel', () => {
+    const { container } = renderApp({}, { onApprove: vi.fn(), onRevise: vi.fn(), onReject: vi.fn() }, 'approvals')
+    const reviseButton = screen.getAllByRole('button', { name: /^Изменить/ })[0]
+    const row = reviseButton.closest('.v4-row')
+    reviseButton.focus()
+    fireEvent.click(reviseButton)
+    expect(document.activeElement).toBe(screen.getByLabelText('Что изменить в предложении'))
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    // `Decisions` unmounts and remounts in this row (swapped for
+    // `RevisionPrompt` and back), so the restored focus target is a fresh
+    // DOM node -- what matters is that it is the *same row's* revise
+    // control, not the exact old element reference.
+    expect(document.activeElement.className).toContain('v4-decision--revise')
+    expect(row.contains(document.activeElement)).toBe(true)
+    expect(container.querySelectorAll('.v4-thread__composer').length).toBe(0)
+  })
+
+  it('shows risk-alert severity as visible text, never by icon color alone', () => {
+    renderApp({}, {}, 'approvals')
+    // testOnlyAlerts(): one 'critical' and one 'warning' severity.
+    expect(screen.getByText(/Критично/)).toBeTruthy()
+    expect(screen.getByText(/Предупреждение/)).toBeTruthy()
+  })
+})
+
+describe('Today recommendation decision: aria-busy, aria-live and focus (accessibility/reliability)', () => {
+  function renderToday({ recommendationDecision = null, handlers = {} } = {}) {
+    return render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={handlers}
+        recommendationDecision={recommendationDecision}
+        initialSection="today"
+      />,
+    )
+  }
+
+  it('marks the recommendation decisions group aria-busy while sending, and disables all three controls', () => {
+    const { container } = renderToday({
+      recommendationDecision: { state: 'sending', actionId: 'action-test-1' },
+      handlers: { onApproveRecommendation: vi.fn(), onReviseRecommendation: vi.fn(), onRejectRecommendation: vi.fn() },
+    })
+    const group = container.querySelector('.v4-recommendation .v4-decisions')
+    expect(group.getAttribute('aria-busy')).toBe('true')
+    for (const button of group.querySelectorAll('.v4-decision')) {
+      expect(button.disabled).toBe(true)
+    }
+  })
+
+  it('never sends a request while a decision is already in flight', () => {
+    const onApproveRecommendation = vi.fn()
+    const { container } = renderToday({
+      recommendationDecision: { state: 'sending', actionId: 'action-test-1' },
+      handlers: { onApproveRecommendation },
+    })
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+    expect(onApproveRecommendation).not.toHaveBeenCalled()
+  })
+
+  it('announces a successful decision politely, distinct from a stale or a failed one', () => {
+    const { container } = renderToday({
+      recommendationDecision: { state: 'succeeded', actionId: 'action-test-1', status: 'approved' },
+    })
+    const status = container.querySelector('[data-decision="succeeded"]')
+    expect(status).toBeTruthy()
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.getAttribute('aria-live')).toBe('polite')
+    expect(status.textContent).toContain('Одобрено')
+    expect(container.querySelector('[data-decision="failed"]')).toBeNull()
+    expect(container.querySelector('[data-decision="stale"]')).toBeNull()
+  })
+
+  it('announces a stale (409, already-decided) outcome as informational, not as a hard error', () => {
+    const { container } = renderToday({
+      recommendationDecision: { state: 'stale', actionId: 'action-test-1', reason: 'action_status_changed' },
+    })
+    const stale = container.querySelector('[data-decision="stale"]')
+    expect(stale).toBeTruthy()
+    expect(stale.getAttribute('role')).toBe('status')
+    expect(stale.getAttribute('aria-live')).toBe('polite')
+    expect(container.querySelector('[data-decision="failed"]')).toBeNull()
+    expect(container.querySelector('[data-decision="succeeded"]')).toBeNull()
+  })
+
+  it('announces a real failure assertively, and only a real failure uses role="alert"', () => {
+    const { container } = renderToday({
+      recommendationDecision: { state: 'failed', actionId: 'action-test-1', reason: 'workspace_role_forbidden' },
+    })
+    const failed = container.querySelector('[data-decision="failed"]')
+    expect(failed.getAttribute('role')).toBe('alert')
+    expect(container.querySelector('[role="status"][data-decision]')).toBeNull()
+  })
+
+  it('moves focus into the revise note field when it opens, and back to "Изменить" on cancel', () => {
+    const { container } = renderToday({ handlers: { onReviseRecommendation: vi.fn() } })
+    const reviseButton = within(container.querySelector('.v4-recommendation')).getByRole('button', { name: /^Изменить/ })
+    reviseButton.focus()
+    fireEvent.click(reviseButton)
+    expect(document.activeElement).toBe(screen.getByLabelText('Что изменить в рекомендации'))
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(document.activeElement).toBe(reviseButton)
   })
 })
 

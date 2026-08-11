@@ -12,9 +12,21 @@
  * than rendering an empty card that could be mistaken for "nothing to
  * report". Nothing on this screen is a number this component invented.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Envelope } from '../states'
-import { Card, CardIcon, Decisions, Empty, MoneyRow, RISK_LABELS, Recommendation, SeverityIcon, Stat } from '../ui'
+import {
+  Card,
+  CardIcon,
+  Decisions,
+  Empty,
+  LIFECYCLE_LABELS,
+  MoneyRow,
+  RISK_LABELS,
+  Recommendation,
+  severityLabel,
+  SeverityIcon,
+  Stat,
+} from '../ui'
 
 /**
  * Shared with the KPI and evidence cards below -- both blocks carry the same
@@ -118,18 +130,32 @@ function ThreadLog({ messages, onSend }) {
  * Submitting always sends `revision_requested` through the decision-only
  * contract; nothing here builds a replacement proposal or invents payload
  * beyond the text the operator actually typed.
+ *
+ * Focus moves into the note field the moment this form appears -- opening it
+ * is itself the result of a keyboard/AT action ("Изменить"), so the very
+ * next thing the operator needs (the text field) should already have focus
+ * rather than leaving them to hunt for it. `aria-busy` mirrors the same
+ * `sending` state the disabled submit/cancel buttons already reflect, so a
+ * screen reader announces the in-flight submit too, not only a sighted user
+ * seeing the greyed-out buttons.
  */
 function RecommendationRevisePrompt({ onSubmit, onCancel, sending }) {
   const [note, setNote] = useState('')
+  const inputRef = useRef(null)
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
   return (
     <form
       className="v4-thread__composer"
+      aria-busy={sending ? 'true' : 'false'}
       onSubmit={event => {
         event.preventDefault()
         if (note.trim()) onSubmit(note.trim())
       }}
     >
       <input
+        ref={inputRef}
         className="v4-thread__input"
         type="text"
         value={note}
@@ -159,6 +185,7 @@ export default function Today({
   evidence = null,
   audit = null,
   permissions = null,
+  decision = null,
   onSend = null,
   onApprove = null,
   onRevise = null,
@@ -170,16 +197,30 @@ export default function Today({
   // Which action_id currently has its revise note prompt open -- at most
   // one at a time, since only one recommendation is ever shown.
   const [revisingActionId, setRevisingActionId] = useState(null)
+  // Whichever element had focus when "Изменить" opened the note prompt --
+  // restored on cancel/submit so focus never silently falls back to <body>
+  // once the prompt (and the button that opened it, still the same DOM node)
+  // is gone from under the operator.
+  const reviseTriggerRef = useRef(null)
   const recommendationBusy =
     Boolean(recommendationAction) &&
     Boolean(recommendationDecision) &&
     recommendationDecision.state === 'sending' &&
     recommendationDecision.actionId === recommendationAction.action_id
-  const recommendationFailed =
+  const recommendationOutcome =
     Boolean(recommendationAction) &&
     Boolean(recommendationDecision) &&
-    recommendationDecision.state === 'failed' &&
     recommendationDecision.actionId === recommendationAction.action_id
+      ? recommendationDecision
+      : null
+  const recommendationFailed = recommendationOutcome && recommendationOutcome.state === 'failed'
+  const recommendationStale = recommendationOutcome && recommendationOutcome.state === 'stale'
+  const recommendationSucceeded = recommendationOutcome && recommendationOutcome.state === 'succeeded'
+
+  function closeRevisePrompt() {
+    setRevisingActionId(null)
+    reviseTriggerRef.current?.focus()
+  }
 
   return (
     <div className="v4-today">
@@ -204,23 +245,49 @@ export default function Today({
                     // wired to the wrong mutation contract.
                     recommendation={{ ...data, action: recommendationAction }}
                     permissions={permissions}
-                    onApprove={recommendationBusy || !recommendationAction ? null : onApproveRecommendation}
-                    onRevise={
-                      recommendationBusy || !recommendationAction
-                        ? null
-                        : item => setRevisingActionId(item.action_id)
-                    }
-                    onReject={recommendationBusy || !recommendationAction ? null : onRejectRecommendation}
+                    busy={recommendationBusy}
+                    onApprove={onApproveRecommendation}
+                    onRevise={item => {
+                      // `Decisions`' own onClick only passes `item`, not the
+                      // native event -- but a button's click handler only
+                      // ever runs after the browser has already focused it,
+                      // so `document.activeElement` at this exact point in
+                      // the call stack is reliably the "Изменить" button
+                      // itself, with no event-threading needed to get there.
+                      reviseTriggerRef.current = document.activeElement
+                      setRevisingActionId(item.action_id)
+                    }}
+                    onReject={onRejectRecommendation}
                   />
                   {recommendationAction && revisingActionId === recommendationAction.action_id ? (
                     <RecommendationRevisePrompt
                       sending={recommendationBusy}
                       onSubmit={note => {
-                        setRevisingActionId(null)
+                        closeRevisePrompt()
                         if (onReviseRecommendation) onReviseRecommendation(recommendationAction, note)
                       }}
-                      onCancel={() => setRevisingActionId(null)}
+                      onCancel={closeRevisePrompt}
                     />
+                  ) : null}
+                  {/* Three distinct, non-overlapping live outcomes -- never a
+                      success shown ahead of the server's own confirmation.
+                      `succeeded`/`stale` are informational (`role="status"`,
+                      polite); a real failure keeps the existing assertive
+                      `role="alert"`. */}
+                  {recommendationSucceeded ? (
+                    <p className="v4-row__meta" role="status" aria-live="polite" data-decision="succeeded">
+                      Решение принято
+                      {recommendationDecision.status
+                        ? `: ${LIFECYCLE_LABELS[recommendationDecision.status] || recommendationDecision.status}`
+                        : ''}
+                      .
+                    </p>
+                  ) : null}
+                  {recommendationStale ? (
+                    <p className="v4-row__meta" role="status" aria-live="polite" data-decision="stale">
+                      Статус рекомендации изменился с момента загрузки — обновляем данные.{' '}
+                      <code>{recommendationDecision.reason}</code>
+                    </p>
                   ) : null}
                   {recommendationFailed ? (
                     <p className="v4-row__meta" role="alert" data-decision="failed">
@@ -250,7 +317,14 @@ export default function Today({
                       <div style={{ display: 'grid', gap: '0.2rem', width: '100%' }}>
                         <span className="v4-row__title">{item.title || item.action_type}</span>
                         <span className="v4-row__meta">{RISK_LABELS[item.risk] || item.risk}</span>
-                        <Decisions item={item} permissions={permissions} onApprove={onApprove} onRevise={onRevise} onReject={onReject} />
+                        <Decisions
+                          item={item}
+                          permissions={permissions}
+                          onApprove={onApprove}
+                          onRevise={onRevise}
+                          onReject={onReject}
+                          busy={Boolean(decision) && decision.state === 'sending' && decision.actionId === item.action_id}
+                        />
                       </div>
                     </li>
                   ))}
@@ -273,7 +347,7 @@ export default function Today({
                       <div style={{ display: 'grid', gap: '0.15rem', flex: '1 1 auto', minWidth: 0 }}>
                         <span className="v4-row__title">{alert.reason}</span>
                         <span className="v4-row__meta">
-                          <code>{alert.kind}</code>
+                          {severityLabel(alert.severity)} · <code>{alert.kind}</code>
                           {alert.occurrence > 1 ? ` · повторов: ${alert.occurrence}` : ''}
                         </span>
                       </div>
