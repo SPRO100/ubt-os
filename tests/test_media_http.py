@@ -205,6 +205,23 @@ def test_media_http_normalizes_unexpected_provider_error() -> None:
     assert response.json()["error"]["code"] == "provider_unavailable"
 
 
+def test_media_http_replay_of_failed_operation_is_not_success() -> None:
+    store = MediaStore()
+    client, _ = _client(media_store=store)
+    operation_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    store.rows[operation_id] = {
+        "id": operation_id, "key": f"{WORKSPACE_ID}:{PROJECT_ID}:caption:media-replay-failed",
+        "workspace_id": str(WORKSPACE_ID), "project_id": str(PROJECT_ID), "subproject_id": "sub",
+        "operation_type": "caption", "idempotency_key": "media-replay-failed", "status": "failed",
+        "result": None, "error_code": "invalid_blueprint", "error_summary": "failed", "attempts_count": 1,
+        "created_by_id": USER_ID, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        "completed_at": "2026-01-01T00:00:00Z", "provider_key": None, "provider_job_id": None, "attempts": [],
+    }
+    response = client.post(_path(), headers={"Origin": ORIGIN, "Idempotency-Key": "media-replay-failed"}, json={"subproject_id": "sub", "text": "hello"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_blueprint"
+
+
 def test_media_http_idempotency_replays_without_second_provider_call() -> None:
     provider = Caption()
     client, _ = _client(providers=MediaProviders(caption=provider))

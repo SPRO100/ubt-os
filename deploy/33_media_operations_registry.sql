@@ -17,18 +17,28 @@ $guard$;
 DO $shape_guard$
 BEGIN
     IF to_regclass('public.media_operations') IS NOT NULL
-       AND NOT EXISTS (
-           SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'media_operations'
-              AND column_name = 'request_fingerprint'
+       AND EXISTS (
+           SELECT 1
+             FROM unnest(ARRAY['request_fingerprint','archived_at','project_id','workspace_id']) AS required(column_name)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM information_schema.columns column_info
+                 WHERE column_info.table_schema = 'public'
+                   AND column_info.table_name = 'media_operations'
+                   AND column_info.column_name = required.column_name
+            )
        ) THEN
         RAISE EXCEPTION 'Existing media_operations table has an incompatible schema';
     END IF;
     IF to_regclass('public.media_operation_attempts') IS NOT NULL
-       AND NOT EXISTS (
-           SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'media_operation_attempts'
-              AND column_name = 'operation_id'
+       AND EXISTS (
+           SELECT 1
+             FROM unnest(ARRAY['operation_id','project_id','workspace_id','attempt_no']) AS required(column_name)
+            WHERE NOT EXISTS (
+                SELECT 1 FROM information_schema.columns column_info
+                 WHERE column_info.table_schema = 'public'
+                   AND column_info.table_name = 'media_operation_attempts'
+                   AND column_info.column_name = required.column_name
+            )
        ) THEN
         RAISE EXCEPTION 'Existing media_operation_attempts table has an incompatible schema';
     END IF;
@@ -156,7 +166,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
 DECLARE existing_row media_operations%ROWTYPE;
 BEGIN
-    PERFORM assert_workspace_write_access_v2(p_workspace_id, p_created_by_id::UUID);
+    IF p_created_by_type = 'dashboard_user' THEN
+        PERFORM assert_workspace_write_access_v2(p_workspace_id, p_created_by_id::UUID);
+    END IF;
     SELECT * INTO existing_row
      FROM media_operations
      WHERE workspace_id = p_workspace_id
@@ -186,6 +198,9 @@ BEGIN
 END
 $function$;
 
+-- Remove only a prior pre-release overload; the project-scoped signature below
+-- is the sole transition contract for migration 33.
+DROP FUNCTION IF EXISTS transition_media_operation_v1(UUID,UUID,TEXT,TEXT,JSONB,TEXT,TEXT,TEXT,TEXT);
 CREATE OR REPLACE FUNCTION transition_media_operation_v1(
     p_operation_id UUID,
     p_workspace_id UUID,
@@ -277,11 +292,24 @@ BEGIN
          ORDER BY completed_at ASC, id ASC
          LIMIT p_limit
     )
-    UPDATE media_operations operation
+    archived AS (
+        UPDATE media_operations operation
        SET archived_at = NOW(), updated_at = NOW()
       FROM candidates
      WHERE operation.id = candidates.id
-       AND operation.workspace_id = candidates.workspace_id;
+       AND operation.workspace_id = candidates.workspace_id
+       RETURNING operation.*
+    )
+    INSERT INTO security_audit_events (
+        event_key, event_type, actor_type, actor_id, trace_id, outcome,
+        resource_type, resource_id, metadata
+    )
+    SELECT repeat(md5(archived.id::TEXT || archived.archived_at::TEXT), 2),
+           'media.operations.archive', 'service', 'media-retention',
+           'media-retention', 'succeeded', 'media_operation', archived.id::TEXT,
+           jsonb_build_object('operation_id', archived.id::TEXT, 'archived_at', archived.archived_at)
+      FROM archived
+    ON CONFLICT (event_key) DO NOTHING;
     GET DIAGNOSTICS archived_count = ROW_COUNT;
     RETURN archived_count;
 END

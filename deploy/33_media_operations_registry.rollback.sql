@@ -14,6 +14,7 @@ END
 $guard$;
 DROP FUNCTION IF EXISTS cleanup_media_operations_v1(TIMESTAMPTZ,INTEGER);
 DROP FUNCTION IF EXISTS transition_media_operation_v1(UUID,UUID,UUID,TEXT,TEXT,JSONB,TEXT,TEXT,TEXT,TEXT);
+DROP FUNCTION IF EXISTS transition_media_operation_v1(UUID,UUID,TEXT,TEXT,JSONB,TEXT,TEXT,TEXT,TEXT);
 DROP FUNCTION IF EXISTS create_media_operation_v1(UUID,UUID,UUID,TEXT,TEXT,TEXT,TEXT,JSONB,TEXT,TEXT);
 DROP POLICY IF EXISTS media_operation_attempts_member_select ON media_operation_attempts;
 DROP POLICY IF EXISTS media_operations_member_select ON media_operations;

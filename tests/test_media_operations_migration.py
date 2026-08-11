@@ -40,5 +40,7 @@ def test_media_registry_lifecycle_and_provider_unavailable_are_closed() -> None:
     assert "p_project_id UUID" in migration
     assert "cleanup_media_operations_v1" in migration
     assert "archived_at" in migration
+    assert "security_audit_events" in migration
+    assert "media.operations.archive" in migration
     assert "provider_job_id" in migration
     assert "UNIQUE (workspace_id, project_id, operation_type, idempotency_key)" in migration

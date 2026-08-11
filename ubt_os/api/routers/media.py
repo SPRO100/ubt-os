@@ -224,6 +224,10 @@ def _dispatch_response(row: dict[str, Any], *, route: str, subproject_id: str, k
     status = str(row.get("status", "unavailable"))
     if status == "unavailable":
         raise ApiProblem(503, "provider_unavailable", "Media provider is unavailable")
+    if status == "failed":
+        raise ApiProblem(422, str(row.get("error_code") or "media_operation_failed"), "Media operation previously failed")
+    if status == "cancelled":
+        raise ApiProblem(409, "media_operation_cancelled", "Media operation was cancelled")
     response_status = "completed" if route in {"/video/uniqualize", "/video/delete", "/video/cleanup-expired"} else "accepted"
     return MediaDispatchResponse(
         operation_id=str(row["id"]), route=route,
