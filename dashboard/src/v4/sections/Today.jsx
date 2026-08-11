@@ -14,7 +14,22 @@
  */
 import { useState } from 'react'
 import { Envelope } from '../states'
-import { Card, CardIcon, Decisions, Empty, RISK_LABELS, Recommendation, SeverityIcon, Stat } from '../ui'
+import { Card, CardIcon, Decisions, Empty, MoneyRow, RISK_LABELS, Recommendation, SeverityIcon, Stat } from '../ui'
+
+/**
+ * Shared with the KPI and evidence cards below -- both blocks carry the same
+ * `freshness`/`completeness` vocabulary from `today_contracts.py`
+ * (`TodayKpiContract`/`TodayEvidenceContract`), so one honest label set
+ * covers both rather than two copies drifting apart.
+ */
+const FRESHNESS_LABELS = Object.freeze({ fresh: 'свежие', stale: 'устарели', unknown: 'неизвестно' })
+const COMPLETENESS_LABELS = Object.freeze({ complete: 'полные', partial: 'неполные', unavailable: 'недоступны' })
+const EVIDENCE_STATUS_LABELS = Object.freeze({
+  verified: 'подтверждено',
+  unverified: 'не подтверждено',
+  conflicted: 'конфликт',
+  unavailable: 'недоступно',
+})
 
 /**
  * "Онлайn" is a live-health claim, not "a thread object exists" -- no
@@ -276,24 +291,39 @@ export default function Today({
       </div>
 
       <div className="v4-today__bottom">
-        <Card title="Ключевые KPI" hint="за 7 дней" icon="kpi">
+        <Card title="Ключевые KPI" hint="По последнему снимку экономики проекта" icon="kpi">
           <Envelope value={kpi}>
             {data => {
-              const items = (data && data.items) || []
-              if (!items.length) return <Empty />
+              if (!data) return null
+              const money = data.moneyByCurrency || []
+              const metrics = data.metrics || {}
+              const toEntries = field => money.map(item => ({ amount: item[field], scale: item.scale, currency: item.currency }))
               return (
-                <ul className="v4-stats">
-                  {items.map(item => (
+                <>
+                  <ul className="v4-list">
+                    <MoneyRow label="Выручка" entries={toEntries('revenue_minor')} />
+                    <MoneyRow label="Затраты" entries={toEntries('cost_minor')} />
+                    <MoneyRow label="Чистые" entries={toEntries('net_minor')} />
+                  </ul>
+                  <ul className="v4-stats">
+                    <Stat label="Клики" value={metrics.clicks ?? '—'} />
+                    <Stat label="Конверсии" value={metrics.conversions ?? '—'} />
+                    <Stat label="С атрибуцией" value={metrics.attributed_conversions ?? '—'} />
+                    <Stat label="Без атрибуции" value={metrics.attribution_unknown ?? '—'} />
                     <Stat
-                      key={item.label}
-                      label={item.label}
-                      value={item.value}
-                      delta={item.delta}
-                      deltaLabel={item.delta_label || ''}
-                      trend={item.trend || []}
+                      label="Покрытие атрибуции"
+                      value={
+                        typeof metrics.attribution_coverage === 'number'
+                          ? `${Math.round(metrics.attribution_coverage * 100)}%`
+                          : '—'
+                      }
                     />
-                  ))}
-                </ul>
+                  </ul>
+                  <p className="v4-row__meta">
+                    Снимок {data.capturedAt || '—'} · свежесть: {FRESHNESS_LABELS[data.freshness] || data.freshness || '—'} ·
+                    полнота: {COMPLETENESS_LABELS[data.completeness] || data.completeness || '—'}
+                  </p>
+                </>
               )
             }}
           </Envelope>
@@ -307,14 +337,24 @@ export default function Today({
               return (
                 <ul className="v4-list">
                   {items.map(item => (
-                    <li key={item.id} className="v4-row v4-row--evidence">
+                    <li key={item.evidence_id} className="v4-row v4-row--evidence">
                       <CardIcon name="evidence" />
                       <div style={{ display: 'grid', gap: '0.15rem', minWidth: 0 }}>
-                        <span className="v4-row__title">{item.title}</span>
-                        <span className="v4-row__meta">
-                          {item.source}
-                          {item.updated_at ? ` · обновлено ${item.updated_at}` : ''}
+                        <span className="v4-row__title">
+                          {item.source_kind}
+                          {item.provenance && item.provenance.source_reference ? `: ${item.provenance.source_reference}` : ''}
                         </span>
+                        <span className="v4-row__meta">
+                          {item.source_field} · статус: {EVIDENCE_STATUS_LABELS[item.status] || item.status} ·{' '}
+                          свежесть: {FRESHNESS_LABELS[item.freshness] || item.freshness} · полнота:{' '}
+                          {COMPLETENESS_LABELS[item.completeness] || item.completeness}
+                          {item.captured_at ? ` · зафиксировано ${item.captured_at}` : ''}
+                        </span>
+                        {item.reason ? (
+                          <span className="v4-row__meta">
+                            Причина: <code>{item.reason}</code>
+                          </span>
+                        ) : null}
                       </div>
                     </li>
                   ))}

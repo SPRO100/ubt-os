@@ -147,18 +147,26 @@ describe('Today', () => {
     expect(screen.getByText('Тестовый сбой аутентификации аккаунта')).toBeTruthy()
   })
 
-  it('shows KPI with their movement', () => {
+  it('shows KPI per currency in minor units, with freshness and completeness, and never invents a graph the contract does not send', () => {
     const { container } = renderApp()
-    expect(screen.getByText('Лиды')).toBeTruthy()
-    expect(container.querySelector('[data-direction="up"]')).toBeTruthy()
-    expect(container.querySelector('[data-direction="down"]')).toBeTruthy()
-    expect(container.querySelectorAll('.v4-sparkline').length).toBeGreaterThan(0)
+    // Minor units at their real scale, never assumed two-decimal precision.
+    expect(container.textContent).toContain('12.000000 USDT')
+    expect(container.textContent).toContain('Клики')
+    expect(container.textContent).toContain('420')
+    expect(container.textContent).toContain('свежесть: свежие')
+    expect(container.textContent).toContain('полнота: полные')
+    // TodayKpiContract carries no time-series field -- a graph here would be
+    // invented, not read.
+    expect(container.querySelectorAll('.v4-sparkline').length).toBe(0)
   })
 
-  it('lists recent evidence and the decision audit at the bottom', () => {
-    renderApp()
+  it('lists recent evidence with real source, provenance and freshness/completeness -- and the decision audit at the bottom', () => {
+    const { container } = renderApp()
     expect(screen.getByRole('heading', { name: 'Последние доказательства' })).toBeTruthy()
-    expect(screen.getByText('Отчёт: публикации по дням')).toBeTruthy()
+    expect(container.textContent).toContain('economics_snapshot: economics-worker')
+    expect(container.textContent).toContain('report://project/1')
+    expect(container.textContent).toContain('свежесть: свежие')
+    expect(container.textContent).toContain('полнота: неполные')
     expect(screen.getByRole('heading', { name: 'Аудит решений' })).toBeTruthy()
     expect(screen.getByText('action.proposed')).toBeTruthy()
   })

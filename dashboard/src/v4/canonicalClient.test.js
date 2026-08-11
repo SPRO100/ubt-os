@@ -457,12 +457,30 @@ describe('project today read', () => {
         recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
         risk_alerts: { items: [] },
         decision_audit: { items: [] },
-        kpi: { reason_code: 'canonical_kpi_model_unavailable' },
-        evidence: { reason_code: 'canonical_evidence_model_unavailable' },
+        kpi: { unavailable: { reason_code: 'no_economics_snapshot' } },
+        evidence: { unavailable: { reason_code: 'no_saved_evidence' } },
       }),
     )
     await createCanonicalClient({ fetchImpl }).projectToday({ workspaceId: 'a/../b', projectId: 'p&x' })
     expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/today')
+  })
+
+  it('uses only the session cookie (BFF boundary) for the KPI/evidence-carrying today read, same as every other canonical read', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        authorized: true,
+        recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+        kpi: { unavailable: { reason_code: 'no_economics_snapshot' } },
+        evidence: { unavailable: { reason_code: 'no_saved_evidence' } },
+      }),
+    )
+    await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    const [, init] = fetchImpl.mock.calls[0]
+    expect(init.credentials).toBe('same-origin')
+    expect(Object.keys(init.headers)).not.toContain('Authorization')
+    expect(JSON.stringify(init.headers)).not.toMatch(/bearer|apikey/i)
   })
 
   it('requires a full scope', async () => {
@@ -500,20 +518,66 @@ describe('project today read', () => {
     expect(result.reason).toBe('workspace_role_forbidden')
   })
 
-  it('passes through only recommendation, risk_alerts and decision_audit -- never kpi or evidence, even though the server sends them', async () => {
+  it('forwards recommendation, risk_alerts, decision_audit, kpi and evidence exactly as the server sent them (PR #145)', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       response(200, {
         authorized: true,
         recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
         risk_alerts: { items: [] },
         decision_audit: { items: [] },
-        kpi: { reason_code: 'canonical_kpi_model_unavailable' },
-        evidence: { reason_code: 'canonical_evidence_model_unavailable' },
+        kpi: { unavailable: { reason_code: 'no_economics_snapshot' } },
+        evidence: { unavailable: { reason_code: 'no_saved_evidence' } },
       }),
     )
     const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
     expect(result.state).toBe(DataState.READY)
-    expect(Object.keys(result.data).sort()).toEqual(['decision_audit', 'recommendation', 'risk_alerts'])
+    expect(Object.keys(result.data).sort()).toEqual(['decision_audit', 'evidence', 'kpi', 'recommendation', 'risk_alerts'])
+    expect(result.data.kpi.unavailable.reason_code).toBe('no_economics_snapshot')
+    expect(result.data.evidence.unavailable.reason_code).toBe('no_saved_evidence')
+  })
+
+  it('forwards no time-series/trend field for KPI -- the server contract carries none to invent one from', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        authorized: true,
+        recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+        kpi: {
+          item: {
+            state: 'ready',
+            workspace_id: 'workspace-1',
+            project_id: 'project-1',
+            period_start: '2026-08-10T00:00:00Z',
+            period_end: '2026-08-11T00:00:00Z',
+            timezone: 'UTC',
+            metrics: {
+              clicks: 10,
+              conversions: 2,
+              attributed_conversions: 2,
+              attribution_unknown: 0,
+              pending_conversions: 0,
+              reversed_conversions: 0,
+              attribution_coverage: 1,
+            },
+            money_by_currency: [
+              { currency: 'USDT', revenue_minor: 1_000_000, cost_minor: 200_000, net_minor: 800_000, scale: 6, source_count: 1 },
+            ],
+            captured_at: '2026-08-10T23:00:00Z',
+            latest_source_at: '2026-08-10T23:00:00Z',
+            freshness: 'fresh',
+            completeness: 'complete',
+            missing_sources: [],
+            unavailable_reasons: [],
+          },
+        },
+        evidence: { unavailable: { reason_code: 'no_saved_evidence' } },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).projectToday(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(Object.keys(result.data.kpi.item)).not.toContain('trend')
+    expect(result.data.kpi.item.money_by_currency).toHaveLength(1)
   })
 
   it('reads a real recommendation, risk alert and audit entry through untouched', async () => {

@@ -63,14 +63,34 @@ export function testOnlyAttention() {
   })
 }
 
+/**
+ * Shaped exactly like V4Root's `todayKpiEnvelope()` output -- the same
+ * per-currency lanes and scalar metrics the real `/today` KPI block carries,
+ * not the pre-#145 shape. There is no trend/time-series field on the server
+ * contract (`TodayKpiContract`), so none is fabricated here either.
+ */
 export function testOnlyKpi() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
-      items: [
-        { label: 'Лиды', value: 42, delta: 6, delta_label: 'к прошл. неделе', trend: [30, 33, 31, 36, 39, 42] },
-        { label: 'Конверсия', value: '4,1%', delta: -0.3, delta_label: 'п.п.', trend: [4.4, 4.3, 4.2, 4.1] },
-        { label: 'Публикаций', value: 18, delta: 0, trend: [16, 17, 18, 18] },
+      periodStart: '2026-01-01T00:00:00Z',
+      periodEnd: '2026-01-02T00:00:00Z',
+      timezone: 'UTC',
+      metrics: {
+        clicks: 420,
+        conversions: 36,
+        attributed_conversions: 30,
+        attribution_unknown: 6,
+        pending_conversions: 2,
+        reversed_conversions: 1,
+        attribution_coverage: 0.83,
+      },
+      moneyByCurrency: [
+        { currency: 'USDT', revenue_minor: 12_000_000, cost_minor: 3_000_000, net_minor: 9_000_000, scale: 6, source_count: 1 },
       ],
+      capturedAt: '2026-01-01T08:00:00Z',
+      latestSourceAt: '2026-01-01T08:00:00Z',
+      freshness: 'fresh',
+      completeness: 'complete',
     },
   })
 }
@@ -147,27 +167,50 @@ export function testOnlyAlerts() {
   })
 }
 
+/**
+ * Shaped exactly like V4Root's `todayEvidenceEnvelope()` output -- real
+ * `source_kind`/`provenance`/`freshness`/`completeness`/`status` fields from
+ * `TodayEvidenceContract`, never an invented title or service name.
+ */
 export function testOnlyEvidence() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
       items: [
         {
-          id: 'evidence-test-1',
-          title: 'Отчёт: публикации по дням',
-          source: 'Метрики публикаций',
-          updated_at: '2026-01-01T08:15:00Z',
+          evidence_id: 'evidence-test-1',
+          source_kind: 'economics_snapshot',
+          source_field: 'economics_snapshot',
+          provenance: { source_reference: 'economics-worker', created_by_type: 'system' },
+          occurred_at: '2026-01-01T08:00:00Z',
+          captured_at: '2026-01-01T08:15:00Z',
+          freshness: 'fresh',
+          completeness: 'partial',
+          status: 'unverified',
+          reason: 'derived_snapshot_provenance_missing',
         },
         {
-          id: 'evidence-test-2',
-          title: 'Таблица: доход по источникам',
-          source: 'Атрибуция',
-          updated_at: '2026-01-01T07:50:00Z',
+          evidence_id: 'evidence-test-2',
+          source_kind: 'claim_evidence',
+          source_field: 'evidence_summary',
+          provenance: { source_reference: 'report://project/1', content_hash: 'a'.repeat(64) },
+          occurred_at: '2025-12-31T21:00:00Z',
+          captured_at: '2025-12-31T21:10:00Z',
+          freshness: 'stale',
+          completeness: 'complete',
+          status: 'verified',
+          reason: null,
         },
         {
-          id: 'evidence-test-3',
-          title: 'Знания проекта: гипотезы квартала',
-          source: 'Project Brain',
-          updated_at: '2025-12-31T21:10:00Z',
+          evidence_id: 'evidence-test-3',
+          source_kind: 'brain_document',
+          source_field: 'document',
+          provenance: { source_reference: 'brain://document/1', content_hash: 'c'.repeat(64) },
+          occurred_at: null,
+          captured_at: '2025-12-31T18:00:00Z',
+          freshness: 'stale',
+          completeness: 'complete',
+          status: 'verified',
+          reason: null,
         },
       ],
     },
