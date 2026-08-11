@@ -47,6 +47,13 @@ const ROUTES = Object.freeze({
     `?project_id=${encodeURIComponent(projectId)}`,
   projectToday: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/today`,
+  // Closed to exactly the three verbs the decision-only contract (PR #141/
+  // #142) defines. `verb` is never taken from anywhere but this module's
+  // own three-value check in `decideProjectAction`, so a compromised
+  // response still cannot redirect this call to an arbitrary path.
+  projectActionDecision: (workspaceId, projectId, actionId, verb) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/actions/${encodeURIComponent(actionId)}/${verb}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -90,12 +97,12 @@ async function readJson(response) {
  * sets `credentials: 'same-origin'` and no credential header of any kind is
  * built anywhere in this bundle.
  */
-async function request(url, { method = 'GET', body = null, signal = null, fetchImpl = null } = {}) {
+async function request(url, { method = 'GET', body = null, signal = null, fetchImpl = null, extraHeaders = null } = {}) {
   const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null)
   if (!doFetch) {
     return envelope(DataState.UNAVAILABLE, { reason: 'fetch_unavailable' })
   }
-  const headers = { Accept: 'application/json' }
+  const headers = { Accept: 'application/json', ...(extraHeaders || {}) }
   if (body !== null) headers['Content-Type'] = 'application/json'
   let response
   try {
@@ -265,6 +272,46 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
           decision_audit: result.data.decision_audit || null,
         },
       })
+    },
+
+    /**
+     * Decide one project-scoped Today recommendation: approve, revise, or
+     * reject (PR #141's contract, PR #142's implementation --
+     * `POST .../workspaces/{id}/projects/{id}/actions/{id}/{approve|revise|reject}`).
+     *
+     * Deliberately not `mutate()`: this is a different transport contract,
+     * not a shortcut through the legacy `/control-surfaces/mutations`
+     * route. The idempotency key here is a required `Idempotency-Key`
+     * header (validated the same way the header itself is declared
+     * server-side: 8-200 chars, `[A-Za-z0-9._:-]+`), not a body field, and
+     * `expected_status` is always sent explicitly -- `needs_approval` is
+     * the only legal source status the contract accepts, so this client
+     * never lets that default go unstated. A revise here can only ever
+     * request `revision_requested`; it does not create a replacement
+     * proposal and this client has no path that would.
+     */
+    async decideProjectAction({ workspaceId, projectId, actionId, decision, reason, idempotencyKey, signal = null }) {
+      if (!workspaceId || !projectId || !actionId) {
+        throw new CanonicalClientError('invalid_request', 'a project action decision requires workspace, project and action scope')
+      }
+      if (decision !== 'approve' && decision !== 'revise' && decision !== 'reject') {
+        throw new CanonicalClientError('invalid_request', 'decision must be approve, revise or reject')
+      }
+      if (!reason || !reason.trim()) {
+        throw new CanonicalClientError('invalid_request', 'the decision contract requires a non-empty reason')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = await request(ROUTES.projectActionDecision(workspaceId, projectId, actionId, decision), {
+        method: 'POST',
+        signal,
+        fetchImpl,
+        extraHeaders: { 'Idempotency-Key': idempotencyKey },
+        body: { expected_status: 'needs_approval', reason: reason.trim() },
+      })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
     },
 
     /**

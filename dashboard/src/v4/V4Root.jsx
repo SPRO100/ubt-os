@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import CanonicalV4App from './CanonicalV4App'
 import { createCanonicalClient } from './canonicalClient'
-import { DataState, envelope } from './contracts'
+import { ActionLifecycle, DataState, envelope } from './contracts'
 import './v4.css'
 
 /** Sections whose canonical endpoint is not part of the repository gateway. */
@@ -37,6 +37,39 @@ const DECISION_COMMANDS = Object.freeze({
   approve: 'action.confirm',
   revise: 'action.revise',
   reject: 'action.reject',
+})
+
+/**
+ * Translate the project-scoped decision contract's `status` (a plain
+ * string on `action_proposals`) into the dashboard's shared
+ * `ActionLifecycle` vocabulary, so the recommendation's decision buttons
+ * reuse the exact same `Decisions` component (and its `pending`/`allowed`
+ * gating) the attention queue already does, rather than a second copy of
+ * that logic. Only `needs_approval` maps to `PROPOSED` -- the one state
+ * `Decisions` treats as decidable -- so a proposal that has already moved
+ * to any other status (including `approved`) reads as read-only, never as
+ * a status this map does not recognize.
+ */
+const RECOMMENDATION_STATUS_TO_LIFECYCLE = Object.freeze({
+  needs_approval: ActionLifecycle.PROPOSED,
+  approved: ActionLifecycle.APPROVED,
+  rejected: ActionLifecycle.REJECTED,
+  revision_requested: ActionLifecycle.REVISION_REQUESTED,
+})
+
+/**
+ * Approve and reject need a `reason` (the decision contract requires one,
+ * `Field(min_length=1)`), but the recommendation card itself has no text
+ * input for either -- only revise carries an operator-authored note, since
+ * only revise's reason is meant to say something a human decided to write.
+ * These two strings describe exactly what happened and nothing else: they
+ * are not a business justification invented on the operator's behalf, the
+ * same way `security_audit_events` already distinguishes an actor-authored
+ * explanation from a system-recorded fact.
+ */
+const RECOMMENDATION_DECISION_REASON = Object.freeze({
+  approve: 'Подтверждено через карточку рекомендации Today.',
+  reject: 'Отклонено через карточку рекомендации Today.',
 })
 
 /**
@@ -73,6 +106,31 @@ function todayRecommendationEnvelope(block, traceId) {
     traceId,
     data: { headline: item.intent, risk: `${item.risk_score}/100` },
   })
+}
+
+/**
+ * The decidable reference for the recommendation, derived separately from
+ * `todayRecommendationEnvelope`'s own display data (headline/risk) rather
+ * than folded into it.
+ *
+ * `recommendation` (the envelope above) is a key `StrategyLab.jsx` also
+ * reads via the same `pick('recommendation')`, wired there to the legacy
+ * control-surfaces `onApprove`/`onRevise`/`onReject` handlers -- a
+ * completely different mutation contract with no relationship to this
+ * project-scoped action_id. Putting an `action` object on the shared
+ * envelope would make Strategy Lab's own decision buttons appear and call
+ * the wrong endpoint with the wrong ID. Keeping this value under its own
+ * key, consumed only by Today, is what keeps Strategy Lab byte-for-byte
+ * unchanged.
+ */
+function todayRecommendationAction(block) {
+  if (!block || block.unavailable || !block.item) return null
+  const item = block.item
+  return {
+    action_id: item.action_id,
+    action_type: item.action_type,
+    state: RECOMMENDATION_STATUS_TO_LIFECYCLE[item.status] || ActionLifecycle.UNAVAILABLE,
+  }
 }
 
 /**
@@ -136,6 +194,12 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [threadReload, setThreadReload] = useState(0)
   const [reload, setReload] = useState(0)
   const [decision, setDecision] = useState(null)
+  // Kept separate from `decision` above: that state already serves the
+  // attention queue and the report request, both driven through the legacy
+  // control-surfaces mutation. Sharing one state would let a failed
+  // attention decision show its error on the recommendation card, or the
+  // reverse.
+  const [recommendationDecision, setRecommendationDecision] = useState(null)
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
@@ -283,6 +347,58 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         setDecision({
           state: 'failed',
           actionId: item.action_id,
+          reason: (error && error.code) || 'decision_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
+  /**
+   * Decide the Today recommendation through the project-scoped decision-only
+   * contract (PR #141/#142) -- never `canonical.mutate()`, the legacy
+   * control-surfaces route this dashboard's other decisions still use.
+   *
+   * Same "send, then re-read" discipline as `decide` above, for the same
+   * reason: the server is the only authority on whether the decision was
+   * accepted, deduplicated, or refused as stale. Nothing here flips the
+   * recommendation's displayed status before a 200 comes back, and the
+   * card's own buttons are what disable themselves while `state ===
+   * 'sending'` (V4Root exposes it, `Today.jsx` passes `null` handlers while
+   * busy so `Decisions` disables through its own existing prop, not a new
+   * one). A 409 (stale/already-decided) and every other failure both still
+   * trigger the unconditional reload below, so the very next Today read is
+   * what actually corrects a wrong assumption on screen -- never a local
+   * guess about what the new status must be.
+   *
+   * The idempotency key is deterministic per action+decision (not
+   * per-click): a genuine repeat click reuses it and replays; a decision
+   * against a proposal that already moved on is a fresh RPC call that
+   * correctly reports `action_status_changed`, not a key collision.
+   */
+  const decideRecommendation = useMemo(() => {
+    if (!scope) return null
+    return async (kind, actionId, note = null) => {
+      const reason = kind === 'revise' ? note : RECOMMENDATION_DECISION_REASON[kind]
+      if (!actionId || !reason || !reason.trim()) return
+      setRecommendationDecision({ state: 'sending', actionId })
+      try {
+        const result = await canonical.decideProjectAction({
+          ...scope,
+          actionId,
+          decision: kind,
+          reason,
+          idempotencyKey: `today-recommendation-${kind}-${actionId}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setRecommendationDecision(null)
+        } else {
+          setRecommendationDecision({ state: 'failed', actionId, reason: result.reason || 'decision_failed' })
+        }
+      } catch (error) {
+        setRecommendationDecision({
+          state: 'failed',
+          actionId,
           reason: (error && error.code) || 'decision_failed',
         })
       }
@@ -546,6 +662,12 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         projectToday && projectToday.state === DataState.READY
           ? todayAuditEnvelope(projectToday.data.decision_audit, projectToday.traceId)
           : projectToday || NOT_YET_SERVED,
+      // Today-only, deliberately not part of the `recommendation` envelope
+      // above -- see `todayRecommendationAction`'s own comment for why.
+      recommendationAction:
+        projectToday && projectToday.state === DataState.READY
+          ? todayRecommendationAction(projectToday.data.recommendation)
+          : null,
     }
   }, [
     session,
@@ -567,6 +689,14 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const handlers = useMemo(() => {
     let base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
     if (sendMessage) base = { ...base, onSend: sendMessage }
+    if (decideRecommendation) {
+      base = {
+        ...base,
+        onApproveRecommendation: item => decideRecommendation('approve', item && item.action_id),
+        onReviseRecommendation: (item, note) => decideRecommendation('revise', item && item.action_id, note),
+        onRejectRecommendation: item => decideRecommendation('reject', item && item.action_id),
+      }
+    }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -577,13 +707,14 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       onReject: item => decide('reject', item),
       onRequestReport: requestReport,
     }
-  }, [decide, requestReport, searchKnowledge, sendMessage])
+  }, [decide, decideRecommendation, requestReport, searchKnowledge, sendMessage])
 
   return (
     <CanonicalV4App
       data={data}
       handlers={handlers}
       decision={decision}
+      recommendationDecision={recommendationDecision}
       initialSection={initialSection}
     />
   )

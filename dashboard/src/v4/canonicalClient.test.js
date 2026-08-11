@@ -574,3 +574,140 @@ describe('project today read', () => {
     expect(result.data.decision_audit.items[0].event_type).toBe('action.approved')
   })
 })
+
+describe('project action decision (approve/revise/reject, PR #141/#142 contract)', () => {
+  const DECISION_SCOPE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    actionId: 'action-1',
+    reason: 'operator note',
+    idempotencyKey: 'today-recommendation-approve-action-1',
+  }
+
+  function decisionResponse(status) {
+    return {
+      action_id: 'action-1',
+      workspace_id: 'workspace-1',
+      project_id: 'project-1',
+      status,
+      previous_status: 'needs_approval',
+      decided_by_auth_user_id: 'user-1',
+      decided_at: '2026-08-11T09:00:00Z',
+      reason: 'operator note',
+      replayed: false,
+    }
+  }
+
+  it('builds the exact project-scoped decision route for each verb and escapes every identifier', async () => {
+    for (const [decision, verb] of [['approve', 'approve'], ['revise', 'revise'], ['reject', 'reject']]) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, decisionResponse(verb)))
+      await createCanonicalClient({ fetchImpl }).decideProjectAction({
+        ...DECISION_SCOPE,
+        workspaceId: 'a/../b',
+        projectId: 'p&x',
+        actionId: 'act/1',
+        decision,
+      })
+      expect(fetchImpl.mock.calls[0][0]).toBe(
+        `/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/actions/act%2F1/${verb}`,
+      )
+    }
+  })
+
+  it('never calls the legacy control-surfaces mutations route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, decisionResponse('approved')))
+    await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(fetchImpl.mock.calls[0][0]).not.toContain('control-surfaces')
+  })
+
+  it('uses only the session cookie (BFF boundary): same-origin credentials, no Authorization header', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, decisionResponse('approved')))
+    await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    const [, init] = fetchImpl.mock.calls[0]
+    expect(init.credentials).toBe('same-origin')
+    expect(Object.keys(init.headers)).not.toContain('Authorization')
+    expect(JSON.stringify(init.headers)).not.toMatch(/bearer|apikey/i)
+  })
+
+  it('sends the idempotency key as a header, not a body field, and always states expected_status explicitly', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, decisionResponse('approved')))
+    await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    const [, init] = fetchImpl.mock.calls[0]
+    expect(init.headers['Idempotency-Key']).toBe('today-recommendation-approve-action-1')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({ expected_status: 'needs_approval', reason: 'operator note' })
+  })
+
+  it('requires workspace, project and action scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(
+      client.decideProjectAction({ ...DECISION_SCOPE, workspaceId: '', decision: 'approve' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(
+      client.decideProjectAction({ ...DECISION_SCOPE, actionId: '', decision: 'approve' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('rejects a decision outside approve/revise/reject without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'delete' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an empty or blank reason without a request -- never a fabricated replacement payload', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'revise', reason: '   ' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve', idempotencyKey: 'short' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('passes a successful decision through with its typed status and replayed flag intact', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, decisionResponse('revision_requested')))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'revise' })
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.status).toBe('revision_requested')
+    expect(result.data.replayed).toBe(false)
+  })
+
+  it('reports a stale/already-decided action (409) as partial, carrying the server reason', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'action_status_changed', message: 'stale' } }))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(result.state).toBe(DataState.PARTIAL)
+  })
+
+  it('reports a missing session (401) as unavailable, not a false success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(401, { error: { code: 'session_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+
+  it('reports a role the identity lacks (403) as unavailable, not a false success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_role_forbidden' } }))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+
+  it('reports an action outside this project scope (404) as empty, not a false success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'action_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+
+  it('marks a genuine repeat click as replayed rather than a second decision', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { ...decisionResponse('approved'), replayed: true }))
+    const result = await createCanonicalClient({ fetchImpl }).decideProjectAction({ ...DECISION_SCOPE, decision: 'approve' })
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.replayed).toBe(true)
+  })
+})

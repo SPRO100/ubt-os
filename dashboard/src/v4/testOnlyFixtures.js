@@ -105,14 +105,23 @@ export function testOnlyRecommendation() {
         { label: 'Метрики публикаций', reference: 'test-only://evidence/1' },
         { label: 'Знания проекта', reference: 'test-only://evidence/2' },
       ],
-      action: {
-        action_id: 'action-test-1',
-        action_type: 'publication.publish',
-        state: ActionLifecycle.PROPOSED,
-        risk: 'high',
-      },
     },
   })
+}
+
+/**
+ * Today-exclusive, mirroring V4Root's own `todayRecommendationAction()` --
+ * deliberately NOT nested inside `testOnlyRecommendation()`'s envelope,
+ * since production never puts `action` there either (see V4Root.jsx's
+ * comment on why the decision-only contract's action must stay out of the
+ * envelope Strategy Lab also reads).
+ */
+export function testOnlyRecommendationAction() {
+  return {
+    action_id: 'action-test-1',
+    action_type: 'publication.publish',
+    state: ActionLifecycle.PROPOSED,
+  }
 }
 
 export function testOnlyAlerts() {
@@ -400,6 +409,7 @@ export function testOnlyDashboard() {
     attention: testOnlyAttention(),
     thread: testOnlyThread(),
     recommendation: testOnlyRecommendation(),
+    recommendationAction: testOnlyRecommendationAction(),
     alerts: testOnlyAlerts(),
     audit: testOnlyAudit(),
     evidence: testOnlyEvidence(),

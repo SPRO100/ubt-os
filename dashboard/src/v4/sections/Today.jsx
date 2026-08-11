@@ -96,9 +96,48 @@ function ThreadLog({ messages, onSend }) {
   )
 }
 
+/**
+ * Collects the one thing every revise decision needs that approve/reject do
+ * not: an operator-authored note. Reuses the thread composer's own markup
+ * and classes (same as Approvals.jsx's own RevisionPrompt) -- no new CSS.
+ * Submitting always sends `revision_requested` through the decision-only
+ * contract; nothing here builds a replacement proposal or invents payload
+ * beyond the text the operator actually typed.
+ */
+function RecommendationRevisePrompt({ onSubmit, onCancel, sending }) {
+  const [note, setNote] = useState('')
+  return (
+    <form
+      className="v4-thread__composer"
+      onSubmit={event => {
+        event.preventDefault()
+        if (note.trim()) onSubmit(note.trim())
+      }}
+    >
+      <input
+        className="v4-thread__input"
+        type="text"
+        value={note}
+        onChange={event => setNote(event.target.value)}
+        placeholder="Что изменить в рекомендации?"
+        aria-label="Что изменить в рекомендации"
+        disabled={sending}
+      />
+      <button type="submit" className="v4-thread__send" disabled={sending || !note.trim()}>
+        Вернуть на доработку
+      </button>
+      <button type="button" className="v4-decision" onClick={onCancel} disabled={sending}>
+        Отмена
+      </button>
+    </form>
+  )
+}
+
 export default function Today({
   thread = null,
   recommendation = null,
+  recommendationAction = null,
+  recommendationDecision = null,
   attention = null,
   alerts = null,
   kpi = null,
@@ -109,7 +148,24 @@ export default function Today({
   onApprove = null,
   onRevise = null,
   onReject = null,
+  onApproveRecommendation = null,
+  onReviseRecommendation = null,
+  onRejectRecommendation = null,
 }) {
+  // Which action_id currently has its revise note prompt open -- at most
+  // one at a time, since only one recommendation is ever shown.
+  const [revisingActionId, setRevisingActionId] = useState(null)
+  const recommendationBusy =
+    Boolean(recommendationAction) &&
+    Boolean(recommendationDecision) &&
+    recommendationDecision.state === 'sending' &&
+    recommendationDecision.actionId === recommendationAction.action_id
+  const recommendationFailed =
+    Boolean(recommendationAction) &&
+    Boolean(recommendationDecision) &&
+    recommendationDecision.state === 'failed' &&
+    recommendationDecision.actionId === recommendationAction.action_id
+
   return (
     <div className="v4-today">
       <div className="v4-today__brief">
@@ -124,13 +180,39 @@ export default function Today({
           <Envelope value={recommendation}>
             {data =>
               data ? (
-                <Recommendation
-                  recommendation={data}
-                  permissions={permissions}
-                  onApprove={onApprove}
-                  onRevise={onRevise}
-                  onReject={onReject}
-                />
+                <>
+                  <Recommendation
+                    // `action` is Today-exclusive (V4Root's `recommendationAction`,
+                    // never part of the shared `recommendation` envelope Strategy
+                    // Lab also reads) -- merged in only here, so Strategy Lab's own
+                    // copy of this same recommendation never grows decision buttons
+                    // wired to the wrong mutation contract.
+                    recommendation={{ ...data, action: recommendationAction }}
+                    permissions={permissions}
+                    onApprove={recommendationBusy || !recommendationAction ? null : onApproveRecommendation}
+                    onRevise={
+                      recommendationBusy || !recommendationAction
+                        ? null
+                        : item => setRevisingActionId(item.action_id)
+                    }
+                    onReject={recommendationBusy || !recommendationAction ? null : onRejectRecommendation}
+                  />
+                  {recommendationAction && revisingActionId === recommendationAction.action_id ? (
+                    <RecommendationRevisePrompt
+                      sending={recommendationBusy}
+                      onSubmit={note => {
+                        setRevisingActionId(null)
+                        if (onReviseRecommendation) onReviseRecommendation(recommendationAction, note)
+                      }}
+                      onCancel={() => setRevisingActionId(null)}
+                    />
+                  ) : null}
+                  {recommendationFailed ? (
+                    <p className="v4-row__meta" role="alert" data-decision="failed">
+                      Решение не применено: {recommendationDecision.reason}
+                    </p>
+                  ) : null}
+                </>
               ) : (
                 <Empty>Рекомендаций нет.</Empty>
               )
