@@ -118,6 +118,24 @@ export function Empty({ children = 'Данных нет.' }) {
 }
 
 /**
+ * A native `<label>` wrapping its own caption and control -- the accessible
+ * name and the visible text are the same element, so they can never drift
+ * apart (WCAG 2.5.3 by construction, not by duplicating `aria-label`
+ * alongside a `<label>` and hoping the two stay in sync). The caption reuses
+ * `.v4-row__meta`'s existing small/muted text style; the grid layout is an
+ * inline style, the same one-off-structure convention already used
+ * throughout Today.jsx/Approvals.jsx/ProjectBrain.jsx -- no new CSS class.
+ */
+export function Field({ label, children }) {
+  return (
+    <label style={{ display: 'grid', gap: '0.2rem', flex: 1, minWidth: '10rem' }}>
+      <span className="v4-row__meta">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+/**
  * A tiny inline chart. It is drawn from the values themselves rather than a
  * charting library: a sparkline is a polyline, and pulling in a dependency
  * for one would be a poor trade.

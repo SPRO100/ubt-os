@@ -70,6 +70,19 @@ const ROUTES = Object.freeze({
   mediaOperation: (workspaceId, projectId, operationId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
     `/media-operations/${encodeURIComponent(operationId)}`,
+  // Publication Calendar Core (PR #155, `routers/publication_calendar.py`) --
+  // a distinct route family from the legacy `control-surfaces/calendar` the
+  // `calendar()` method above reads. `entry_id` is never appended here: this
+  // client does not read or bind the single-entry detail route, only the
+  // project-scoped list.
+  publicationCalendar: (workspaceId, projectId, limit) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/publication-calendar` +
+    `?limit=${encodeURIComponent(limit)}`,
+  publicationCalendarMasters: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/publication-calendar/masters`,
+  publicationCalendarEditions: (workspaceId, projectId, masterId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/publication-calendar/masters/${encodeURIComponent(masterId)}/editions`,
 })
 
 export class CanonicalClientError extends Error {
@@ -92,21 +105,28 @@ function stateFromStatus(status) {
 /**
  * `stateFromStatus` maps a plain 404 to `empty`, the right call for a read
  * (`projectToday`, `fleet`, ...) where "not found" can honestly mean
- * "nothing here". The six media routes (`media.py`, PR #147) are write
- * dispatches: their 404s are `project_scope_not_found` (the project is not
- * in this workspace) or `content_v3_disabled` (the feature flag is off) --
- * both are access/scope boundaries, never a benign empty result. This remaps
- * `empty` to `unavailable` specifically for those six calls so a caller
- * checking `state === DataState.UNAVAILABLE` reliably covers 401/403/404
- * together as one "access/not-found" bucket, distinguishable from the
- * `provider_unavailable`/`project_scope_unavailable` 503s only by `reason`.
+ * "nothing here". Some routes' 404s never mean that, though: the six media
+ * dispatch routes (`media.py`, PR #147) and the Publication Calendar Core
+ * routes (`publication_calendar.py`, PR #155) both guard every call with the
+ * same project-scope check (`require_project_scope`), whose 404 is
+ * `project_scope_not_found` -- the project is not in this workspace -- or the
+ * route is behind a disabled feature flag. Both are access/scope boundaries,
+ * never a benign empty result: a truly empty publication calendar is reported
+ * as `status: "empty"` inside a 200 body (see `publicationCalendar` below),
+ * never as an HTTP 404. This remaps `empty` to `unavailable` for those calls
+ * so a caller checking `state === DataState.UNAVAILABLE` reliably covers
+ * 401/403/404 together as one "access/not-found" bucket, distinguishable from
+ * a `..._unavailable` 503 only by `reason`.
  */
-function asMediaAccessState(result) {
+function asScopeGuardedAccessState(result) {
   if (result.state === DataState.EMPTY) {
     return envelope(DataState.UNAVAILABLE, { reason: result.reason, traceId: result.traceId })
   }
   return result
 }
+
+/** Named alias kept at the media call sites below -- same remap, same reasoning. */
+const asMediaAccessState = asScopeGuardedAccessState
 
 /**
  * Reject a body that is not a plain JSON object. A response that arrives as
@@ -641,6 +661,195 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       const result = await request(ROUTES.mediaOperation(workspaceId, projectId, operationId), { signal, fetchImpl })
       if (result.state !== DataState.READY) return result
       return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
+    },
+
+    /**
+     * List one project's Publication Calendar Core entries
+     * (`read_publication_calendar_v7`, PR #155) -- master schedules and
+     * Account Edition overrides together in one `items` array, each entry
+     * distinguished by its own `entry_kind: "master" | "edition"` and nested
+     * `data` object (the RPC's actual shape; there is no flat per-item
+     * object). This is a distinct route family from the legacy
+     * `control-surfaces/calendar` the `calendar()` method above reads --
+     * `ContentPipeline.jsx`'s existing calendar card is not touched by this
+     * method or by anything that calls it.
+     *
+     * The read function itself only ever emits `status: "ready"` or
+     * `"empty"` in its 200 body -- `"partial"` and a populated
+     * `"unavailable"` are declared by the typed contract
+     * (`CalendarReadResponse`) but are not reachable from this migration's
+     * SQL today; this client still maps them defensively in case a future
+     * migration adds them, without any fixture here claiming they occur now.
+     * A 404 from the project-scope guard is remapped to `unavailable`, not
+     * `empty` -- see `asScopeGuardedAccessState` above; a genuinely empty
+     * project is only ever the 200-body `status: "empty"` case.
+     */
+    async publicationCalendar({ workspaceId, projectId, limit = 100, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'publication calendar list requires workspace and project scope')
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new CanonicalClientError('invalid_request', 'publication calendar limit must be an integer between 1 and 500')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.publicationCalendar(workspaceId, projectId, limit), { signal, fetchImpl }),
+      )
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      if (body.status === 'unavailable') {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: (body.unavailable && body.unavailable.reason) || 'publication_calendar_unavailable',
+          traceId: result.traceId,
+        })
+      }
+      const state = body.status === 'partial' ? DataState.PARTIAL : body.status === 'empty' ? DataState.EMPTY : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        data: { items: body.items || [], freshness: body.freshness || null },
+      })
+    },
+
+    /**
+     * Create a master schedule entry
+     * (`create_publication_schedule_master_v7`, PR #155). `masterId` is a
+     * client-generated UUID -- the typed contract
+     * (`CalendarMasterCreate.master_id: UUID`) requires the caller to supply
+     * it, unlike every other create in this client where the server assigns
+     * the id. `desiredLocalAt` must already be a timezone-naive local
+     * wall-clock string: the server rejects an offset/`Z`-suffixed value
+     * ("desired_local_at must be timezone-naive"). Pass the raw value of an
+     * `<input type="datetime-local">`, which is naive by construction --
+     * this client performs no timezone conversion of its own.
+     *
+     * A 409 here (idempotency-key reuse with a different payload, or a
+     * genuine concurrent slot/idempotency race) is mapped to
+     * `DataState.PARTIAL` by the shared `stateFromStatus`, the same as every
+     * other 409 in this client, so a caller renders it as an honest conflict
+     * outcome rather than a silent success or an opaque failure. This
+     * migration's SQL has no dedicated `calendar_conflict` error code (see
+     * `publicationCalendarCreateOverride` below) -- every rejection surfaces
+     * as the gateway's generic `dashboard_data_conflict` (409) or
+     * `dashboard_data_mutation_rejected` (422), never a calendar-specific
+     * code this client could name more precisely without inventing one.
+     */
+    async publicationCalendarCreateMaster({
+      workspaceId,
+      projectId,
+      masterId,
+      contentLineageRef,
+      desiredLocalAt,
+      timezone,
+      dstFold = null,
+      subprojectId = null,
+      policyVersionId = null,
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a calendar master requires workspace and project scope')
+      }
+      requireNonEmptyString(masterId, 'invalid_request', 'a calendar master requires a master id')
+      requireNonEmptyString(contentLineageRef, 'invalid_request', 'a calendar master requires a content lineage reference')
+      requireNonEmptyString(desiredLocalAt, 'invalid_request', 'a calendar master requires a desired local date/time')
+      requireNonEmptyString(timezone, 'invalid_request', 'a calendar master requires an IANA timezone')
+      if (dstFold !== null && dstFold !== 0 && dstFold !== 1) {
+        throw new CanonicalClientError('invalid_request', 'dst fold must be 0, 1 or omitted')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      return asScopeGuardedAccessState(
+        await request(ROUTES.publicationCalendarMasters(workspaceId, projectId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            master_id: masterId,
+            content_lineage_ref: contentLineageRef,
+            desired_local_at: desiredLocalAt,
+            timezone,
+            dst_fold: dstFold,
+            subproject_id: subprojectId,
+            policy_version_id: policyVersionId,
+          },
+        }),
+      )
+    },
+
+    /**
+     * Create an Account Edition override under an existing master
+     * (`create_publication_schedule_edition_v7`, PR #155).
+     * `editionScheduleId` is a client-generated UUID, same reasoning as
+     * `masterId` above. `accountId` and `accountEditionId` must reference
+     * existing `fleet_accounts`/`account_editions` rows already inside this
+     * project -- the server rejects an out-of-scope id, and this client does
+     * not look either up first (no read endpoint for either is bound by this
+     * client); the operator supplies both directly, the same established
+     * pattern as every free-typed id field in `mediaVideoUniqualize`.
+     *
+     * A genuine slot conflict (`(project, account, effective instant)`
+     * already taken by another live entry) is detected by the migration's
+     * own `IF EXISTS ... RAISE EXCEPTION 'publication calendar slot
+     * conflict'` check -- a plain raised exception with no dedicated
+     * SQLSTATE, which PostgREST reports as a generic 400 and the gateway's
+     * RPC bridge (`supabase_data.py`) re-maps to `422
+     * dashboard_data_mutation_rejected`. Only the rarer concurrent-race path
+     * that reaches the backing unique index
+     * (`uq_publication_schedule_editions_live_slot`) produces a real 409.
+     * Both outcomes are therefore surfaced here exactly as the server sends
+     * them (`stateFromStatus`'s normal 409→PARTIAL / 422→ERROR mapping) --
+     * this client does not invent a `calendar_slot_conflict` code the
+     * contract does not actually return.
+     */
+    async publicationCalendarCreateOverride({
+      workspaceId,
+      projectId,
+      masterId,
+      editionScheduleId,
+      accountId,
+      accountEditionId,
+      contentLineageRef,
+      desiredLocalAt,
+      timezone,
+      dstFold = null,
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a calendar override requires workspace and project scope')
+      }
+      requireNonEmptyString(masterId, 'invalid_request', 'a calendar override requires its master id')
+      requireNonEmptyString(editionScheduleId, 'invalid_request', 'a calendar override requires an edition schedule id')
+      requireNonEmptyString(accountId, 'invalid_request', 'a calendar override requires an account id')
+      requireNonEmptyString(accountEditionId, 'invalid_request', 'a calendar override requires an account edition id')
+      requireNonEmptyString(contentLineageRef, 'invalid_request', 'a calendar override requires a content lineage reference')
+      requireNonEmptyString(desiredLocalAt, 'invalid_request', 'a calendar override requires a desired local date/time')
+      requireNonEmptyString(timezone, 'invalid_request', 'a calendar override requires an IANA timezone')
+      if (dstFold !== null && dstFold !== 0 && dstFold !== 1) {
+        throw new CanonicalClientError('invalid_request', 'dst fold must be 0, 1 or omitted')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      return asScopeGuardedAccessState(
+        await request(ROUTES.publicationCalendarEditions(workspaceId, projectId, masterId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            edition_schedule_id: editionScheduleId,
+            master_id: masterId,
+            account_id: accountId,
+            account_edition_id: accountEditionId,
+            content_lineage_ref: contentLineageRef,
+            desired_local_at: desiredLocalAt,
+            timezone,
+            dst_fold: dstFold,
+          },
+        }),
+      )
     },
 
     /**

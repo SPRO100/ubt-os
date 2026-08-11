@@ -11,7 +11,14 @@ import { describe, expect, it, vi } from 'vitest'
 import V4Root from './V4Root'
 import { DataState, envelope } from './contracts'
 
-function clientWith({ session, projection = null, health = null, projectToday = null, mediaOperations = null }) {
+function clientWith({
+  session,
+  projection = null,
+  health = null,
+  projectToday = null,
+  mediaOperations = null,
+  publicationCalendar = null,
+}) {
   return {
     session: vi.fn().mockResolvedValue(session),
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
@@ -25,6 +32,9 @@ function clientWith({ session, projection = null, health = null, projectToday = 
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
     mediaOperations: vi.fn().mockResolvedValue(
       mediaOperations || envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } }),
+    ),
+    publicationCalendar: vi.fn().mockResolvedValue(
+      publicationCalendar || envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } }),
     ),
     profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     projectToday: vi.fn().mockResolvedValue(
@@ -185,6 +195,7 @@ describe('sending a decision', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -253,6 +264,7 @@ describe('sending a decision', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -280,6 +292,7 @@ describe('account fleet binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -332,6 +345,7 @@ describe('content pipeline binding', () => {
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
       calendar: vi.fn().mockResolvedValue(calendarResult),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -407,6 +421,7 @@ describe('profit center binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -472,6 +487,7 @@ describe('system health capabilities binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -511,6 +527,7 @@ describe('strategy lab thread binding', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -583,6 +600,7 @@ describe('requesting an on-demand report', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -640,6 +658,7 @@ describe('requesting an on-demand report', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -695,6 +714,7 @@ describe('Today/Orchestrator real-data wiring', () => {
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, {
@@ -1057,6 +1077,7 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
+      publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: projectToday || vi.fn().mockResolvedValue(todayWithRecommendation()),
       // The legacy control-surfaces transport -- every test in this block
@@ -1418,5 +1439,200 @@ describe('media operations (registry list + create dispatch, PR #147/#150/#151 c
 
     await waitFor(() => expect(container.querySelector('[data-outcome="succeeded"]')).toBeTruthy())
     expect(document.activeElement).toBe(container.querySelector('[data-outcome="succeeded"]'))
+  })
+})
+
+describe('publication calendar (Publication Calendar Core, PR #155 contract)', () => {
+  const ONE_MASTER_CALENDAR = envelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          entry_id: 'calendar-master-real-1',
+          entry_kind: 'master',
+          data: {
+            master_entry_id: null,
+            account_id: null,
+            content_lineage: { ref: 'platform_variant:real-1' },
+            state: 'approved',
+            scheduled_at_utc: '2026-02-01T10:00:00+00:00',
+            timezone: 'Europe/Moscow',
+            local_datetime: '2026-02-01T13:00:00',
+            owner_moscow_datetime: '2026-02-01T13:00:00',
+            dst_resolution: 'not_applicable',
+            approval: { approval_id: 'approval-real-1', actor: 'owner', occurred_at: '2026-02-01T09:00:00Z', policy_version: null },
+            publication: { platform_post_id: null, published_at: null },
+            audit: { created_at: '2026-02-01T08:00:00Z', updated_at: '2026-02-01T09:00:00Z', last_actor: 'owner' },
+            media_operation: null,
+            error_code: null,
+          },
+        },
+      ],
+      freshness: { complete: true },
+    },
+  })
+
+  it('reads the publication calendar with the server-supplied workspace and project scope, as a call distinct from the legacy calendar() read', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+    const call = client.publicationCalendar.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    // Both routes are real and both fire (V4Root reads every project-scoped
+    // section eagerly, same as every other section) -- this pins that they
+    // are two distinct client methods, neither masquerading as the other.
+    expect(client.calendar).toHaveBeenCalled()
+    expect(client.publicationCalendar).not.toBe(client.calendar)
+  })
+
+  it('shows real master and Account Edition entries from the registry, distinct entry kinds', async () => {
+    const client = clientWith({ session: SCOPED_SESSION, publicationCalendar: ONE_MASTER_CALENDAR })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(container.querySelector('.v4-row')).toBeTruthy())
+    // The same ref also legitimately appears in the override form's master
+    // picker <option>, so this scopes to the list card's own row text.
+    const row = container.querySelector('.v4-row')
+    expect(row.textContent).toContain('platform_variant:real-1')
+    expect(row.textContent).toContain('2026-02-01T13:00:00')
+  })
+
+  it('shows a registry read failure as unavailable, never as an empty or successful list', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      publicationCalendar: envelope(DataState.UNAVAILABLE, { reason: 'publication_calendar_unavailable' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+    expect(container.querySelector('[data-reason="publication_calendar_unavailable"]')).toBeTruthy()
+  })
+
+  it('shows an honest empty calendar from a real read, not a fabricated schedule', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      publicationCalendar: envelope(DataState.EMPTY, { reason: 'publication_calendar_empty' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+    expect(container.querySelector('.v4-state--empty')).toBeTruthy()
+    expect(screen.getByText('publication_calendar_empty')).toBeTruthy()
+  })
+
+  function clientForCalendarCreate(overrides = {}) {
+    const client = clientWith({ session: SCOPED_SESSION, publicationCalendar: ONE_MASTER_CALENDAR })
+    return {
+      ...client,
+      publicationCalendarCreateMaster: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { id: 'calendar-master-new-1' } })),
+      publicationCalendarCreateOverride: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { id: 'calendar-edition-new-1' } })),
+      mutate: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  it('creates a master schedule entry through the canonical client, with full scope, a client-generated UUID master id and a fresh idempotency key -- never mutate()', async () => {
+    const client = clientForCalendarCreate()
+    render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('Ссылка на content lineage мастер-записи'), { target: { value: 'platform_variant:new-1' } })
+    fireEvent.change(screen.getByLabelText('Дата и время мастер-записи (местные)'), { target: { value: '2026-03-01T09:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс мастер-записи (IANA)'), { target: { value: 'Europe/Moscow' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать мастер-запись' }))
+
+    await waitFor(() => expect(client.publicationCalendarCreateMaster).toHaveBeenCalled())
+    const call = client.publicationCalendarCreateMaster.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.contentLineageRef).toBe('platform_variant:new-1')
+    expect(call.timezone).toBe('Europe/Moscow')
+    expect(typeof call.masterId).toBe('string')
+    expect(call.masterId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(typeof call.idempotencyKey).toBe('string')
+    expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('creates an Account Edition override through the canonical client, routed to its own method -- never the master method or mutate()', async () => {
+    const client = clientForCalendarCreate()
+    render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('Мастер-запись'), { target: { value: 'calendar-master-real-1' } })
+    fireEvent.change(screen.getByLabelText('ID аккаунта'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('ID Account Edition'), { target: { value: '22222222-2222-4222-8222-222222222222' } })
+    fireEvent.change(screen.getByLabelText('Дата и время override (местные)'), { target: { value: '2026-03-01T10:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс override (IANA)'), { target: { value: 'America/New_York' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать override' }))
+
+    await waitFor(() => expect(client.publicationCalendarCreateOverride).toHaveBeenCalled())
+    const call = client.publicationCalendarCreateOverride.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.masterId).toBe('calendar-master-real-1')
+    expect(call.accountId).toBe('11111111-1111-4111-8111-111111111111')
+    expect(typeof call.editionScheduleId).toBe('string')
+    expect(call.editionScheduleId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(client.publicationCalendarCreateMaster).not.toHaveBeenCalled()
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('re-reads the calendar after a successful master create instead of inventing a row locally', async () => {
+    const client = clientForCalendarCreate()
+    render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('Ссылка на content lineage мастер-записи'), { target: { value: 'platform_variant:new-1' } })
+    fireEvent.change(screen.getByLabelText('Дата и время мастер-записи (местные)'), { target: { value: '2026-03-01T09:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс мастер-записи (IANA)'), { target: { value: 'Europe/Moscow' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать мастер-запись' }))
+
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a genuine slot/idempotency conflict (409) as an informational outcome, not a hard failure -- and still re-reads', async () => {
+    const client = clientForCalendarCreate({
+      publicationCalendarCreateOverride: vi.fn().mockResolvedValue(envelope(DataState.PARTIAL, { reason: 'dashboard_data_conflict' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('Мастер-запись'), { target: { value: 'calendar-master-real-1' } })
+    fireEvent.change(screen.getByLabelText('ID аккаунта'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('ID Account Edition'), { target: { value: '22222222-2222-4222-8222-222222222222' } })
+    fireEvent.change(screen.getByLabelText('Дата и время override (местные)'), { target: { value: '2026-03-01T10:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс override (IANA)'), { target: { value: 'America/New_York' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать override' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="conflict"]')).toBeTruthy())
+    expect(container.textContent).toContain('dashboard_data_conflict')
+    expect(container.querySelector('[data-outcome="failed"]')).toBeNull()
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a genuinely failed master create honestly, never a false success, and still re-reads', async () => {
+    const client = clientForCalendarCreate({
+      publicationCalendarCreateMaster: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'workspace_write_denied' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('Ссылка на content lineage мастер-записи'), { target: { value: 'platform_variant:new-1' } })
+    fireEvent.change(screen.getByLabelText('Дата и время мастер-записи (местные)'), { target: { value: '2026-03-01T09:00' } })
+    fireEvent.change(screen.getByLabelText('Часовой пояс мастер-записи (IANA)'), { target: { value: 'Europe/Moscow' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать мастер-запись' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('workspace_write_denied')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+    await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+  })
+
+  it('never sends a create request and renders neither create form when there is no project scope', async () => {
+    const client = clientWith({
+      session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.publicationCalendar).not.toHaveBeenCalled()
+    expect(container.querySelectorAll('form').length).toBe(0)
   })
 })

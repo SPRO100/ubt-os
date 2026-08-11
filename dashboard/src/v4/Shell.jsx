@@ -18,6 +18,7 @@ export const SECTIONS = Object.freeze([
   { id: 'approvals', label: 'Решения и алерты', hint: 'Что ждёт вас и что сломалось' },
   { id: 'content', label: 'Контент и календарь', hint: 'Конвейер от блюпринта до публикации' },
   { id: 'media', label: 'Медиа-операции', hint: 'Создание и статус canonical media-операций' },
+  { id: 'publication-calendar', label: 'Расписание публикаций', hint: 'Мастер-расписание и Account Edition — Publication Calendar Core' },
   { id: 'accounts', label: 'Флот аккаунтов', hint: 'Здоровье и безопасность аккаунтов' },
   { id: 'brain', label: 'Project Brain', hint: 'Знания, источники и пробелы' },
   { id: 'profit', label: 'Profit Center', hint: 'Выручка, затраты и атрибуция' },
@@ -55,6 +56,12 @@ const NAV_ICON_PATHS = Object.freeze({
     <>
       <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
       <path d="M10 9.3v5.4l4.6-2.7Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  'publication-calendar': (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+      <path d="M3.5 9.5h17M8 3v4M16 3v4M8 13h2M8 17h2M14 13h2M14 17h2" />
     </>
   ),
   accounts: (
