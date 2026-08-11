@@ -15,7 +15,11 @@ NOW = datetime(2026, 8, 10, 12, tzinfo=UTC)
 
 def _snapshot(currency: str, *, captured_at: datetime = NOW, project_id: UUID = PROJECT) -> dict[str, object]:
     return {
-        "id": f"{currency.lower()}-snapshot",
+        "id": {
+            "USDT": "44444444-4444-4444-8444-444444444444",
+            "USD": "55555555-5555-4555-8555-555555555555",
+            "RUB": "66666666-6666-4666-8666-666666666666",
+        }[currency],
         "workspace_id": str(WORKSPACE),
         "project_id": str(project_id),
         "period_start": (NOW - timedelta(days=1)).isoformat(),
@@ -119,4 +123,16 @@ def test_evidence_does_not_leak_rows_from_another_project() -> None:
     )
 
     assert isinstance(result, TodayUnavailable)
-    assert result.reason_code == "no_saved_evidence"
+    assert result.reason_code == "evidence_scope_violation"
+
+
+def test_kpi_fails_closed_on_scope_violation() -> None:
+    result = Phase8Store._today_kpi(  # type: ignore[attr-defined]
+        [_snapshot("USD", project_id=UUID("33333333-3333-4333-8333-333333333333"))],
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        source_available=True,
+    )
+
+    assert isinstance(result, TodayUnavailable)
+    assert result.reason_code == "economics_snapshot_scope_violation"

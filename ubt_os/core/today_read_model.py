@@ -142,6 +142,8 @@ def decimal_to_minor(value: Any, *, scale: int = 6) -> int | None:
 def _freshness(captured_at: datetime, *, now: datetime | None = None) -> str:
     anchor = now or datetime.now(UTC)
     age = anchor - captured_at.astimezone(UTC)
+    if age.total_seconds() < -300:
+        return "unknown"
     return "stale" if age.total_seconds() > 86_400 else "fresh"
 
 

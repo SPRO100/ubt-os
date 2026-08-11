@@ -111,6 +111,14 @@ class TodayKpiContract(TodayContractModel):
     missing_sources: tuple[str, ...] = ()
     unavailable_reasons: tuple[str, ...] = ()
 
+    @model_validator(mode="after")
+    def validate_consistency(self) -> "TodayKpiContract":
+        if self.period_end <= self.period_start:
+            raise ValueError("KPI period must be positive")
+        if self.state == "ready" and (self.completeness != "complete" or self.missing_sources or self.unavailable_reasons):
+            raise ValueError("ready KPI cannot carry incomplete source state")
+        return self
+
 
 class TodayKpiBlock(TodayContractModel):
     item: TodayKpiContract | None = None
@@ -142,6 +150,12 @@ class TodayEvidenceContract(TodayContractModel):
 class TodayEvidenceBlock(TodayContractModel):
     items: tuple[TodayEvidenceContract, ...] = ()
     unavailable: TodayUnavailableContract | None = None
+
+    @model_validator(mode="after")
+    def require_items_or_unavailable(self) -> "TodayEvidenceBlock":
+        if (bool(self.items)) == (self.unavailable is not None):
+            raise ValueError("evidence must contain items or an unavailable state")
+        return self
 
 
 class ProjectTodayResponse(TodayContractModel):

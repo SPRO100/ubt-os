@@ -47,6 +47,7 @@ from ubt_os.api.today_contracts import (
     TodayRiskAlertsBlock,
     TodayUnavailableContract,
 )
+from ubt_os.core.today_read_model import TodayKpi
 from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 from ubt_os.services.telegram_identity import TelegramIdentityUnavailable
@@ -347,7 +348,7 @@ async def get_project_today(
                     unavailable_reasons=model.kpi.unavailable_reasons,
                 )
             )
-            if hasattr(model.kpi, "status")
+            if isinstance(model.kpi, TodayKpi)
             else TodayKpiBlock(unavailable=TodayUnavailableContract(reason_code=model.kpi.reason_code))
         ),
         evidence=(

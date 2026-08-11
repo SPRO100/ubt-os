@@ -391,13 +391,13 @@ class Phase8Store:
         scoped: list[dict[str, Any]] = []
         for row in rows:
             if str(row.get("workspace_id") or "") != str(workspace_id) or str(row.get("project_id") or "") != str(project_id):
-                continue
+                return TodayUnavailable("economics_snapshot_scope_violation")
             start = cls._today_timestamp(row.get("period_start"))
             end = cls._today_timestamp(row.get("period_end"))
             captured = cls._today_timestamp(row.get("captured_at"))
             currency = str(row.get("base_currency") or "").strip().upper()
             if start is None or end is None or captured is None or end <= start or not currency:
-                continue
+                return TodayUnavailable("economics_snapshot_invalid")
             scoped.append({**row, "period_start": start, "period_end": end, "captured_at": captured, "base_currency": currency})
         if not scoped:
             return TodayUnavailable(
@@ -441,13 +441,21 @@ class Phase8Store:
         if len(currencies) > 1:
             missing.add("mixed_currency_requires_exchange_rate")
         captured_at = max(row["captured_at"] for row in period_rows)
-        metrics = {
-            key: (int(latest[key]) if isinstance(latest.get(key), (int, str)) and str(latest.get(key)).isdigit() else None)
-            for key in (
-                "clicks", "conversions", "attributed_conversions", "attribution_unknown",
-                "pending_conversions", "reversed_conversions",
-            )
-        }
+        metrics: dict[str, int | float | None] = {}
+        for key in (
+            "clicks", "conversions", "attributed_conversions", "attribution_unknown",
+            "pending_conversions", "reversed_conversions",
+        ):
+            value = latest.get(key)
+            try:
+                parsed = int(str(value).strip())
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None or parsed < 0:
+                missing.add(f"economics:{key}_unavailable")
+                metrics[key] = None
+            else:
+                metrics[key] = parsed
         try:
             coverage = float(latest.get("coverage")) if latest.get("coverage") is not None else None
         except (TypeError, ValueError):
@@ -469,7 +477,7 @@ class Phase8Store:
             metrics=metrics,
             money_by_currency=tuple(sorted(money, key=lambda item: item.currency)),
             captured_at=captured_at,
-            latest_source_at=latest["period_end"],
+            latest_source_at=captured_at,
             freshness=_freshness(captured_at),
             completeness=completeness,
             missing_sources=tuple(sorted(missing)),
@@ -490,23 +498,25 @@ class Phase8Store:
         items: list[TodayEvidenceItem] = []
         for row in snapshot_rows + claim_rows + brain_rows:
             if str(row.get("workspace_id") or "") != str(workspace_id) or str(row.get("project_id") or "") != str(project_id):
-                continue
+                return TodayUnavailable("evidence_scope_violation")
             evidence_id = cls._today_uuid(row.get("id"))
             captured = cls._today_timestamp(row.get("captured_at") or row.get("created_at"))
             if evidence_id is None or captured is None:
-                continue
+                return TodayUnavailable("evidence_source_invalid")
             is_snapshot = "base_currency" in row
             source_kind = "economics_snapshot" if is_snapshot else ("claim_evidence" if "claim_id" in row else "brain_document")
-            source_id = str(row.get("source_reference") or row.get("source_type") or evidence_id)
+            source_reference = str(row.get("source_reference") or row.get("source_type") or evidence_id)
+            source_id = evidence_id
             content_hash = str(row.get("content_hash") or "").strip()
             provenance = {
-                "source_reference": source_id,
+                "source_reference": source_reference,
                 **({"content_hash": content_hash} if content_hash else {}),
                 **({"created_by_type": str(row.get("created_by_type"))} if row.get("created_by_type") else {}),
                 **({"created_by_id": str(row.get("created_by_id"))} if row.get("created_by_id") else {}),
+                **({"created_by_auth_user_id": str(row.get("created_by_auth_user_id"))} if row.get("created_by_auth_user_id") else {}),
             }
             source_status = str(row.get("status") or "").lower()
-            partial = not content_hash and not is_snapshot
+            partial = is_snapshot or (not content_hash and not is_snapshot)
             conflicted = source_status in {"rejected", "retired"}
             occurred = cls._today_timestamp(row.get("period_end") or row.get("occurred_at"))
             items.append(
@@ -523,7 +533,11 @@ class Phase8Store:
                     freshness=_freshness(captured),
                     completeness="partial" if partial or conflicted else "complete",
                     status="conflicted" if conflicted else ("unverified" if partial else "verified"),
-                    reason=("source_not_active" if conflicted else ("provenance_incomplete" if partial else None)),
+                    reason=(
+                        "source_not_active"
+                        if conflicted
+                        else ("derived_snapshot_provenance_missing" if is_snapshot else ("provenance_incomplete" if partial else None))
+                    ),
                 )
             )
         if not items:
@@ -630,7 +644,6 @@ class Phase8Store:
                 ("select", "id,workspace_id,project_id,period_start,period_end,base_currency,revenue_amount,cost_amount,net_amount,clicks,conversions,attributed_conversions,attribution_unknown,pending_conversions,reversed_conversions,coverage,missing_events,confidence,captured_at,created_by_type,created_by_id"),
                 ("workspace_id", f"eq.{workspace_id}"),
                 ("project_id", f"eq.{project_id}"),
-                ("base_currency", "in.(USDT,USD,RUB)"),
                 ("order", "captured_at.desc"),
                 ("limit", "50"),
             ],
@@ -639,7 +652,7 @@ class Phase8Store:
         claim_rows, claims_source_available = await self._optional_rows(
             "claim_evidence",
             [
-                ("select", "id,workspace_id,project_id,claim_id,source_type,source_reference,content_hash,created_at,status,created_by_auth_user_id"),
+                ("select", "id,workspace_id,project_id,claim_id,source_type,source_reference,title,evidence_summary,content_hash,created_at,status,created_by_auth_user_id"),
                 ("workspace_id", f"eq.{workspace_id}"),
                 ("project_id", f"eq.{project_id}"),
                 ("order", "created_at.desc"),
@@ -732,7 +745,7 @@ class Phase8Store:
                 snapshot_rows=snapshot_rows,
                 claim_rows=claim_rows,
                 brain_rows=brain_rows,
-                source_available=economics_source_available or claims_source_available or brain_source_available,
+                source_available=economics_source_available and claims_source_available and brain_source_available,
             ),
         )
 
