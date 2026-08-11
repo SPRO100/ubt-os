@@ -38,6 +38,26 @@ const DECISION_COMMANDS = Object.freeze({
 })
 
 /**
+ * A client-generated identifier for the two Publication Calendar Core
+ * creates (`CalendarMasterCreate.master_id` / `CalendarEditionOverrideCreate.
+ * edition_schedule_id`, both typed `UUID`, PR #155) -- unlike every other
+ * create in this file, the server does not assign these ids, the caller
+ * must supply one. `crypto.randomUUID()` is the same primitive already used
+ * elsewhere in this dashboard (`components/sections/Clients.jsx`,
+ * `api/index.js`); the fallback below only matters for an environment with
+ * no Web Crypto and is still a syntactically valid v4 UUID, never reused.
+ */
+function newClientId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const random = () => Math.floor(Math.random() * 16).toString(16)
+  return (
+    `${Array.from({ length: 8 }, random).join('')}-${Array.from({ length: 4 }, random).join('')}` +
+    `-4${Array.from({ length: 3 }, random).join('')}-8${Array.from({ length: 3 }, random).join('')}` +
+    `-${Array.from({ length: 12 }, random).join('')}`
+  )
+}
+
+/**
  * Translate the project-scoped decision contract's `status` (a plain
  * string on `action_proposals`) into the dashboard's shared
  * `ActionLifecycle` vocabulary, so the recommendation's decision buttons
@@ -267,6 +287,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [profitCenter, setProfitCenter] = useState(null)
   const [projectToday, setProjectToday] = useState(null)
   const [mediaOperationsResult, setMediaOperationsResult] = useState(null)
+  const [publicationCalendarResult, setPublicationCalendarResult] = useState(null)
   const [knowledgeSearch, setKnowledgeSearch] = useState(null)
   const [thread, setThread] = useState(null)
   const [threadReload, setThreadReload] = useState(0)
@@ -283,6 +304,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // and a refused/duplicate create must show on the Media Operations form,
   // never bleed into an unrelated decision's own outcome banner.
   const [createMediaOperationOutcome, setCreateMediaOperationOutcome] = useState(null)
+  // Kept as two separate states, not one: a failed override create must show
+  // on the override form, never bleed into the master form's own outcome
+  // banner, and vice versa -- same reasoning as the split above.
+  const [createCalendarMasterOutcome, setCreateCalendarMasterOutcome] = useState(null)
+  const [createCalendarOverrideOutcome, setCreateCalendarOverrideOutcome] = useState(null)
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
@@ -314,6 +340,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setProfitCenter(unscoped)
       setProjectToday(unscoped)
       setMediaOperationsResult(unscoped)
+      setPublicationCalendarResult(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -396,6 +423,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setMediaOperationsResult(envelope(DataState.ERROR, { reason: 'media_operations_failed' }))
+      })
+
+    canonical
+      .publicationCalendar({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setPublicationCalendarResult(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setPublicationCalendarResult(envelope(DataState.ERROR, { reason: 'publication_calendar_failed' }))
       })
     return () => {
       active = false
@@ -553,6 +590,89 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         setCreateMediaOperationOutcome({
           state: 'failed',
           reason: (error && error.code) || 'media_operation_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
+  /**
+   * Create a master schedule entry
+   * (`create_publication_schedule_master_v7`, PR #155), then re-read the
+   * calendar rather than inventing a row locally -- the same "send, then
+   * re-read" discipline as `createMediaOperation` above.
+   * `ContentCalendar.jsx`'s form already built a payload shaped exactly
+   * like `publicationCalendarCreateMaster`'s own argument object
+   * (`contentLineageRef`, `desiredLocalAt`, `timezone`, ...); this adds the
+   * server-supplied scope, the client-generated `master_id`, and a fresh
+   * idempotency key.
+   *
+   * A 409 (idempotency-key reuse with a different payload, or a genuine
+   * concurrent race) is mapped to `DataState.PARTIAL` by
+   * `canonicalClient.js`'s shared `stateFromStatus` -- shown as its own
+   * `conflict` outcome, distinct from both success and a hard failure. This
+   * migration has no dedicated calendar-specific conflict error code (see
+   * `publicationCalendarCreateMaster`'s own comment); `failed` carries
+   * whatever reason the server actually returned, never a fabricated one.
+   */
+  const createCalendarMaster = useMemo(() => {
+    if (!scope) return null
+    return async payload => {
+      if (!payload) return
+      setCreateCalendarMasterOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.publicationCalendarCreateMaster({
+          ...scope,
+          ...payload,
+          masterId: newClientId(),
+          idempotencyKey: `calendar-master-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setCreateCalendarMasterOutcome({ state: 'succeeded', entryId: result.data && result.data.id })
+        } else if (result.state === DataState.PARTIAL) {
+          setCreateCalendarMasterOutcome({ state: 'conflict', reason: result.reason || 'calendar_conflict' })
+        } else {
+          setCreateCalendarMasterOutcome({ state: 'failed', reason: result.reason || 'calendar_master_create_failed' })
+        }
+      } catch (error) {
+        setCreateCalendarMasterOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'calendar_master_create_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
+  /**
+   * Create an Account Edition override under an existing master
+   * (`create_publication_schedule_edition_v7`, PR #155). Same discipline as
+   * `createCalendarMaster` above; `edition_schedule_id` is the other
+   * client-generated id this contract requires.
+   */
+  const createCalendarOverride = useMemo(() => {
+    if (!scope) return null
+    return async payload => {
+      if (!payload) return
+      setCreateCalendarOverrideOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.publicationCalendarCreateOverride({
+          ...scope,
+          ...payload,
+          editionScheduleId: newClientId(),
+          idempotencyKey: `calendar-override-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setCreateCalendarOverrideOutcome({ state: 'succeeded', entryId: result.data && result.data.id })
+        } else if (result.state === DataState.PARTIAL) {
+          setCreateCalendarOverrideOutcome({ state: 'conflict', reason: result.reason || 'calendar_conflict' })
+        } else {
+          setCreateCalendarOverrideOutcome({ state: 'failed', reason: result.reason || 'calendar_override_create_failed' })
+        }
+      } catch (error) {
+        setCreateCalendarOverrideOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'calendar_override_create_failed',
         })
       }
       setReload(value => value + 1)
@@ -833,6 +953,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       // (ready/empty/partial/unavailable all resolved there against the
       // registry's own `status` field) -- no further transform needed here.
       mediaOperations: mediaOperationsResult || NOT_YET_SERVED,
+      // Distinct key from `calendar` above on purpose: `calendar` is the
+      // legacy `control-surfaces/calendar` read `ContentPipeline.jsx` binds
+      // to, untouched by this file's Publication Calendar Core wiring.
+      publicationCalendar: publicationCalendarResult || NOT_YET_SERVED,
     }
   }, [
     session,
@@ -847,6 +971,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     profitCenter,
     projectToday,
     mediaOperationsResult,
+    publicationCalendarResult,
     knowledgeSearch,
     thread,
     threadKind,
@@ -864,6 +989,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       }
     }
     if (createMediaOperation) base = { ...base, onCreateMediaOperation: createMediaOperation }
+    if (createCalendarMaster) base = { ...base, onCreateCalendarMaster: createCalendarMaster }
+    if (createCalendarOverride) base = { ...base, onCreateCalendarOverride: createCalendarOverride }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -874,7 +1001,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       onReject: item => decide('reject', item),
       onRequestReport: requestReport,
     }
-  }, [createMediaOperation, decide, decideRecommendation, requestReport, searchKnowledge, sendMessage])
+  }, [
+    createMediaOperation,
+    createCalendarMaster,
+    createCalendarOverride,
+    decide,
+    decideRecommendation,
+    requestReport,
+    searchKnowledge,
+    sendMessage,
+  ])
 
   return (
     <CanonicalV4App
@@ -883,6 +1019,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       decision={decision}
       recommendationDecision={recommendationDecision}
       createMediaOperationOutcome={createMediaOperationOutcome}
+      createCalendarMasterOutcome={createCalendarMasterOutcome}
+      createCalendarOverrideOutcome={createCalendarOverrideOutcome}
       initialSection={initialSection}
     />
   )

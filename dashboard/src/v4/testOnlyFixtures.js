@@ -327,6 +327,67 @@ export function testOnlyMediaOperations() {
   })
 }
 
+/**
+ * Shaped like the real `publicationCalendar()` client method's own output
+ * (`{items, freshness}`, Publication Calendar Core, PR #155) -- each item is
+ * `{entry_id, entry_kind, data}`, the actual shape `read_publication_
+ * calendar_v7` returns, not a flattened guess. One master (approved, with a
+ * real approval reference) and one Account Edition override under it
+ * (scheduled, its own effective time) -- distinct entry kinds, distinct
+ * states, no fabricated publication: neither item carries a
+ * `publication.platform_post_id`, so neither renders as published.
+ */
+export function testOnlyPublicationCalendar() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          entry_id: 'calendar-master-test-1',
+          entry_kind: 'master',
+          data: {
+            master_entry_id: null,
+            account_id: null,
+            content_lineage: { ref: 'platform_variant:test-only-1' },
+            state: 'approved',
+            scheduled_at_utc: '2026-01-02T09:00:00+00:00',
+            timezone: 'Europe/Moscow',
+            local_datetime: '2026-01-02T12:00:00',
+            owner_moscow_datetime: '2026-01-02T12:00:00',
+            dst_resolution: 'not_applicable',
+            approval: { approval_id: 'approval-test-1', actor: 'test-only-owner', occurred_at: '2026-01-01T10:00:00Z', policy_version: 'policy-test-1' },
+            publication: { platform_post_id: null, published_at: null },
+            audit: { created_at: '2026-01-01T08:00:00Z', updated_at: '2026-01-01T10:00:00Z', last_actor: 'test-only-owner' },
+            media_operation: null,
+            error_code: null,
+          },
+        },
+        {
+          entry_id: 'calendar-edition-test-1',
+          entry_kind: 'edition',
+          data: {
+            master_entry_id: 'calendar-master-test-1',
+            account_id: 'account-test-1',
+            account_edition_ref: 'account-edition-test-1',
+            content_lineage: { ref: 'platform_variant:test-only-1' },
+            state: 'scheduled',
+            scheduled_at_utc: '2026-01-02T09:30:00+00:00',
+            timezone: 'America/New_York',
+            local_datetime: '2026-01-02T04:30:00',
+            owner_moscow_datetime: '2026-01-02T12:30:00',
+            dst_resolution: 'fold_0',
+            approval: { approval_id: 'approval-test-1', actor: 'test-only-owner', occurred_at: '2026-01-01T10:00:00Z', policy_version: null },
+            publication: { platform_post_id: null, published_at: null },
+            audit: { created_at: '2026-01-01T08:05:00Z', updated_at: '2026-01-01T10:05:00Z', last_actor: 'test-only-owner' },
+            media_operation: null,
+            error_code: null,
+          },
+        },
+      ],
+      freshness: { as_of: '2026-01-01T10:05:00Z', complete: true },
+    },
+  })
+}
+
 export function testOnlyFleet() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
@@ -517,6 +578,7 @@ export function testOnlyDashboard() {
     pipeline: testOnlyPipeline(),
     calendar: testOnlyCalendar(),
     mediaOperations: testOnlyMediaOperations(),
+    publicationCalendar: testOnlyPublicationCalendar(),
     fleet: testOnlyFleet(),
     fleetSummary: testOnlyFleetSummary(),
     knowledge: testOnlyKnowledge(),

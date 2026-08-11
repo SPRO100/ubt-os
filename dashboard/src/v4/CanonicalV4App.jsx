@@ -1,7 +1,7 @@
 /**
  * Dashboard V4 composition.
  *
- * Ten canonical sections behind one shell. Every section receives typed
+ * Eleven canonical sections behind one shell. Every section receives typed
  * envelopes and renders its own honest states; this file only decides which
  * section is on screen and hands each one what it was given.
  *
@@ -16,6 +16,7 @@ import StrategyLab from './sections/StrategyLab'
 import Approvals from './sections/Approvals'
 import ContentPipeline from './sections/ContentPipeline'
 import MediaOperations from './sections/MediaOperations'
+import ContentCalendar from './sections/ContentCalendar'
 import AccountFleet from './sections/AccountFleet'
 import ProjectBrain from './sections/ProjectBrain'
 import ProfitCenter from './sections/ProfitCenter'
@@ -31,6 +32,8 @@ export default function CanonicalV4App({
   decision = null,
   recommendationDecision = null,
   createMediaOperationOutcome = null,
+  createCalendarMasterOutcome = null,
+  createCalendarOverrideOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -118,6 +121,16 @@ export default function CanonicalV4App({
               operations={pick('mediaOperations')}
               onCreate={handlers.onCreateMediaOperation || null}
               createOutcome={createMediaOperationOutcome}
+            />
+          ) : null}
+
+          {section === 'publication-calendar' ? (
+            <ContentCalendar
+              calendar={pick('publicationCalendar')}
+              onCreateMaster={handlers.onCreateCalendarMaster || null}
+              createMasterOutcome={createCalendarMasterOutcome}
+              onCreateOverride={handlers.onCreateCalendarOverride || null}
+              createOverrideOutcome={createCalendarOverrideOutcome}
             />
           ) : null}
 
