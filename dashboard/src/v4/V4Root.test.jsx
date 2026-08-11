@@ -1344,4 +1344,79 @@ describe('media operations (registry list + create dispatch, PR #147/#150/#151 c
     fireEvent.click(submit)
     expect(client.mediaCaption).not.toHaveBeenCalled()
   })
+
+  it('does not read the registry, render a create form, or issue any request when there is no project scope', async () => {
+    const client = clientWith({
+      session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.mediaOperations).not.toHaveBeenCalled()
+    expect(container.querySelector('form')).toBeNull()
+  })
+
+  it('shows an honest empty registry from a real read, not a fabricated list', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      mediaOperations: envelope(DataState.EMPTY, { reason: 'media_registry_empty' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+    expect(container.querySelector('.v4-state--empty')).toBeTruthy()
+    expect(screen.getByText('media_registry_empty')).toBeTruthy()
+  })
+
+  it('does not send a second create request if the operator submits again before the first one resolves', async () => {
+    let resolveCaption
+    const captionPromise = new Promise(resolve => {
+      resolveCaption = resolve
+    })
+    const client = clientForCreate({ mediaCaption: vi.fn().mockReturnValue(captionPromise) })
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    fireEvent.click(submit)
+
+    await waitFor(() => expect(submit.disabled).toBe(true))
+    // Click again and submit the form directly -- neither should reach the
+    // dispatch a second time while the first request is still in flight.
+    fireEvent.click(submit)
+    fireEvent.submit(submit.closest('form'))
+    expect(client.mediaCaption).toHaveBeenCalledTimes(1)
+
+    resolveCaption(envelope(DataState.READY, { data: { operation_id: 'op-real-1' } }))
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a genuine failure from a thrown transport error honestly, using its error code as the reason', async () => {
+    const client = clientForCreate({
+      mediaCaption: vi.fn().mockRejectedValue({ code: 'network_error' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('network_error')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('moves focus to the outcome message after a real async create round-trip resolves', async () => {
+    const client = clientForCreate()
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="succeeded"]')).toBeTruthy())
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="succeeded"]'))
+  })
 })
