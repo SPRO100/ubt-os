@@ -440,13 +440,18 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
    * reason: the server is the only authority on whether the decision was
    * accepted, deduplicated, or refused as stale. Nothing here flips the
    * recommendation's displayed status before a 200 comes back, and the
-   * card's own buttons are what disable themselves while `state ===
-   * 'sending'` (V4Root exposes it, `Today.jsx` passes `null` handlers while
-   * busy so `Decisions` disables through its own existing prop, not a new
-   * one). A 409 (stale/already-decided) and every other failure both still
-   * trigger the unconditional reload below, so the very next Today read is
-   * what actually corrects a wrong assumption on screen -- never a local
-   * guess about what the new status must be.
+   * card's own buttons disable themselves (and set `aria-busy`) through the
+   * shared `Decisions` component's own `busy` prop while `state ===
+   * 'sending'`. A 409 (stale/already-decided, mapped to `DataState.PARTIAL`
+   * by `canonicalClient.js`'s `stateFromStatus`) is reported as its own
+   * `'stale'` outcome rather than folded into `'failed'` -- it is not an
+   * error, it is "someone else decided this already" -- and every outcome
+   * still triggers the unconditional reload below, so the very next Today
+   * read is what actually corrects a wrong assumption on screen, never a
+   * local guess about what the new status must be. `'succeeded'` is only
+   * ever set from the server's own 200 response (`DataState.READY`), never
+   * assumed ahead of it -- Today.jsx's live region announces it from this
+   * confirmed outcome, not from the click itself.
    *
    * The idempotency key is deterministic per action+decision (not
    * per-click): a genuine repeat click reuses it and replays; a decision
@@ -468,7 +473,9 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           idempotencyKey: `today-recommendation-${kind}-${actionId}`.slice(0, 200),
         })
         if (result.state === DataState.READY) {
-          setRecommendationDecision(null)
+          setRecommendationDecision({ state: 'succeeded', actionId, status: result.data && result.data.status })
+        } else if (result.state === DataState.PARTIAL) {
+          setRecommendationDecision({ state: 'stale', actionId, reason: result.reason || 'action_status_changed' })
         } else {
           setRecommendationDecision({ state: 'failed', actionId, reason: result.reason || 'decision_failed' })
         }

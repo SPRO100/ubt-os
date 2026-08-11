@@ -9,12 +9,20 @@
  * The decision audit sits on the same screen. Seeing what was decided
  * yesterday is part of deciding well today.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Envelope } from '../states'
-import { Card, Decisions, Empty, LIFECYCLE_LABELS, RISK_LABELS } from '../ui'
+import { Card, Decisions, Empty, LIFECYCLE_LABELS, RISK_LABELS, severityLabel } from '../ui'
 
+// Focus moves into the note field the instant this form appears -- opening
+// it is itself the result of clicking "Изменить", so the next thing the
+// operator needs (the text field) should already be focused rather than
+// left for them to find.
 function RevisionPrompt({ item, onSubmit, onCancel }) {
   const [note, setNote] = useState('')
+  const inputRef = useRef(null)
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
   return (
     <form
       className="v4-thread__composer"
@@ -24,6 +32,7 @@ function RevisionPrompt({ item, onSubmit, onCancel }) {
       }}
     >
       <input
+        ref={inputRef}
         className="v4-thread__input"
         type="text"
         value={note}
@@ -53,6 +62,29 @@ export default function Approvals({
   onReject = null,
 }) {
   const [revising, setRevising] = useState(null)
+  // Unlike Today.jsx's recommendation card (where the decision buttons stay
+  // mounted the whole time), this row swaps `Decisions` for `RevisionPrompt`
+  // in the same slot -- the original "Изменить" button is unmounted while
+  // revising and a fresh one remounts on cancel/submit, so a stored DOM-node
+  // ref would go stale. Instead, each row registers its container by
+  // action_id, and once `revising` clears, focus is restored to whichever
+  // row's "Изменить" button asked for it -- the row it belongs to, not
+  // wherever the browser happens to fall back to once the form is gone.
+  const rowRefs = useRef(new Map())
+  const pendingFocusActionId = useRef(null)
+
+  useEffect(() => {
+    if (revising !== null) return
+    const actionId = pendingFocusActionId.current
+    if (!actionId) return
+    pendingFocusActionId.current = null
+    rowRefs.current.get(actionId)?.querySelector('.v4-decision--revise')?.focus()
+  }, [revising])
+
+  function closeRevisionPrompt(actionId) {
+    pendingFocusActionId.current = actionId
+    setRevising(null)
+  }
 
   return (
     <div className="v4-grid">
@@ -64,7 +96,15 @@ export default function Approvals({
             return (
               <ul className="v4-list">
                 {items.map(item => (
-                  <li key={item.action_id} className="v4-row" data-risk={item.risk}>
+                  <li
+                    key={item.action_id}
+                    className="v4-row"
+                    data-risk={item.risk}
+                    ref={node => {
+                      if (node) rowRefs.current.set(item.action_id, node)
+                      else rowRefs.current.delete(item.action_id)
+                    }}
+                  >
                     <div style={{ display: 'grid', gap: '0.2rem', minWidth: '14rem' }}>
                       <span className="v4-row__title">{item.title || item.action_type}</span>
                       <span className="v4-row__meta">
@@ -87,10 +127,10 @@ export default function Approvals({
                       <RevisionPrompt
                         item={item}
                         onSubmit={(target, note) => {
-                          setRevising(null)
+                          closeRevisionPrompt(target.action_id)
                           if (onRevise) onRevise(target, note)
                         }}
-                        onCancel={() => setRevising(null)}
+                        onCancel={() => closeRevisionPrompt(item.action_id)}
                       />
                     ) : (
                       <Decisions
@@ -99,6 +139,7 @@ export default function Approvals({
                         onApprove={onApprove}
                         onRevise={onRevise ? target => setRevising(target.action_id) : null}
                         onReject={onReject}
+                        busy={Boolean(decision) && decision.state === 'sending' && decision.actionId === item.action_id}
                       />
                     )}
                   </li>
@@ -121,7 +162,7 @@ export default function Approvals({
                     <div style={{ display: 'grid', gap: '0.15rem' }}>
                       <span className="v4-row__title">{alert.reason}</span>
                       <span className="v4-row__meta">
-                        <code>{alert.kind}</code>
+                        {severityLabel(alert.severity)} · <code>{alert.kind}</code>
                         {alert.occurrence > 1 ? ` · повторов: ${alert.occurrence}` : ''}
                       </span>
                     </div>

@@ -12,7 +12,7 @@
  */
 import { useState } from 'react'
 import { Envelope } from '../states'
-import { Card, Empty } from '../ui'
+import { Card, Empty, severityLabel } from '../ui'
 
 /**
  * `KnowledgeStatus` from the Project Brain API (`candidate`/`active`/
@@ -70,6 +70,7 @@ export default function ProjectBrain({ knowledge = null, gaps = null, conflicts 
                   <li key={gap.id} className="v4-row" data-severity={gap.severity}>
                     <div style={{ display: 'grid', gap: '0.15rem' }}>
                       <span className="v4-row__title">{gap.question}</span>
+                      <span className="v4-row__meta">{severityLabel(gap.severity)}</span>
                       {gap.blocks ? <span className="v4-row__meta">Блокирует: {gap.blocks}</span> : null}
                     </div>
                   </li>

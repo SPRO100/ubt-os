@@ -258,7 +258,7 @@ function FacetIcon({ name }) {
   )
 }
 
-export function Recommendation({ recommendation, onApprove, onRevise, onReject, permissions = null }) {
+export function Recommendation({ recommendation, onApprove, onRevise, onReject, permissions = null, busy = false }) {
   if (!recommendation) return null
   return (
     <article className="v4-recommendation">
@@ -323,6 +323,7 @@ export function Recommendation({ recommendation, onApprove, onRevise, onReject, 
           onApprove={onApprove}
           onRevise={onRevise}
           onReject={onReject}
+          busy={busy}
         />
       ) : null}
     </article>
@@ -386,20 +387,37 @@ function DecisionIcon({ kind }) {
   )
 }
 
-export function Decisions({ item, permissions = null, onApprove = null, onRevise = null, onReject = null }) {
+/**
+ * `busy` is a distinct signal from `pending`/`allowed`: a decision already in
+ * flight for this exact item disables all three controls and marks the group
+ * `aria-busy`, independent of whether the underlying proposal is still
+ * decidable. The caller (Today.jsx/Approvals.jsx) is the one who knows which
+ * decision belongs to which row, so it computes `busy` per item and passes it
+ * in -- this component never guesses it from a global flag that would
+ * disable every row on the screen for one row's in-flight request.
+ *
+ * Every button keeps its visible text as an exact prefix of its `aria-label`
+ * (WCAG 2.5.3 Label in Name) -- the suffix only adds the item's own subject
+ * so a screen-reader user who jumps a page's button list out of context
+ * ("Одобрить", "Одобрить", "Одобрить"...) can still tell them apart, the same
+ * way a sighted user already can from the row it sits in.
+ */
+export function Decisions({ item, permissions = null, onApprove = null, onRevise = null, onReject = null, busy = false }) {
   const pending = item.state === ActionLifecycle.PROPOSED
   const { allowed, reason } = mayDecide(permissions, item.action_type)
   // "Not yours to decide" is a different message from "already decided", and
   // an operator who cannot act deserves to know which one they are looking at.
   const title = allowed ? undefined : `Недоступно для вашей роли: ${reason}`
+  const subject = item.title || item.intent || item.action_type
   return (
-    <div className="v4-decisions" data-decidable={allowed ? 'true' : 'false'}>
+    <div className="v4-decisions" data-decidable={allowed ? 'true' : 'false'} aria-busy={busy ? 'true' : 'false'}>
       <button
         type="button"
         className="v4-decision v4-decision--approve"
         onClick={() => onApprove && onApprove(item)}
-        disabled={!onApprove || !pending || !allowed}
+        disabled={!onApprove || !pending || !allowed || busy}
         title={title}
+        aria-label={`Одобрить: ${subject}`}
       >
         <DecisionIcon kind="approve" /> Одобрить
       </button>
@@ -407,8 +425,9 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         type="button"
         className="v4-decision v4-decision--revise"
         onClick={() => onRevise && onRevise(item)}
-        disabled={!onRevise || !pending || !allowed}
+        disabled={!onRevise || !pending || !allowed || busy}
         title={title}
+        aria-label={`Изменить: ${subject}`}
       >
         <DecisionIcon kind="revise" /> Изменить
       </button>
@@ -416,8 +435,9 @@ export function Decisions({ item, permissions = null, onApprove = null, onRevise
         type="button"
         className="v4-decision v4-decision--reject"
         onClick={() => onReject && onReject(item)}
-        disabled={!onReject || !pending || !allowed}
+        disabled={!onReject || !pending || !allowed || busy}
         title={title}
+        aria-label={`Отклонить: ${subject}`}
       >
         <DecisionIcon kind="reject" /> Отклонить
       </button>
@@ -443,3 +463,23 @@ export const RISK_LABELS = Object.freeze({
   medium: 'Средний риск',
   low: 'Низкий риск',
 })
+
+/** alerts_core's own severity vocabulary -- distinct from, but overlapping
+ * with (see `severityTone` above), the risk taxonomy `RISK_LABELS` covers. */
+export const SEVERITY_LABELS = Object.freeze({
+  info: 'Информация',
+  warning: 'Предупреждение',
+  critical: 'Критично',
+})
+
+/**
+ * `SeverityIcon` varies only by color -- not an accessible way to convey
+ * severity on its own (WCAG 1.4.1). Every row that shows the icon must show
+ * this text beside it. A given value may come from either the risk taxonomy
+ * (high/standard/medium/low) or alerts_core's own severities
+ * (info/warning/critical); callers do not have to know which one a
+ * particular field uses.
+ */
+export function severityLabel(value) {
+  return RISK_LABELS[value] || SEVERITY_LABELS[value] || value
+}

@@ -28,6 +28,18 @@ describe('Dashboard V4 CSS: focus indicator', () => {
   it('gives the thread input the same solid keyboard-focus outline as the other controls', () => {
     expect(source).toMatch(/\.v4-thread__input:focus-visible,\s*\n\.v4-thread__send:focus-visible \{/)
   })
+
+  it('gives approve/revise/reject a visible keyboard-focus outline, keyed off :focus-visible not :focus', () => {
+    const match = source.match(
+      /\.v4-nav__item:focus-visible,\s*\n\.v4-decision:focus-visible,[\s\S]*?\{([\s\S]*?)\}/,
+    )
+    expect(match).toBeTruthy()
+    expect(match[1]).toContain('outline: 2px solid var(--v4-accent)')
+    expect(match[1]).not.toContain('outline: none')
+    // A plain (non -visible) :focus rule for .v4-decision would apply the
+    // ring on every mouse click too, not only real keyboard focus.
+    expect(source).not.toMatch(/^\.v4-decision:focus\s*[,{]/m)
+  })
 })
 
 describe('Dashboard V4 CSS: clean-ready success indicator', () => {

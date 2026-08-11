@@ -1137,7 +1137,7 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
     expect(container.querySelector('[data-decision="failed"]')).toBeNull()
   })
 
-  it('shows an honest failed state on a 409 stale/already-decided response, and refreshes the Today read so status catches up', async () => {
+  it('shows an honest stale state (distinct from a hard failure) on a 409 stale/already-decided response, and refreshes the Today read so status catches up', async () => {
     const client = clientForRecommendationDecision({
       decideResult: envelope(DataState.PARTIAL, { reason: 'action_status_changed' }),
     })
@@ -1145,7 +1145,16 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
     await waitFor(() => expect(client.projectToday).toHaveBeenCalledTimes(1))
     fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
 
-    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    const stale = await waitFor(() => {
+      const node = container.querySelector('[data-decision="stale"]')
+      expect(node).toBeTruthy()
+      return node
+    })
+    // Stale is not a failure -- it must not also render the assertive error
+    // banner, and it must announce politely (informational), not assertively.
+    expect(container.querySelector('[data-decision="failed"]')).toBeNull()
+    expect(stale.getAttribute('role')).toBe('status')
+    expect(stale.getAttribute('aria-live')).toBe('polite')
     expect(container.textContent).toContain('action_status_changed')
     // A stale decision still triggers the same unconditional reload as a
     // successful one -- the next real Today read, not a local guess, is what
