@@ -35,12 +35,19 @@ from ubt_os.api.today_contracts import (
     ProjectTodayResponse,
     TodayDecisionAuditBlock,
     TodayDecisionAuditContract,
+    TodayEvidenceBlock,
+    TodayEvidenceContract,
+    TodayKpiBlock,
+    TodayKpiContract,
+    TodayKpiMetricsContract,
+    TodayKpiMoneyContract,
     TodayRecommendationBlock,
     TodayRecommendationContract,
     TodayRiskAlertContract,
     TodayRiskAlertsBlock,
     TodayUnavailableContract,
 )
+from ubt_os.core.today_read_model import TodayKpi
 from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 from ubt_os.services.telegram_identity import TelegramIdentityUnavailable
@@ -312,8 +319,64 @@ async def get_project_today(
                 else None
             ),
         ),
-        kpi=TodayUnavailableContract(reason_code=model.kpi.reason_code),
-        evidence=TodayUnavailableContract(reason_code=model.evidence.reason_code),
+        kpi=(
+            TodayKpiBlock(
+                item=TodayKpiContract(
+                    state=model.kpi.status,
+                    workspace_id=model.kpi.workspace_id,
+                    project_id=model.kpi.project_id,
+                    period_start=model.kpi.period_start,
+                    period_end=model.kpi.period_end,
+                    timezone=model.kpi.timezone,
+                    metrics=TodayKpiMetricsContract(**model.kpi.metrics),
+                    money_by_currency=tuple(
+                        TodayKpiMoneyContract(
+                            currency=money.currency,
+                            revenue_minor=money.revenue_minor,
+                            cost_minor=money.cost_minor,
+                            net_minor=money.net_minor,
+                            scale=money.scale,
+                            source_count=money.source_count,
+                        )
+                        for money in model.kpi.money_by_currency
+                    ),
+                    captured_at=model.kpi.captured_at,
+                    latest_source_at=model.kpi.latest_source_at,
+                    freshness=model.kpi.freshness,
+                    completeness=model.kpi.completeness,
+                    missing_sources=model.kpi.missing_sources,
+                    unavailable_reasons=model.kpi.unavailable_reasons,
+                )
+            )
+            if isinstance(model.kpi, TodayKpi)
+            else TodayKpiBlock(unavailable=TodayUnavailableContract(reason_code=model.kpi.reason_code))
+        ),
+        evidence=(
+            TodayEvidenceBlock(
+                items=tuple(
+                    TodayEvidenceContract(
+                        evidence_id=item.evidence_id,
+                        source_kind=item.source_kind,
+                        source_id=item.source_id,
+                        source_field=item.source_field,
+                        workspace_id=item.workspace_id,
+                        project_id=item.project_id,
+                        provenance=item.provenance,
+                        occurred_at=item.occurred_at,
+                        captured_at=item.captured_at,
+                        freshness=item.freshness,
+                        completeness=item.completeness,
+                        status=item.status,
+                        reason=item.reason,
+                    )
+                    for item in model.evidence
+                )
+            )
+            if isinstance(model.evidence, tuple)
+            else TodayEvidenceBlock(
+                unavailable=TodayUnavailableContract(reason_code=model.evidence.reason_code)
+            )
+        ),
     )
 
 

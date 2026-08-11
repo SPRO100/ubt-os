@@ -1,6 +1,7 @@
 """Database boundary for Telegram V2, reporting and Dashboard V3."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -11,8 +12,15 @@ from ubt_os.core.alerts_core import AlertCore, AlertKind, AlertSeverity
 from ubt_os.core.today_read_model import (
     TodayAlertObservation,
     TodayReadModel,
+    TodayEvidenceItem,
+    TodayKpi,
+    TodayKpiMoney,
+    TodayUnavailable,
+    _freshness,
     build_today_read_model,
+    decimal_to_minor,
 )
+from ubt_os.api.money_contracts import BASE_CURRENCY_CODES
 from ubt_os.services.job_errors import sanitize_job_error_summary
 
 
@@ -67,6 +75,19 @@ class Phase8Store:
                 "Phase 8 service returned an invalid response",
             )
         return rows[0] if rows else None
+
+    async def _optional_rows(
+        self,
+        table: str,
+        params: list[tuple[str, Any]],
+        *,
+        trace_id: str,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Read an optional project source without turning absence into success."""
+        try:
+            return await self._data_client.rows(table, params, trace_id=trace_id), True
+        except (ApiProblem, KeyError, TimeoutError, ConnectionError):
+            return [], False
 
     @staticmethod
     def _object(row: dict[str, Any], key: str) -> dict[str, Any]:
@@ -358,6 +379,179 @@ class Phase8Store:
         except (TypeError, ValueError):
             return None
 
+    @classmethod
+    def _today_kpi(
+        cls,
+        rows: list[dict[str, Any]],
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        source_available: bool,
+    ) -> TodayKpi | TodayUnavailable:
+        scoped: list[dict[str, Any]] = []
+        for row in rows:
+            if str(row.get("workspace_id") or "") != str(workspace_id) or str(row.get("project_id") or "") != str(project_id):
+                return TodayUnavailable("economics_snapshot_scope_violation")
+            start = cls._today_timestamp(row.get("period_start"))
+            end = cls._today_timestamp(row.get("period_end"))
+            captured = cls._today_timestamp(row.get("captured_at"))
+            currency = str(row.get("base_currency") or "").strip().upper()
+            if start is None or end is None or captured is None or end <= start or not currency:
+                return TodayUnavailable("economics_snapshot_invalid")
+            scoped.append({**row, "period_start": start, "period_end": end, "captured_at": captured, "base_currency": currency})
+        if not scoped:
+            return TodayUnavailable(
+                "economics_snapshot_source_unavailable" if not source_available else "no_economics_snapshot"
+            )
+        latest = max(scoped, key=lambda row: (row["captured_at"], row["period_end"]))
+        period_rows = [
+            row for row in scoped
+            if row["period_start"] == latest["period_start"] and row["period_end"] == latest["period_end"]
+        ]
+        money: list[TodayKpiMoney] = []
+        missing: set[str] = set()
+        currencies: set[str] = set()
+        for row in period_rows:
+            currency = row["base_currency"]
+            if currency not in BASE_CURRENCY_CODES:
+                missing.add("unsupported_currency_boundary")
+                continue
+            currencies.add(currency)
+            values = tuple(decimal_to_minor(row.get(field), scale=6) for field in ("revenue_amount", "cost_amount", "net_amount"))
+            if any(value is None for value in values):
+                missing.add("amount_scale_unrepresentable")
+                continue
+            money.append(
+                TodayKpiMoney(
+                    currency=currency,
+                    revenue_minor=values[0] or 0,
+                    cost_minor=values[1] or 0,
+                    net_minor=values[2] or 0,
+                    scale=6,
+                    source_count=1,
+                )
+            )
+            missing_events = row.get("missing_events")
+            if isinstance(missing_events, dict):
+                missing.update(f"economics:{key}" for key in missing_events if str(key).strip())
+            elif missing_events:
+                missing.add("economics:missing_events")
+            if str(row.get("confidence") or "").lower() != "high":
+                missing.add("economics:confidence_not_high")
+        if len(currencies) > 1:
+            missing.add("mixed_currency_requires_exchange_rate")
+        captured_at = max(row["captured_at"] for row in period_rows)
+        metrics: dict[str, int | float | None] = {}
+        for key in (
+            "clicks", "conversions", "attributed_conversions", "attribution_unknown",
+            "pending_conversions", "reversed_conversions",
+        ):
+            value = latest.get(key)
+            try:
+                parsed = int(str(value).strip())
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None or parsed < 0:
+                missing.add(f"economics:{key}_unavailable")
+                metrics[key] = None
+            else:
+                metrics[key] = parsed
+        try:
+            coverage = float(latest.get("coverage")) if latest.get("coverage") is not None else None
+        except (TypeError, ValueError):
+            coverage = None
+            missing.add("economics:coverage_unavailable")
+        if coverage is None or not 0 <= coverage <= 1:
+            coverage = None
+            missing.add("economics:coverage_unavailable")
+        metrics["attribution_coverage"] = coverage
+        completeness = "complete" if not missing else "partial"
+        status = "ready" if not missing else "partial"
+        return TodayKpi(
+            workspace_id=str(workspace_id),
+            project_id=str(project_id),
+            period_start=latest["period_start"],
+            period_end=latest["period_end"],
+            timezone="UTC",
+            status=status,
+            metrics=metrics,
+            money_by_currency=tuple(sorted(money, key=lambda item: item.currency)),
+            captured_at=captured_at,
+            latest_source_at=captured_at,
+            freshness=_freshness(captured_at),
+            completeness=completeness,
+            missing_sources=tuple(sorted(missing)),
+            unavailable_reasons=tuple(sorted(missing)),
+        )
+
+    @classmethod
+    def _today_evidence(
+        cls,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        snapshot_rows: list[dict[str, Any]],
+        claim_rows: list[dict[str, Any]],
+        brain_rows: list[dict[str, Any]],
+        source_available: bool,
+    ) -> tuple[TodayEvidenceItem, ...] | TodayUnavailable:
+        items: list[TodayEvidenceItem] = []
+        for row in snapshot_rows + claim_rows + brain_rows:
+            if str(row.get("workspace_id") or "") != str(workspace_id) or str(row.get("project_id") or "") != str(project_id):
+                return TodayUnavailable("evidence_scope_violation")
+            evidence_id = cls._today_uuid(row.get("id"))
+            captured = cls._today_timestamp(row.get("captured_at") or row.get("created_at"))
+            if evidence_id is None or captured is None:
+                return TodayUnavailable("evidence_source_invalid")
+            is_snapshot = "base_currency" in row
+            source_kind = "economics_snapshot" if is_snapshot else ("claim_evidence" if "claim_id" in row else "brain_document")
+            source_reference = str(row.get("source_reference") or row.get("source_type") or evidence_id)
+            source_id = evidence_id
+            content_hash = str(row.get("content_hash") or "").strip()
+            provenance = {
+                "source_reference": source_reference,
+                **({"content_hash": content_hash} if content_hash else {}),
+                **({"created_by_type": str(row.get("created_by_type"))} if row.get("created_by_type") else {}),
+                **({"created_by_id": str(row.get("created_by_id"))} if row.get("created_by_id") else {}),
+                **({"created_by_auth_user_id": str(row.get("created_by_auth_user_id"))} if row.get("created_by_auth_user_id") else {}),
+            }
+            source_status = str(row.get("status") or "").lower()
+            partial = is_snapshot or (not content_hash and not is_snapshot)
+            has_claim_status = source_kind == "claim_evidence"
+            unknown_status = has_claim_status and source_status not in {"accepted", "active", "rejected", "retired", "expired"}
+            conflicted = source_status in {"rejected", "retired", "expired"} or unknown_status
+            reason = (
+                "source_status_invalid"
+                if unknown_status
+                else (
+                    "source_not_active"
+                    if conflicted
+                    else ("derived_snapshot_provenance_missing" if is_snapshot else ("provenance_incomplete" if partial else None))
+                )
+            )
+            occurred = cls._today_timestamp(row.get("period_end") or row.get("occurred_at"))
+            items.append(
+                TodayEvidenceItem(
+                    evidence_id=evidence_id,
+                    source_kind=source_kind,
+                    source_id=source_id,
+                    source_field="economics_snapshot" if is_snapshot else ("evidence_summary" if source_kind == "claim_evidence" else "document"),
+                    workspace_id=str(workspace_id),
+                    project_id=str(project_id),
+                    provenance=provenance,
+                    occurred_at=occurred,
+                    captured_at=captured,
+                    freshness=_freshness(captured),
+                    completeness="partial" if partial or conflicted else "complete",
+                    status="conflicted" if conflicted else ("unverified" if partial else "verified"),
+                    reason=reason,
+                )
+            )
+        if not items:
+            return TodayUnavailable("evidence_source_unavailable" if not source_available else "no_saved_evidence")
+        items.sort(key=lambda item: (item.captured_at, item.evidence_id), reverse=True)
+        return tuple(items[:50])
+
     async def project_today(
         self,
         *,
@@ -451,6 +645,39 @@ class Phase8Store:
         except ApiProblem:
             audit_rows = []
             decision_audit_source_available = False
+        snapshot_rows, economics_source_available = await self._optional_rows(
+            "project_economics_snapshots",
+            [
+                ("select", "id,workspace_id,project_id,period_start,period_end,base_currency,revenue_amount,cost_amount,net_amount,clicks,conversions,attributed_conversions,attribution_unknown,pending_conversions,reversed_conversions,coverage,missing_events,confidence,captured_at,created_by_type,created_by_id"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("project_id", f"eq.{project_id}"),
+                ("order", "captured_at.desc"),
+                ("limit", "50"),
+            ],
+            trace_id=trace_id,
+        )
+        claim_rows, claims_source_available = await self._optional_rows(
+            "claim_evidence",
+            [
+                ("select", "id,workspace_id,project_id,claim_id,source_type,source_reference,title,evidence_summary,content_hash,created_at,status,created_by_auth_user_id"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("project_id", f"eq.{project_id}"),
+                ("order", "created_at.desc"),
+                ("limit", "50"),
+            ],
+            trace_id=trace_id,
+        )
+        brain_rows, brain_source_available = await self._optional_rows(
+            "brain_documents",
+            [
+                ("select", "id,workspace_id,project_id,source_type,source_reference,content_hash,captured_at,created_at"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("project_id", f"eq.{project_id}"),
+                ("order", "captured_at.desc"),
+                ("limit", "50"),
+            ],
+            trace_id=trace_id,
+        )
         observations = tuple(
             observation
             for row in alert_rows
@@ -481,7 +708,7 @@ class Phase8Store:
             and self._today_timestamp(row.get("created_at")) is not None
             for row in audit_rows
         )
-        return build_today_read_model(
+        model = build_today_read_model(
             workspace_id=str(workspace_id),
             project_id=str(project_id),
             action_rows=(
@@ -509,6 +736,23 @@ class Phase8Store:
             decision_audit_source_available=(
                 decision_audit_source_available
                 and (not audit_rows or audit_source_has_valid_rows)
+            ),
+        )
+        return replace(
+            model,
+            kpi=self._today_kpi(
+                snapshot_rows,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                source_available=economics_source_available,
+            ),
+            evidence=self._today_evidence(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                snapshot_rows=snapshot_rows,
+                claim_rows=claim_rows,
+                brain_rows=brain_rows,
+                source_available=economics_source_available and claims_source_available and brain_source_available,
             ),
         )
 

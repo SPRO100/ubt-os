@@ -257,10 +257,16 @@ def test_dashboard_bff_exposes_typed_project_today_blocks_without_kpi_or_evidenc
     assert body["risk_alerts"]["items"][0]["kind"] == "policy_conflict"
     assert body["decision_audit"]["items"][0]["actor_id"] == "owner-a"
     assert body["kpi"] == {
-        "state": "unavailable",
-        "reason_code": "canonical_kpi_model_unavailable",
+        "item": None,
+        "unavailable": {
+            "state": "unavailable",
+            "reason_code": "canonical_kpi_model_unavailable",
+        },
     }
     assert body["evidence"] == {
-        "state": "unavailable",
-        "reason_code": "canonical_evidence_model_unavailable",
+        "items": [],
+        "unavailable": {
+            "state": "unavailable",
+            "reason_code": "canonical_evidence_model_unavailable",
+        },
     }
