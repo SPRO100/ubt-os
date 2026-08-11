@@ -138,6 +138,32 @@ def test_expired_claim_evidence_is_not_reported_as_verified() -> None:
     assert result[0].reason == "source_not_active"
 
 
+def test_brain_document_without_claim_status_can_be_verified_by_hash() -> None:
+    result = Phase8Store._today_evidence(  # type: ignore[attr-defined]
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        snapshot_rows=[],
+        claim_rows=[],
+        brain_rows=[
+            {
+                "id": "77777777-7777-4777-8777-777777777777",
+                "workspace_id": str(WORKSPACE),
+                "project_id": str(PROJECT),
+                "source_type": "research",
+                "source_reference": "brain://document/1",
+                "content_hash": "c" * 64,
+                "captured_at": NOW.isoformat(),
+                "created_at": NOW.isoformat(),
+            }
+        ],
+        source_available=True,
+    )
+
+    assert isinstance(result, tuple)
+    assert result[0].status == "verified"
+    assert result[0].completeness == "complete"
+
+
 def test_evidence_does_not_leak_rows_from_another_project() -> None:
     result = Phase8Store._today_evidence(  # type: ignore[attr-defined]
         workspace_id=WORKSPACE,

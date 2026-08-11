@@ -517,7 +517,8 @@ class Phase8Store:
             }
             source_status = str(row.get("status") or "").lower()
             partial = is_snapshot or (not content_hash and not is_snapshot)
-            unknown_status = not is_snapshot and source_status not in {"accepted", "active", "rejected", "retired", "expired"}
+            has_claim_status = source_kind == "claim_evidence"
+            unknown_status = has_claim_status and source_status not in {"accepted", "active", "rejected", "retired", "expired"}
             conflicted = source_status in {"rejected", "retired", "expired"} or unknown_status
             reason = (
                 "source_status_invalid"
