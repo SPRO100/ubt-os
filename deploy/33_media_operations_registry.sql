@@ -291,7 +291,7 @@ BEGIN
            AND completed_at < p_before
          ORDER BY completed_at ASC, id ASC
          LIMIT p_limit
-    )
+    ),
     archived AS (
         UPDATE media_operations operation
        SET archived_at = NOW(), updated_at = NOW()
