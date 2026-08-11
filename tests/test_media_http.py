@@ -73,6 +73,16 @@ class Caption:
         return f"caption:{text}:{idempotency_key}"
 
 
+class BrokenCaption(Caption):
+    def generate(self, text: str, *, idempotency_key: str) -> str:
+        raise RuntimeError("adapter failed")
+
+
+class MissingScopeDomain:
+    async def require_workspace_role(self, **_: Any) -> str:
+        return "owner"
+
+
 def _client(*, providers: MediaProviders | None = None, role: str = "owner", allowed_project: UUID = PROJECT_ID) -> tuple[TestClient, Domain]:
     settings = GatewaySettings.from_env({
         "SECURITY_STRICT_AUTH": "true", "NEW_API_ENABLED": "true", "DASHBOARD_BFF_ENABLED": "true",
@@ -118,6 +128,29 @@ def test_media_http_enforces_project_scope_before_dispatch() -> None:
 def test_media_http_reports_unavailable_without_provider(suffix: str, body: dict[str, Any]) -> None:
     client, _ = _client()
     response = client.post(_path(suffix), headers={"Origin": ORIGIN, "Idempotency-Key": "media-key-3"}, json=body)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_unavailable"
+
+
+def test_media_http_fails_closed_when_project_checker_is_missing() -> None:
+    settings = GatewaySettings.from_env({
+        "SECURITY_STRICT_AUTH": "true", "NEW_API_ENABLED": "true", "DASHBOARD_BFF_ENABLED": "true",
+        "DOMAIN_V2": "true", "ORCHESTRATOR_V3": "true", "PROJECT_BRAIN_V4": "true", "CONTENT_V3": "true",
+        "CORS_ALLOW_ORIGINS": ORIGIN, "SUPABASE_URL": "https://project.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test", "SUPABASE_SERVICE_KEY": "service-role-test",
+        "DASHBOARD_ALLOWED_USER_IDS": USER_ID, "AGENTS_API_TOKEN": "gateway-token",
+    })
+    app = create_app(settings, dashboard_auth=Auth(), idempotency_store=Idempotency(), security_audit_writer=Audit(), domain_store=MissingScopeDomain())
+    client = TestClient(app, base_url=ORIGIN)
+    client.cookies.set("ubt_access", "access-token", domain="app.example.com")
+    response = client.post(_path(), headers={"Origin": ORIGIN, "Idempotency-Key": "media-key-scope"}, json={"subproject_id": "sub", "text": "hello"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "project_scope_unavailable"
+
+
+def test_media_http_normalizes_unexpected_provider_error() -> None:
+    client, _ = _client(providers=MediaProviders(caption=BrokenCaption()))
+    response = client.post(_path(), headers={"Origin": ORIGIN, "Idempotency-Key": "media-key-error"}, json={"subproject_id": "sub", "text": "hello"})
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "provider_unavailable"
 

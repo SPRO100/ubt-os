@@ -74,8 +74,9 @@ async def _scope(request: Request, user: AuthenticatedUser, workspace_id: UUID, 
         write=True,
     )
     checker = getattr(request.app.state.domain_store, "require_project_scope", None)
-    if checker is not None:
-        await checker(workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request))
+    if checker is None:
+        raise ApiProblem(503, "project_scope_unavailable", "Project scope verification is unavailable")
+    await checker(workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request))
 
 
 def _providers(request: Request) -> MediaProviders:
@@ -95,12 +96,20 @@ async def _dispatch(
     key: str, route: str, subproject_id: str, payload: dict[str, Any], operation_name: str,
     operation: Any,
 ) -> MediaDispatchResponse:
+    http_route = {
+        "/caption": "/media/caption",
+        "/tts": "/media/tts",
+        "/video/stock": "/media/video/stock",
+        "/video/uniqualize": "/media/video/uniqualize",
+        "/video/delete": "/media/video/delete",
+        "/video/cleanup-expired": "/media/video/cleanup-expired",
+    }[route]
     resource_id = uuid5(_MEDIA_NAMESPACE, f"{route}\0{workspace_id}\0{project_id}\0{key}")
     try:
         result = await execute_audited_idempotent(
             writer=request.app.state.security_audit_writer,
             idempotency_store=request.app.state.idempotency_store,
-            route=f"/api/v1{route}/workspaces/{workspace_id}/projects/{project_id}",
+            route=f"/api/v1/workspaces/{workspace_id}/projects/{project_id}{http_route}",
             key=key,
             payload=payload,
             operation=operation,
@@ -112,8 +121,14 @@ async def _dispatch(
         )
     except ContentProductionError as exc:
         raise _safe_content_error(exc) from None
+    except ApiProblem:
+        raise
+    except Exception:
+        raise ApiProblem(503, "provider_unavailable", "Media provider is unavailable") from None
+    status = "completed" if route in {"/video/uniqualize", "/video/delete", "/video/cleanup-expired"} else "accepted"
     return MediaDispatchResponse(
         route=route,
+        status=status,
         workspace_id=str(workspace_id),
         project_id=str(project_id),
         subproject_id=subproject_id,
@@ -135,7 +150,12 @@ async def caption(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, 
 
 async def _caption_result(providers: MediaProviders, text: str, key: str, scope: MediaScope) -> dict[str, Any]:
     del scope
-    return {"text_ref": dispatch_caption(providers, text, idempotency_key=key)}
+    try:
+        return {"text_ref": dispatch_caption(providers, text, idempotency_key=key)}
+    except ContentProductionError:
+        raise
+    except Exception as exc:
+        raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "caption provider unavailable", retryable=True) from exc
 
 
 @router.post("/workspaces/{workspace_id}/projects/{project_id}/media/tts", response_model=MediaDispatchResponse)
@@ -151,7 +171,12 @@ async def tts(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, requ
 
 async def _tts_result(providers: MediaProviders, text: str, key: str, scope: MediaScope) -> dict[str, Any]:
     del scope
-    return {"audio_ref": dispatch_tts(providers, text, idempotency_key=key)}
+    try:
+        return {"audio_ref": dispatch_tts(providers, text, idempotency_key=key)}
+    except ContentProductionError:
+        raise
+    except Exception as exc:
+        raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "tts provider unavailable", retryable=True) from exc
 
 
 @router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/stock", response_model=MediaDispatchResponse)
@@ -175,8 +200,13 @@ async def video_stock(workspace_id: UUID, project_id: UUID, body: VideoStockRequ
 
 async def _video_result(providers: MediaProviders, model: VideoGenerationRequest, key: str, scope: MediaScope) -> dict[str, Any]:
     del scope
-    result = dispatch_video_stock(providers, model, idempotency_key=key)
-    return {"provider_job_id": result.provider_job_id, "artifact_payload": result.artifact_payload}
+    try:
+        result = dispatch_video_stock(providers, model, idempotency_key=key)
+        return {"provider_job_id": result.provider_job_id, "artifact_payload": result.artifact_payload}
+    except ContentProductionError:
+        raise
+    except Exception as exc:
+        raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "video provider unavailable", retryable=True) from exc
 
 
 def _artifact(source: SourceArtifactRequest, workspace_id: UUID, project_id: UUID, subproject_id: str) -> ContentArtifact:
