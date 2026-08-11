@@ -57,10 +57,50 @@ class CleanupRequest(MediaModel):
 
 
 class MediaDispatchResponse(MediaModel):
+    operation_id: str
     route: str
-    status: Literal["accepted", "completed"] = "accepted"
+    status: Literal["accepted", "completed", "unavailable"] = "accepted"
     workspace_id: str
     project_id: str
     subproject_id: str
     idempotency_key: str
     result: dict[str, Any] = Field(default_factory=dict)
+
+
+class MediaOperationAttempt(MediaModel):
+    attempt_id: str
+    attempt_no: int
+    status: Literal["running", "succeeded", "failed", "retry_wait", "cancelled", "unavailable"]
+    started_at: str
+    ended_at: str | None = None
+    error_code: str | None = None
+    error_summary: str | None = None
+
+
+class MediaOperationItem(MediaModel):
+    operation_id: str
+    operation_type: str
+    status: Literal["queued", "running", "retry_wait", "succeeded", "failed", "cancelled", "unavailable"]
+    workspace_id: str
+    project_id: str
+    subproject_id: str
+    idempotency_key: str
+    provider: dict[str, str] | None = None
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    lineage: dict[str, Any] | None = None
+    audit: dict[str, Any]
+    attempts_count: int
+    attempts: list[MediaOperationAttempt] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+    completed_at: str | None = None
+
+
+class MediaOperationsResponse(MediaModel):
+    status: Literal["ready", "empty", "partial", "unavailable"]
+    workspace_id: str
+    project_id: str
+    items: list[MediaOperationItem] = Field(default_factory=list)
+    unavailable_reason: str | None = None
+    freshness: dict[str, Any]

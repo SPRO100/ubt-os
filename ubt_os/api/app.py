@@ -69,6 +69,7 @@ from ubt_os.services.telegram_identity import TelegramIdentityStore
 from ubt_os.services.telegram_bot import TelegramApiClient, TelegramBotService
 from ubt_os.services.white_pilots import WhitePilotStore
 from ubt_os.core.media_route_parity import MediaProviders
+from ubt_os.services.media_operations import MediaOperationStore
 from ubt_os.services.webhook_replay import (
     AsyncRedisWebhookReplayStore,
     AsyncWebhookReplayStore,
@@ -103,6 +104,7 @@ def create_app(
     white_pilot_store: WhitePilotStore | None = None,
     expansion_store: ExpansionStore | None = None,
     media_providers: MediaProviders | None = None,
+    media_operation_store: MediaOperationStore | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -202,6 +204,7 @@ def create_app(
     app.state.expansion_store = expansion_store or ExpansionStore(data_client)
     # Provider-neutral by default: no adapter means structured provider_unavailable.
     app.state.media_providers = media_providers or MediaProviders()
+    app.state.media_operation_store = media_operation_store or MediaOperationStore(data_client)
 
     cors_origins = [
         origin
