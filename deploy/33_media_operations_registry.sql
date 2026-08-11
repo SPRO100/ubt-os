@@ -278,12 +278,14 @@ CREATE OR REPLACE FUNCTION cleanup_media_operations_v1(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $function$
 DECLARE archived_count INTEGER;
+DECLARE candidate RECORD;
 BEGIN
     IF p_limit < 1 OR p_limit > 1000 THEN
         RAISE EXCEPTION 'Media cleanup limit is outside bounds' USING ERRCODE = '22023';
     END IF;
-    WITH candidates AS (
-        SELECT id, workspace_id
+    archived_count := 0;
+    FOR candidate IN
+        SELECT id, workspace_id, project_id
           FROM media_operations
          WHERE archived_at IS NULL
            AND status IN ('succeeded', 'failed', 'cancelled', 'unavailable')
@@ -291,26 +293,30 @@ BEGIN
            AND completed_at < p_before
          ORDER BY completed_at ASC, id ASC
          LIMIT p_limit
-    ),
-    archived AS (
-        UPDATE media_operations operation
-       SET archived_at = NOW(), updated_at = NOW()
-      FROM candidates
-     WHERE operation.id = candidates.id
-       AND operation.workspace_id = candidates.workspace_id
-       RETURNING operation.*
-    )
-    INSERT INTO security_audit_events (
-        event_key, event_type, actor_type, actor_id, trace_id, outcome,
-        resource_type, resource_id, metadata
-    )
-    SELECT repeat(md5(archived.id::TEXT || archived.archived_at::TEXT), 2),
-           'media.operations.archive', 'service', 'media-retention',
-           'media-retention', 'succeeded', 'media_operation', archived.id::TEXT,
-           jsonb_build_object('operation_id', archived.id::TEXT, 'archived_at', archived.archived_at)
-      FROM archived
-    ON CONFLICT (event_key) DO NOTHING;
-    GET DIAGNOSTICS archived_count = ROW_COUNT;
+    LOOP
+        UPDATE media_operations
+           SET archived_at = NOW(), updated_at = NOW()
+         WHERE id = candidate.id
+           AND workspace_id = candidate.workspace_id
+           AND archived_at IS NULL;
+        IF FOUND THEN
+            INSERT INTO security_audit_events (
+                event_key, event_type, actor_type, actor_id, trace_id, outcome,
+                resource_type, resource_id, metadata
+            ) VALUES (
+                repeat(md5(candidate.id::TEXT || clock_timestamp()::TEXT), 2),
+                'media.operations.archive', 'service', 'media-retention',
+                'media-retention', 'succeeded', 'media_operation', candidate.id::TEXT,
+                jsonb_build_object(
+                    'operation_id', candidate.id::TEXT,
+                    'workspace_id', candidate.workspace_id::TEXT,
+                    'project_id', candidate.project_id::TEXT,
+                    'archived_at', NOW()
+                )
+            ) ON CONFLICT (event_key) DO NOTHING;
+            archived_count := archived_count + 1;
+        END IF;
+    END LOOP;
     RETURN archived_count;
 END
 $function$;
