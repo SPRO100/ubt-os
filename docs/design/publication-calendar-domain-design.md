@@ -1,6 +1,6 @@
 # Publication Calendar Domain Design
 
-Status: **DESIGN-ONLY — NO PRODUCTION IMPLEMENTATION**  
+Status: **DESIGN-ONLY — NO PRODUCTION IMPLEMENTATION**
 Base: `codex/repository-first-core` at `240c9c481a6a92d84443c119fb9b61a059c456f7`
 
 This document defines the provider-neutral, project-scoped publication-calendar
