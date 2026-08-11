@@ -775,3 +775,286 @@ describe('project action decision (approve/revise/reject, PR #141/#142 contract)
     expect(result.data.replayed).toBe(true)
   })
 })
+
+describe('canonical media dispatch (caption/TTS/stock video/uniqualize/delete/cleanup, PR #147 contract)', () => {
+  const MEDIA_SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', idempotencyKey: 'media-key-12345' }
+
+  function successBody(route, extra = {}) {
+    return {
+      route,
+      status: 'accepted',
+      workspace_id: 'workspace-1',
+      project_id: 'project-1',
+      subproject_id: 'sub-1',
+      idempotency_key: 'media-key-12345',
+      result: { ok: true },
+      ...extra,
+    }
+  }
+
+  const MEDIA_METHODS = [
+    {
+      name: 'mediaCaption',
+      action: 'caption',
+      call: (client, overrides = {}) => client.mediaCaption({ ...MEDIA_SCOPE, subprojectId: 'sub-1', text: 'hello', ...overrides }),
+      expectedBody: { subproject_id: 'sub-1', text: 'hello' },
+    },
+    {
+      name: 'mediaTts',
+      action: 'tts',
+      call: (client, overrides = {}) => client.mediaTts({ ...MEDIA_SCOPE, subprojectId: 'sub-1', text: 'hello', ...overrides }),
+      expectedBody: { subproject_id: 'sub-1', text: 'hello' },
+    },
+    {
+      name: 'mediaVideoStock',
+      action: 'video/stock',
+      call: (client, overrides = {}) =>
+        client.mediaVideoStock({ ...MEDIA_SCOPE, subprojectId: 'sub-1', blueprintId: 'bp-1', prompt: 'a cat', ...overrides }),
+      expectedBody: {
+        subproject_id: 'sub-1',
+        blueprint_id: 'bp-1',
+        prompt: 'a cat',
+        width: 1920,
+        height: 1080,
+        duration_ms: 10000,
+        output_format: 'mp4',
+        model_profile: 'default',
+        operation: 'text-to-video',
+        frame_rate: 30,
+        input_artifact_refs: [],
+        parameters: [],
+      },
+    },
+    {
+      name: 'mediaVideoUniqualize',
+      action: 'video/uniqualize',
+      call: (client, overrides = {}) =>
+        client.mediaVideoUniqualize({
+          ...MEDIA_SCOPE,
+          subprojectId: 'sub-1',
+          source: { artifactId: 'artifact-1', stage: 'master', contentHash: 'a'.repeat(64), payload: 'payload', provenance: ['core'] },
+          accountIds: ['account-a'],
+          ...overrides,
+        }),
+      expectedBody: {
+        subproject_id: 'sub-1',
+        source: { artifact_id: 'artifact-1', stage: 'master', content_hash: 'a'.repeat(64), payload: 'payload', provenance: ['core'] },
+        account_ids: ['account-a'],
+      },
+    },
+    {
+      name: 'mediaVideoDelete',
+      action: 'video/delete',
+      call: (client, overrides = {}) => client.mediaVideoDelete({ ...MEDIA_SCOPE, subprojectId: 'sub-1', storageRef: 'storage://x', ...overrides }),
+      expectedBody: { subproject_id: 'sub-1', storage_ref: 'storage://x' },
+    },
+    {
+      name: 'mediaVideoCleanupExpired',
+      action: 'video/cleanup-expired',
+      call: (client, overrides = {}) =>
+        client.mediaVideoCleanupExpired({ ...MEDIA_SCOPE, subprojectId: 'sub-1', storageRefs: ['storage://x'], ...overrides }),
+      expectedBody: { subproject_id: 'sub-1', storage_refs: ['storage://x'] },
+    },
+  ]
+
+  describe.each(MEDIA_METHODS)('$name', ({ action, call, expectedBody }) => {
+    it('builds the exact project-scoped media route and escapes both identifiers', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, successBody(`/${action}`)))
+      const client = createCanonicalClient({ fetchImpl })
+      await call(client, { workspaceId: 'a/../b', projectId: 'p&x' })
+      expect(fetchImpl.mock.calls[0][0]).toBe(`/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/media/${action}`)
+    })
+
+    it('never reaches a legacy control-surfaces route -- exactly one request, to the canonical media path', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, successBody(`/${action}`)))
+      const client = createCanonicalClient({ fetchImpl })
+      await call(client)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      const [url] = fetchImpl.mock.calls[0]
+      expect(url).toContain('/media/')
+      expect(url).not.toContain('control-surfaces')
+    })
+
+    it('sends the exact typed body the server contract expects', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, successBody(`/${action}`)))
+      const client = createCanonicalClient({ fetchImpl })
+      await call(client)
+      const [, init] = fetchImpl.mock.calls[0]
+      expect(JSON.parse(init.body)).toEqual(expectedBody)
+    })
+
+    it('sends the idempotency key as a header (BFF boundary: same-origin credentials, no Authorization header)', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, successBody(`/${action}`)))
+      const client = createCanonicalClient({ fetchImpl })
+      await call(client)
+      const [, init] = fetchImpl.mock.calls[0]
+      expect(init.method).toBe('POST')
+      expect(init.headers['Idempotency-Key']).toBe('media-key-12345')
+      expect(init.credentials).toBe('same-origin')
+      expect(Object.keys(init.headers)).not.toContain('Authorization')
+      expect(JSON.stringify(init.headers)).not.toMatch(/bearer|apikey/i)
+    })
+
+    it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+      const fetchImpl = vi.fn()
+      const client = createCanonicalClient({ fetchImpl })
+      await expect(call(client, { idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it('requires workspace and project scope without a request', async () => {
+      const fetchImpl = vi.fn()
+      const client = createCanonicalClient({ fetchImpl })
+      await expect(call(client, { workspaceId: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+      await expect(call(client, { projectId: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it('passes a successful dispatch through with its typed response intact', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, successBody(`/${action}`, { status: 'completed' })))
+      const client = createCanonicalClient({ fetchImpl })
+      const result = await call(client)
+      expect(result.state).toBe(DataState.READY)
+      expect(result.data.route).toBe(`/${action}`)
+      expect(result.data.status).toBe('completed')
+      expect(result.data.idempotency_key).toBe('media-key-12345')
+    })
+  })
+
+  it('mediaCaption rejects an empty subproject or empty text without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.mediaCaption({ ...MEDIA_SCOPE, subprojectId: '  ', text: 'hello' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.mediaCaption({ ...MEDIA_SCOPE, subprojectId: 'sub-1', text: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('mediaVideoStock rejects a missing blueprint or prompt without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(
+      client.mediaVideoStock({ ...MEDIA_SCOPE, subprojectId: 'sub-1', blueprintId: '', prompt: 'a cat' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(
+      client.mediaVideoStock({ ...MEDIA_SCOPE, subprojectId: 'sub-1', blueprintId: 'bp-1', prompt: '' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('mediaVideoUniqualize rejects an invalid stage, a malformed content hash, or no target accounts without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    const base = { ...MEDIA_SCOPE, subprojectId: 'sub-1', accountIds: ['account-a'] }
+    await expect(
+      client.mediaVideoUniqualize({
+        ...base,
+        source: { artifactId: 'artifact-1', stage: 'not-a-real-stage', contentHash: 'a'.repeat(64), payload: 'payload' },
+      }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(
+      client.mediaVideoUniqualize({
+        ...base,
+        source: { artifactId: 'artifact-1', stage: 'master', contentHash: 'not-hex', payload: 'payload' },
+      }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(
+      client.mediaVideoUniqualize({
+        ...base,
+        accountIds: [],
+        source: { artifactId: 'artifact-1', stage: 'master', contentHash: 'a'.repeat(64), payload: 'payload' },
+      }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('mediaVideoCleanupExpired rejects an empty storage-ref list without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.mediaVideoCleanupExpired({ ...MEDIA_SCOPE, subprojectId: 'sub-1', storageRefs: [] })).rejects.toBeInstanceOf(
+      CanonicalClientError,
+    )
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  describe('shared media outcome mapping (one representative call; the state/reason logic is common transport code)', () => {
+    function caption(fetchImpl) {
+      return createCanonicalClient({ fetchImpl }).mediaCaption({ ...MEDIA_SCOPE, subprojectId: 'sub-1', text: 'hello' })
+    }
+
+    it('reports a 503 provider_unavailable as unavailable -- the media provider itself is not configured or failed', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(503, { error: { code: 'provider_unavailable' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('provider_unavailable')
+    })
+
+    it('reports a 503 project_scope_unavailable as unavailable, distinguishable from provider_unavailable only by reason', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(503, { error: { code: 'project_scope_unavailable' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('project_scope_unavailable')
+    })
+
+    it('reports a missing session (401) as unavailable -- access, not provider', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(401, { error: { code: 'session_required' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('session_required')
+    })
+
+    it('reports a denied write role (403) as unavailable', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_write_denied' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('workspace_write_denied')
+    })
+
+    it('remaps a project/flag not-found (404) to unavailable -- a write dispatch has no benign empty result', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('project_scope_not_found')
+    })
+
+    it('also remaps a disabled content_v3 flag (404) to unavailable', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'content_v3_disabled' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('content_v3_disabled')
+    })
+
+    it('reports a duplicate job (409) as partial -- already recorded, not a fresh success and not a hard failure', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'duplicate_job' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.PARTIAL)
+      expect(result.reason).toBe('duplicate_job')
+    })
+
+    it('reports a request-validation failure (422) as error, carrying the server\'s own content-error code', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'invalid_artifact' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.ERROR)
+      expect(result.reason).toBe('invalid_artifact')
+    })
+
+    it('reports a malformed (non-object) success body as a genuine failure, not a false success', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, ['not', 'an', 'object']))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.ERROR)
+      expect(result.reason).toBe('malformed_response')
+    })
+
+    it('reports an unexpected status as a genuine, unclassified failure', async () => {
+      const fetchImpl = vi.fn().mockResolvedValue(response(500, { error: { code: 'internal_error' } }))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.ERROR)
+    })
+
+    it('reports an unreachable network as unavailable, not as a plausible result to retry blindly', async () => {
+      const fetchImpl = vi.fn().mockRejectedValue(new Error('offline'))
+      const result = await caption(fetchImpl)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe('network_unreachable')
+    })
+  })
+})
