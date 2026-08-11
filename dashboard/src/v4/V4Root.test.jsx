@@ -784,7 +784,9 @@ describe('project today read (recommendation / risk alerts / decision audit)', (
     })
     const { container } = render(<V4Root client={client} initialSection="today" />)
     await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
-    expect(container.querySelectorAll('[data-reason="not_authorized"]').length).toBe(3)
+    // recommendation, risk alerts, decision audit, kpi and evidence all come
+    // from the same project-scoped read -- a refused read refuses all five.
+    expect(container.querySelectorAll('[data-reason="not_authorized"]').length).toBe(5)
   })
 
   it('reports a 404 (ORCHESTRATOR_V3 disabled, or no such project in this workspace) as empty, not as a crash or a fake queue', async () => {
@@ -792,7 +794,7 @@ describe('project today read (recommendation / risk alerts / decision audit)', (
     client.projectToday = vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'project_scope_not_found' }))
     const { container } = render(<V4Root client={client} initialSection="today" />)
     await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
-    expect(container.querySelectorAll('[data-reason="project_scope_not_found"]').length).toBe(3)
+    expect(container.querySelectorAll('[data-reason="project_scope_not_found"]').length).toBe(5)
   })
 
   it('fails closed per block: one source failing does not blank out the others in the same response', async () => {
@@ -824,6 +826,172 @@ describe('project today read (recommendation / risk alerts / decision audit)', (
     // not its own element -- checked against the row's combined text.
     expect(container.textContent).toContain('operator:owner-1')
     expect(container.querySelector('[data-reason="alerts_source_unavailable"]')).toBeTruthy()
+  })
+})
+
+describe('project today read (KPI / evidence, PR #144/#145 contract)', () => {
+  function kpiItem(overrides = {}) {
+    return {
+      state: 'ready',
+      workspace_id: 'w-1',
+      project_id: 'p-1',
+      period_start: '2026-08-10T00:00:00Z',
+      period_end: '2026-08-11T00:00:00Z',
+      timezone: 'UTC',
+      metrics: {
+        clicks: 10,
+        conversions: 2,
+        attributed_conversions: 2,
+        attribution_unknown: 0,
+        pending_conversions: 0,
+        reversed_conversions: 0,
+        attribution_coverage: 1,
+      },
+      money_by_currency: [
+        { currency: 'USDT', revenue_minor: 5_000_000, cost_minor: 1_000_000, net_minor: 4_000_000, scale: 6, source_count: 1 },
+      ],
+      captured_at: '2026-08-10T23:00:00Z',
+      latest_source_at: '2026-08-10T23:00:00Z',
+      freshness: 'fresh',
+      completeness: 'complete',
+      missing_sources: [],
+      unavailable_reasons: [],
+      ...overrides,
+    }
+  }
+
+  function todayWith(overrides) {
+    return envelope(DataState.READY, {
+      data: {
+        recommendation: { unavailable: { reason_code: 'no_saved_typed_action' } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+        kpi: { unavailable: { reason_code: 'no_economics_snapshot' } },
+        evidence: { unavailable: { reason_code: 'no_saved_evidence' } },
+        ...overrides,
+      },
+    })
+  }
+
+  it('reads real KPI money per currency in minor units, with no summing, and never renders a graph the contract carries no field for', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ kpi: { item: kpiItem() } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    expect(await screen.findByText(/5\.000000 USDT/)).toBeTruthy()
+    expect(container.textContent).toContain('1.000000 USDT')
+    expect(container.textContent).toContain('4.000000 USDT')
+    expect(container.textContent).toContain('10')
+    expect(container.querySelectorAll('.v4-sparkline').length).toBe(0)
+  })
+
+  it('shows an honest empty KPI when the source read fine and this project has none yet, not a plausible zero', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ kpi: { unavailable: { reason_code: 'no_economics_snapshot' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelector('[data-reason="no_economics_snapshot"]')).toBeTruthy()
+    expect(container.querySelector('[data-state="empty"] [data-reason="no_economics_snapshot"]')).toBeTruthy()
+  })
+
+  it('shows a genuine KPI read failure as unavailable, not as an empty result', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ kpi: { unavailable: { reason_code: 'economics_snapshot_source_unavailable' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelector('[data-state="unavailable"] [data-reason="economics_snapshot_source_unavailable"]')).toBeTruthy()
+  })
+
+  it('shows a partial KPI with mixed-currency uncertainty instead of summing USDT, USD and RUB together', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({
+        kpi: {
+          item: kpiItem({
+            state: 'partial',
+            money_by_currency: [
+              { currency: 'RUB', revenue_minor: 900_000, cost_minor: 100_000, net_minor: 800_000, scale: 6, source_count: 1 },
+              { currency: 'USD', revenue_minor: 5_000_000, cost_minor: 1_000_000, net_minor: 4_000_000, scale: 6, source_count: 1 },
+            ],
+            missing_sources: ['mixed_currency_requires_exchange_rate'],
+            unavailable_reasons: ['mixed_currency_requires_exchange_rate'],
+          }),
+        },
+      }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    expect(await screen.findByText(/0\.900000 RUB/)).toBeTruthy()
+    expect(container.textContent).toContain('5.000000 USD')
+    expect(container.querySelector('[data-state="partial"]')).toBeTruthy()
+    expect(container.textContent).toContain('mixed_currency_requires_exchange_rate')
+  })
+
+  it('reads real evidence provenance, source kind and freshness/completeness through untouched', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({
+        evidence: {
+          items: [
+            {
+              evidence_id: 'ev-1',
+              source_kind: 'claim_evidence',
+              source_field: 'evidence_summary',
+              workspace_id: 'w-1',
+              project_id: 'p-1',
+              provenance: { source_reference: 'report://project/9', content_hash: 'd'.repeat(64) },
+              occurred_at: '2026-08-09T12:00:00Z',
+              captured_at: '2026-08-09T12:05:00Z',
+              freshness: 'stale',
+              completeness: 'complete',
+              status: 'verified',
+              reason: null,
+            },
+          ],
+        },
+      }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    expect(await screen.findByText(/claim_evidence: report:\/\/project\/9/)).toBeTruthy()
+    expect(container.textContent).toContain('статус: подтверждено')
+    expect(container.textContent).toContain('свежесть: устарели')
+    expect(container.textContent).toContain('полнота: полные')
+  })
+
+  it('shows an honest empty evidence result when the source read fine and nothing was saved, not a plausible list', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ evidence: { unavailable: { reason_code: 'no_saved_evidence' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelector('[data-state="empty"] [data-reason="no_saved_evidence"]')).toBeTruthy()
+  })
+
+  it('shows a genuine evidence read failure as unavailable, not as an empty result', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ evidence: { unavailable: { reason_code: 'evidence_source_unavailable' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalled())
+    expect(container.querySelector('[data-state="unavailable"] [data-reason="evidence_source_unavailable"]')).toBeTruthy()
+  })
+
+  it('reads KPI and evidence from the same single project-scoped BFF request as recommendation/alerts/audit, never a second route', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      projectToday: todayWith({ kpi: { item: kpiItem() } }),
+    })
+    render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalledTimes(1))
+    const call = client.projectToday.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
   })
 })
 

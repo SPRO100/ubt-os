@@ -21,8 +21,6 @@ const NOT_YET_SERVED = envelope(DataState.UNAVAILABLE, { reason: 'no_canonical_e
 
 const UNSERVED_KEYS = [
   'projects',
-  'kpi',
-  'evidence',
   'gaps',
   'conflicts',
   'brainRuns',
@@ -73,14 +71,19 @@ const RECOMMENDATION_DECISION_REASON = Object.freeze({
 })
 
 /**
- * `no_saved_typed_action` means the recommendation source read fine and
- * there is genuinely nothing to recommend right now -- an honest empty
- * result. Every other reason the Today read model can report for a block
- * (`typed_action_source_unavailable`, `alerts_source_unavailable`,
- * `decision_audit_source_unavailable`) is a real read failure and must
- * never be presented as "nothing here".
+ * Reason codes across every Today block that mean "the source read fine and
+ * there is genuinely nothing there" -- an honest empty result, not a
+ * failure. `no_saved_typed_action` (recommendation), `no_economics_snapshot`
+ * (KPI, `Phase8Store._today_kpi`) and `no_saved_evidence` (evidence,
+ * `Phase8Store._today_evidence`) are the only three; every other reason code
+ * each block can report (`typed_action_source_unavailable`,
+ * `alerts_source_unavailable`, `decision_audit_source_unavailable`,
+ * `economics_snapshot_source_unavailable`, `economics_snapshot_invalid`,
+ * `economics_snapshot_scope_violation`, `evidence_source_unavailable`,
+ * `evidence_source_invalid`, `evidence_scope_violation`) is a real read
+ * failure and must never be presented as "nothing here".
  */
-const TODAY_EMPTY_REASONS = new Set(['no_saved_typed_action'])
+const TODAY_EMPTY_REASONS = new Set(['no_saved_typed_action', 'no_economics_snapshot', 'no_saved_evidence'])
 
 /**
  * The recommendation sub-block from `GET .../projects/{id}/today`.
@@ -171,6 +174,80 @@ function todayAuditEnvelope(block, traceId) {
         event: entry.event_type,
         occurred_at: entry.occurred_at,
         actor: `${entry.actor_type}:${entry.actor_id}`,
+      })),
+    },
+  })
+}
+
+/**
+ * The KPI sub-block (`TodayKpiBlock` in `today_contracts.py`).
+ *
+ * `no_economics_snapshot` is a genuine empty result -- the source read fine
+ * and this project has none yet; every other reason code is a real read
+ * failure. `item.state` is `ready` only when `completeness === 'complete'`
+ * (the server's own validator enforces this), so a `partial` KPI still
+ * renders its data -- `StateBlock` already shows `partial`'s children -- with
+ * `missing_sources` surfaced as the same named-uncertainty list Profit
+ * Center's mixed-currency case already uses, not a second bespoke banner.
+ * There is no trend/time-series field on `TodayKpiContract` to forward, so
+ * none is invented here.
+ */
+function todayKpiEnvelope(block, traceId) {
+  if (!block) return NOT_YET_SERVED
+  if (block.unavailable) {
+    const state = TODAY_EMPTY_REASONS.has(block.unavailable.reason_code) ? DataState.EMPTY : DataState.UNAVAILABLE
+    return envelope(state, { reason: block.unavailable.reason_code, traceId })
+  }
+  const item = block.item
+  const state = item.state === 'partial' ? DataState.PARTIAL : DataState.READY
+  return envelope(state, {
+    traceId,
+    uncertainty: item.missing_sources || [],
+    data: {
+      periodStart: item.period_start,
+      periodEnd: item.period_end,
+      timezone: item.timezone,
+      metrics: item.metrics || {},
+      // Kept as one currency lane per entry -- never summed or converted.
+      // Each lane already carries its own `scale`, so `formatMoney` (ui.jsx)
+      // renders it without assuming two decimal places.
+      moneyByCurrency: item.money_by_currency || [],
+      capturedAt: item.captured_at,
+      latestSourceAt: item.latest_source_at,
+      freshness: item.freshness,
+      completeness: item.completeness,
+    },
+  })
+}
+
+/**
+ * The evidence sub-block (`TodayEvidenceBlock` in `today_contracts.py`).
+ *
+ * `no_saved_evidence` is a genuine empty result; every other reason code is
+ * a real read failure. Each item keeps its real `source_kind`, `provenance`,
+ * `occurred_at`/`captured_at` and `freshness`/`completeness` -- nothing here
+ * invents a title or a service name the server did not send.
+ */
+function todayEvidenceEnvelope(block, traceId) {
+  if (!block) return NOT_YET_SERVED
+  if (block.unavailable) {
+    const state = TODAY_EMPTY_REASONS.has(block.unavailable.reason_code) ? DataState.EMPTY : DataState.UNAVAILABLE
+    return envelope(state, { reason: block.unavailable.reason_code, traceId })
+  }
+  return envelope(DataState.READY, {
+    traceId,
+    data: {
+      items: (block.items || []).map(item => ({
+        evidence_id: item.evidence_id,
+        source_kind: item.source_kind,
+        source_field: item.source_field,
+        provenance: item.provenance || {},
+        occurred_at: item.occurred_at,
+        captured_at: item.captured_at,
+        freshness: item.freshness,
+        completeness: item.completeness,
+        status: item.status,
+        reason: item.reason,
       })),
     },
   })
@@ -661,6 +738,14 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       audit:
         projectToday && projectToday.state === DataState.READY
           ? todayAuditEnvelope(projectToday.data.decision_audit, projectToday.traceId)
+          : projectToday || NOT_YET_SERVED,
+      kpi:
+        projectToday && projectToday.state === DataState.READY
+          ? todayKpiEnvelope(projectToday.data.kpi, projectToday.traceId)
+          : projectToday || NOT_YET_SERVED,
+      evidence:
+        projectToday && projectToday.state === DataState.READY
+          ? todayEvidenceEnvelope(projectToday.data.evidence, projectToday.traceId)
           : projectToday || NOT_YET_SERVED,
       // Today-only, deliberately not part of the `recommendation` envelope
       // above -- see `todayRecommendationAction`'s own comment for why.

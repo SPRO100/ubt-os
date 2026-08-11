@@ -240,14 +240,16 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
     },
 
     /**
-     * Read one project's Today snapshot: recommendation, risk alerts and
-     * decision audit.
+     * Read one project's Today snapshot: recommendation, risk alerts,
+     * decision audit, KPI and evidence (PR #144's design, PR #145's
+     * implementation).
      *
-     * The server contract also carries `kpi` and `evidence`, but both are
-     * unconditionally `unavailable` this milestone (no canonical read model
-     * exists for either yet) -- this client does not surface them at all,
-     * so a caller cannot be tempted to render a field the server itself
-     * already says has nothing behind it.
+     * Every block is forwarded exactly as the server sent it -- `item` or
+     * `unavailable`, never guessed or defaulted to a plausible-looking shape.
+     * KPI and evidence carry no time-series field on the server contract
+     * (`TodayKpiContract`/`TodayEvidenceContract` in `today_contracts.py`
+     * have none), so this client does not invent one; a caller that wants a
+     * trend has nothing here to build it from.
      *
      * Refused the same way as the other reads: `unavailable` with the
      * server's reason, never an empty snapshot.
@@ -270,6 +272,8 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
           recommendation: result.data.recommendation || null,
           risk_alerts: result.data.risk_alerts || null,
           decision_audit: result.data.decision_audit || null,
+          kpi: result.data.kpi || null,
+          evidence: result.data.evidence || null,
         },
       })
     },
