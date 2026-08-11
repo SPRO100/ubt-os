@@ -517,7 +517,17 @@ class Phase8Store:
             }
             source_status = str(row.get("status") or "").lower()
             partial = is_snapshot or (not content_hash and not is_snapshot)
-            conflicted = source_status in {"rejected", "retired", "expired"}
+            unknown_status = not is_snapshot and source_status not in {"accepted", "active", "rejected", "retired", "expired"}
+            conflicted = source_status in {"rejected", "retired", "expired"} or unknown_status
+            reason = (
+                "source_status_invalid"
+                if unknown_status
+                else (
+                    "source_not_active"
+                    if conflicted
+                    else ("derived_snapshot_provenance_missing" if is_snapshot else ("provenance_incomplete" if partial else None))
+                )
+            )
             occurred = cls._today_timestamp(row.get("period_end") or row.get("occurred_at"))
             items.append(
                 TodayEvidenceItem(
@@ -533,11 +543,7 @@ class Phase8Store:
                     freshness=_freshness(captured),
                     completeness="partial" if partial or conflicted else "complete",
                     status="conflicted" if conflicted else ("unverified" if partial else "verified"),
-                    reason=(
-                        "source_not_active"
-                        if conflicted
-                        else ("derived_snapshot_provenance_missing" if is_snapshot else ("provenance_incomplete" if partial else None))
-                    ),
+                    reason=reason,
                 )
             )
         if not items:
