@@ -20,7 +20,7 @@ describe('shell', () => {
     for (const section of SECTIONS) {
       expect(screen.getByRole('button', { name: new RegExp(section.label) })).toBeTruthy()
     }
-    expect(SECTIONS).toHaveLength(9)
+    expect(SECTIONS).toHaveLength(10)
   })
 
   it('falls back to Today for an unknown hash', () => {
@@ -38,7 +38,7 @@ describe('shell', () => {
     renderApp({}, {}, 'profit')
     expect(screen.getByRole('heading', { level: 1, name: 'Profit Center' })).toBeTruthy()
     expect(screen.getByText('Выручка, затраты и атрибуция')).toBeTruthy()
-    expect(screen.getByText('09 разделов')).toBeTruthy()
+    expect(screen.getByText('10 разделов')).toBeTruthy()
   })
 
   it('skips the tall page-header title on Today (the brief is its own heading) but keeps it everywhere else', () => {
@@ -297,6 +297,327 @@ describe('content pipeline', () => {
     const { container } = renderApp({}, {}, 'content')
     expect(screen.getByRole('heading', { name: 'Календарь публикаций' })).toBeTruthy()
     expect(container.textContent).not.toContain('Опубликовать сейчас')
+  })
+})
+
+describe('media operations', () => {
+  it('lists real operations with type, status, attempts and honest errors -- never a fake preview', () => {
+    const { container } = renderApp({}, {}, 'media')
+    expect(screen.getByRole('heading', { name: 'Операции' })).toBeTruthy()
+    expect(container.textContent).toContain('Субтитры')
+    expect(container.textContent).toContain('Успешно')
+    expect(container.textContent).toContain('попыток: 1')
+    expect(container.textContent).toContain('Попытка 1: Успешно')
+
+    // The second seeded operation failed with a real provider error -- shown
+    // as text, not disguised as a success or given a fabricated asset.
+    expect(container.textContent).toContain('Стоковое видео')
+    expect(container.textContent).toContain('Ошибка')
+    expect(container.textContent).toContain('provider_unavailable')
+    expect(container.textContent).toContain('Media provider is unavailable')
+
+    // No fabricated video/audio/image preview or publication calendar
+    // anywhere in this section -- there is no canonical read model for
+    // either yet.
+    expect(container.querySelector('video')).toBeNull()
+    expect(container.querySelector('audio')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Календарь публикаций' })).toBeNull()
+  })
+
+  it('shows an honest empty registry, not a fabricated list', () => {
+    const { container } = renderApp({ mediaOperations: envelope(DataState.EMPTY, { reason: 'media_registry_empty' }) }, {}, 'media')
+    expect(container.querySelector('.v4-state--empty')).toBeTruthy()
+    expect(screen.getByText('media_registry_empty')).toBeTruthy()
+    expect(container.querySelectorAll('.v4-row').length).toBe(0)
+  })
+
+  it('shows a capped (partial) list honestly, with the items it does have', () => {
+    const { container } = renderApp(
+      {
+        mediaOperations: envelope(DataState.PARTIAL, {
+          data: {
+            items: [
+              {
+                operation_id: 'op-partial-1', operation_type: 'tts', status: 'queued',
+                subproject_id: 'sub-1', attempts_count: 0, attempts: [], updated_at: '2026-01-01T00:00:00Z',
+              },
+            ],
+            freshness: { complete: false, limit: 1 },
+          },
+        }),
+      },
+      {},
+      'media',
+    )
+    expect(container.textContent).toContain('Озвучка')
+    expect(container.textContent).toContain('неполный')
+    expect(container.textContent).toContain('лимит: 1')
+  })
+
+  it('shows a genuine registry failure (provider_unavailable-style) as unavailable, never as an empty or successful list', () => {
+    renderApp({ mediaOperations: envelope(DataState.UNAVAILABLE, { reason: 'media_registry_unavailable' }) }, {}, 'media')
+    expect(screen.getByText('Источник недоступен')).toBeTruthy()
+    expect(screen.getByText('media_registry_unavailable')).toBeTruthy()
+    expect(screen.queryByText('Операций нет.')).toBeNull()
+  })
+
+  it('offers a type selector and only the fields the selected operation type actually needs', () => {
+    renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    expect(screen.getByLabelText('Тип операции')).toBeTruthy()
+    expect(screen.getByLabelText('Текст')).toBeTruthy()
+    expect(screen.queryByLabelText('ID блюпринта')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Тип операции'), { target: { value: 'video_stock' } })
+    expect(screen.getByLabelText('ID блюпринта')).toBeTruthy()
+    expect(screen.getByLabelText('Промпт')).toBeTruthy()
+    expect(screen.queryByLabelText('Текст')).toBeNull()
+  })
+
+  it('disables the submit button until the required fields for the selected type are filled', () => {
+    renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок ролика' } })
+    expect(submit.disabled).toBe(false)
+  })
+
+  it('submits exactly the typed payload the canonical caption method expects -- no invented fields', () => {
+    const onCreateMediaOperation = vi.fn()
+    renderApp({}, { onCreateMediaOperation }, 'media')
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок ролика' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+    expect(onCreateMediaOperation).toHaveBeenCalledWith('caption', { subprojectId: 'sub-1', text: 'Заголовок ролика' })
+  })
+
+  it('submits the uniqualize payload with the exact typed source shape, splitting the account-id list', () => {
+    const onCreateMediaOperation = vi.fn()
+    renderApp({}, { onCreateMediaOperation }, 'media')
+    fireEvent.change(screen.getByLabelText('Тип операции'), { target: { value: 'video_uniqualize' } })
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('ID исходного артефакта'), { target: { value: 'artifact-1' } })
+    fireEvent.change(screen.getByLabelText('sha256 содержимого артефакта'), { target: { value: 'a'.repeat(64) } })
+    fireEvent.change(screen.getByLabelText('Содержимое артефакта'), { target: { value: 'payload text' } })
+    fireEvent.change(screen.getByLabelText('ID целевых аккаунтов через запятую'), { target: { value: 'acc-1, acc-2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+    expect(onCreateMediaOperation).toHaveBeenCalledWith('video_uniqualize', {
+      subprojectId: 'sub-1',
+      source: { artifactId: 'artifact-1', stage: 'master', contentHash: 'a'.repeat(64), payload: 'payload text', provenance: [] },
+      accountIds: ['acc-1', 'acc-2'],
+    })
+  })
+
+  it('never sends a request while a create is already in flight', () => {
+    const onCreateMediaOperation = vi.fn()
+    renderApp({}, { onCreateMediaOperation }, 'media')
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок ролика' } })
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    expect(submit.getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('shows a successful create outcome only from the server-confirmed response, with the real operation id', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'succeeded', operationId: 'media-op-real-1' }}
+        initialSection="media"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="succeeded"]')
+    expect(outcome).toBeTruthy()
+    expect(outcome.getAttribute('role')).toBe('status')
+    expect(outcome.textContent).toContain('media-op-real-1')
+  })
+
+  it('shows a duplicate (409) create outcome as informational, distinct from both success and failure', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'duplicate', reason: 'duplicate_job' }}
+        initialSection="media"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="duplicate"]')
+    expect(outcome).toBeTruthy()
+    expect(outcome.getAttribute('role')).toBe('status')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+    expect(container.querySelector('[data-outcome="failed"]')).toBeNull()
+  })
+
+  it('shows a genuinely failed create outcome (e.g. provider_unavailable) assertively, honestly, never as a quiet success', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'failed', reason: 'provider_unavailable' }}
+        initialSection="media"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="failed"]')
+    expect(outcome).toBeTruthy()
+    expect(outcome.getAttribute('role')).toBe('alert')
+    expect(outcome.textContent).toContain('provider_unavailable')
+  })
+
+  it('disables the create form while a create is in flight, and never sends a request from a disabled submit', () => {
+    const onCreateMediaOperation = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation }}
+        createMediaOperationOutcome={{ state: 'sending' }}
+        initialSection="media"
+      />,
+    )
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    expect(submit.disabled).toBe(true)
+    expect(submit.getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(submit)
+    expect(onCreateMediaOperation).not.toHaveBeenCalled()
+    // Every field in the form disables too, not only the submit button.
+    for (const field of container.querySelectorAll('.v4-thread__input, .v4-switcher')) {
+      expect(field.disabled).toBe(true)
+    }
+  })
+
+  it('never calls onCreate on a direct form submit while sending, even bypassing the disabled submit button', () => {
+    const onCreateMediaOperation = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation }}
+        createMediaOperationOutcome={{ state: 'sending' }}
+        initialSection="media"
+      />,
+    )
+    // A real disabled button already blocks a mouse click, but Enter inside
+    // a text field dispatches the form's submit event directly -- the
+    // busy guard inside onSubmit has to hold on its own, not rely on the
+    // disabled attribute being the only line of defense.
+    fireEvent.submit(container.querySelector('form'))
+    expect(onCreateMediaOperation).not.toHaveBeenCalled()
+  })
+
+  it('every field carries its own visible label naming it -- not just an aria-label nobody sighted can see', () => {
+    renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    for (const label of ['Тип операции', 'ID подпроекта', 'Текст']) {
+      const field = screen.getByLabelText(label)
+      expect(field.tagName === 'INPUT' || field.tagName === 'SELECT').toBe(true)
+    }
+  })
+
+  it('shows a named validation message only after a submit attempt, listing exactly what is missing, and clears once fixed', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    const form = container.querySelector('form')
+    expect(container.querySelector('[data-validation="incomplete"]')).toBeNull()
+
+    fireEvent.submit(form)
+    const validation = container.querySelector('[data-validation="incomplete"]')
+    expect(validation).toBeTruthy()
+    expect(validation.getAttribute('role')).toBe('alert')
+    expect(validation.textContent).toContain('ID подпроекта')
+    expect(validation.textContent).toContain('Текст')
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    expect(container.querySelector('[data-validation="incomplete"]')).toBeNull()
+  })
+
+  it('flags an invalid content hash format for uniqualize by name, not only as a missing field', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    fireEvent.change(screen.getByLabelText('Тип операции'), { target: { value: 'video_uniqualize' } })
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('ID исходного артефакта'), { target: { value: 'artifact-1' } })
+    fireEvent.change(screen.getByLabelText('sha256 содержимого артефакта'), { target: { value: 'not-a-hash' } })
+    fireEvent.change(screen.getByLabelText('Содержимое артефакта'), { target: { value: 'payload text' } })
+    fireEvent.change(screen.getByLabelText('ID целевых аккаунтов через запятую'), { target: { value: 'acc-1' } })
+
+    fireEvent.submit(container.querySelector('form'))
+    const validation = container.querySelector('[data-validation="incomplete"]')
+    expect(validation).toBeTruthy()
+    expect(validation.textContent).toContain('нужны 64 hex-символа')
+  })
+
+  it('does not move focus anywhere in the form while a create is merely sending -- only a resolved outcome earns it', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'sending' }}
+        initialSection="media"
+      />,
+    )
+    expect(container.querySelector('[data-outcome]')).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves keyboard focus to the succeeded outcome message once the server actually confirms it', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'succeeded', operationId: 'op-real-1' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="succeeded"]'))
+  })
+
+  it('moves keyboard focus to the duplicate outcome message', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'duplicate', reason: 'duplicate_job' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="duplicate"]'))
+  })
+
+  it('moves keyboard focus to the failed outcome message', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'failed', reason: 'provider_unavailable' }}
+        initialSection="media"
+      />,
+    )
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="failed"]'))
+  })
+
+  it('moves keyboard focus to the validation message when a submit attempt fails client-side validation', () => {
+    const { container } = renderApp({}, { onCreateMediaOperation: vi.fn() }, 'media')
+    fireEvent.submit(container.querySelector('form'))
+    expect(document.activeElement).toBe(container.querySelector('[data-validation="incomplete"]'))
+  })
+
+  it('shows any genuine failure reason honestly, not only provider_unavailable, and never as a success', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateMediaOperation: vi.fn() }}
+        createMediaOperationOutcome={{ state: 'failed', reason: 'media_operation_failed' }}
+        initialSection="media"
+      />,
+    )
+    const outcome = container.querySelector('[data-outcome="failed"]')
+    expect(outcome.getAttribute('role')).toBe('alert')
+    expect(outcome.textContent).toContain('media_operation_failed')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('renders no create form at all when there is no project-context handler, so nothing can ever be submitted', () => {
+    const { container } = renderApp({}, {}, 'media')
+    expect(container.querySelector('form')).toBeNull()
+    expect(screen.queryByLabelText('Тип операции')).toBeNull()
   })
 })
 

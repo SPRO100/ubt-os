@@ -54,6 +54,22 @@ const ROUTES = Object.freeze({
   projectActionDecision: (workspaceId, projectId, actionId, verb) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
     `/actions/${encodeURIComponent(actionId)}/${verb}`,
+  // Closed to exactly the six canonical media routes `media.py` (PR #147)
+  // defines. `action` is never taken from anywhere but each media method's
+  // own fixed literal below -- never from caller input -- so a compromised
+  // response cannot redirect this call to an arbitrary path, and there is no
+  // path here that reaches a legacy `/control-surfaces/*` or other
+  // pre-canonical media route.
+  media: (workspaceId, projectId, action) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/media/${action}`,
+  // The durable media operations registry (PR #151) -- read-only, project
+  // scoped, distinct from the `/media/*` dispatch routes above.
+  mediaOperations: (workspaceId, projectId, limit) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/media-operations` +
+    `?limit=${encodeURIComponent(limit)}`,
+  mediaOperation: (workspaceId, projectId, operationId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/media-operations/${encodeURIComponent(operationId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -74,12 +90,48 @@ function stateFromStatus(status) {
 }
 
 /**
+ * `stateFromStatus` maps a plain 404 to `empty`, the right call for a read
+ * (`projectToday`, `fleet`, ...) where "not found" can honestly mean
+ * "nothing here". The six media routes (`media.py`, PR #147) are write
+ * dispatches: their 404s are `project_scope_not_found` (the project is not
+ * in this workspace) or `content_v3_disabled` (the feature flag is off) --
+ * both are access/scope boundaries, never a benign empty result. This remaps
+ * `empty` to `unavailable` specifically for those six calls so a caller
+ * checking `state === DataState.UNAVAILABLE` reliably covers 401/403/404
+ * together as one "access/not-found" bucket, distinguishable from the
+ * `provider_unavailable`/`project_scope_unavailable` 503s only by `reason`.
+ */
+function asMediaAccessState(result) {
+  if (result.state === DataState.EMPTY) {
+    return envelope(DataState.UNAVAILABLE, { reason: result.reason, traceId: result.traceId })
+  }
+  return result
+}
+
+/**
  * Reject a body that is not a plain JSON object. A response that arrives as
  * a string or an array is a contract violation, and rendering it would put
  * unvalidated server text straight into the UI.
  */
 function requireObject(body) {
   return body && typeof body === 'object' && !Array.isArray(body) ? body : null
+}
+
+/**
+ * The gateway's real error body is `{"error": {"code", "message", ...}}`
+ * (`ApiProblem`/`ubt_os/api/errors.py`) -- nested, not a flat `error_code`
+ * field. A caller here that wants to tell `provider_unavailable` apart from
+ * a generic `access denied` or `duplicate_job` needs this code, so both
+ * shapes are checked: the nested one the server actually sends, and the flat
+ * one already relied on elsewhere in this module for other response bodies
+ * that are not `ApiProblem` errors (`fleet`/`profitCenter`/... `error_code`
+ * fields on an otherwise-200 body). Neither check is removed for the other.
+ */
+function errorCodeFrom(parsed) {
+  if (!parsed) return null
+  if (typeof parsed.error_code === 'string') return parsed.error_code
+  if (parsed.error && typeof parsed.error.code === 'string') return parsed.error.code
+  return null
 }
 
 async function readJson(response) {
@@ -122,7 +174,7 @@ async function request(url, { method = 'GET', body = null, signal = null, fetchI
   if (!response.ok) {
     const parsed = requireObject(payload)
     return envelope(stateFromStatus(response.status), {
-      reason: (parsed && typeof parsed.error_code === 'string' && parsed.error_code) || `http_${response.status}`,
+      reason: errorCodeFrom(parsed) || `http_${response.status}`,
       traceId,
     })
   }
@@ -131,6 +183,40 @@ async function request(url, { method = 'GET', body = null, signal = null, fetchI
     return envelope(DataState.ERROR, { reason: 'malformed_response', traceId })
   }
   return envelope(DataState.READY, { data: parsed, traceId })
+}
+
+/**
+ * Shared transport for all six canonical media routes -- the request shape
+ * (project scope, `Idempotency-Key` header, JSON body, error/state mapping)
+ * is identical across caption/TTS/stock-video/uniqualize/delete/cleanup; each
+ * public method below only validates and builds its own typed body before
+ * calling this once. `action` is always one of this module's own six literal
+ * strings, never caller input.
+ */
+async function mediaDispatch({ fetchImpl, action, workspaceId, projectId, idempotencyKey, body, signal }) {
+  if (!workspaceId || !projectId) {
+    throw new CanonicalClientError('invalid_request', 'a media operation requires workspace and project scope')
+  }
+  if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+    throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+  }
+  const result = await request(ROUTES.media(workspaceId, projectId, action), {
+    method: 'POST',
+    signal,
+    fetchImpl,
+    extraHeaders: { 'Idempotency-Key': idempotencyKey },
+    body,
+  })
+  return asMediaAccessState(result)
+}
+
+const MEDIA_ARTIFACT_STAGES = Object.freeze(['master', 'revision', 'platform_variant'])
+const MEDIA_CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/
+
+function requireNonEmptyString(value, code, message) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new CanonicalClientError(code, message)
+  }
 }
 
 export function createCanonicalClient({ fetchImpl = null } = {}) {
@@ -314,6 +400,245 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         extraHeaders: { 'Idempotency-Key': idempotencyKey },
         body: { expected_status: 'needs_approval', reason: reason.trim() },
       })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
+    },
+
+    /**
+     * Dispatch one canonical, project-scoped media operation: caption, TTS,
+     * stock video, uniqualize, delete, or cleanup-expired
+     * (`media_contracts.py`/`routers/media.py`, PR #147). These are the only
+     * media transport this client offers -- there is no fallback to a
+     * legacy `/video/*` or `/control-surfaces/*` route anywhere below, and
+     * none of the six ever calls `mutate()`.
+     *
+     * A successful call is `ready` with the typed `MediaDispatchResponse`
+     * body untouched (`route`, `status: "accepted"|"completed"`,
+     * `workspace_id`, `project_id`, `subproject_id`, `idempotency_key`,
+     * `result`) -- callers read `data.status` themselves rather than this
+     * client guessing "done" from a 200.
+     *
+     * Every other outcome is one of five distinguishable buckets, driven by
+     * the server's own status/error code, never invented here:
+     *   - `unavailable` / reason `provider_unavailable` (or
+     *     `project_scope_unavailable`) -- the media provider itself is not
+     *     configured or failed, a 503.
+     *   - `unavailable` / any other reason (`session_required`,
+     *     `workspace_write_denied`, `untrusted_origin`,
+     *     `project_scope_not_found`, `content_v3_disabled`) -- access or
+     *     scope, a 401/403/404. 404 is remapped from the shared `empty` a
+     *     read would get (see `asMediaAccessState`): a write dispatch has no
+     *     benign "nothing here".
+     *   - `partial` / reason `duplicate_job` -- this exact job is already
+     *     recorded, a 409. Not a failure, but not fresh work either.
+     *   - `error` / the server's own content-error code (e.g.
+     *     `invalid_artifact`, `invalid_video_request`) -- request
+     *     validation, a 422.
+     *   - `error` / `network_unreachable`, `malformed_response`, or
+     *     `http_<status>` -- a genuine, unclassified failure.
+     * A caller distinguishes all five by `state` plus `reason`; none of them
+     * is ever silently folded into another.
+     */
+    async mediaCaption({ workspaceId, projectId, subprojectId, text, idempotencyKey, signal = null }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'caption requires a subproject')
+      requireNonEmptyString(text, 'invalid_request', 'caption requires non-empty text')
+      return mediaDispatch({
+        fetchImpl,
+        action: 'caption',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: { subproject_id: subprojectId, text },
+      })
+    },
+
+    async mediaTts({ workspaceId, projectId, subprojectId, text, idempotencyKey, signal = null }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'tts requires a subproject')
+      requireNonEmptyString(text, 'invalid_request', 'tts requires non-empty text')
+      return mediaDispatch({
+        fetchImpl,
+        action: 'tts',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: { subproject_id: subprojectId, text },
+      })
+    },
+
+    /**
+     * Stock video generation. Only `subprojectId`, `blueprintId` and
+     * `prompt` are required by the server contract (`VideoStockRequest`);
+     * every other field is sent with exactly the same default the server
+     * itself would apply, so the request body is always explicit about what
+     * it is asking for rather than relying on an omitted field.
+     */
+    async mediaVideoStock({
+      workspaceId,
+      projectId,
+      subprojectId,
+      blueprintId,
+      prompt,
+      width = 1920,
+      height = 1080,
+      durationMs = 10_000,
+      outputFormat = 'mp4',
+      modelProfile = 'default',
+      operation = 'text-to-video',
+      frameRate = 30,
+      inputArtifactRefs = [],
+      parameters = [],
+      idempotencyKey,
+      signal = null,
+    }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'stock video requires a subproject')
+      requireNonEmptyString(blueprintId, 'invalid_request', 'stock video requires a blueprint')
+      requireNonEmptyString(prompt, 'invalid_request', 'stock video requires a non-empty prompt')
+      return mediaDispatch({
+        fetchImpl,
+        action: 'video/stock',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: {
+          subproject_id: subprojectId,
+          blueprint_id: blueprintId,
+          prompt,
+          width,
+          height,
+          duration_ms: durationMs,
+          output_format: outputFormat,
+          model_profile: modelProfile,
+          operation,
+          frame_rate: frameRate,
+          input_artifact_refs: inputArtifactRefs,
+          parameters,
+        },
+      })
+    },
+
+    /**
+     * Derive per-account uniqualized editions of one source artifact
+     * (`UniqualizeRequest`). `source.contentHash` must already be the
+     * artifact's real sha256 -- this client validates its shape (64 lowercase
+     * hex characters) but never computes or corrects it, the same way the
+     * server itself only validates, never derives, the hash.
+     */
+    async mediaVideoUniqualize({ workspaceId, projectId, subprojectId, source, accountIds, idempotencyKey, signal = null }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'uniqualize requires a subproject')
+      if (!source || typeof source !== 'object') {
+        throw new CanonicalClientError('invalid_request', 'uniqualize requires a source artifact')
+      }
+      const { artifactId, stage, contentHash, payload, provenance = [] } = source
+      requireNonEmptyString(artifactId, 'invalid_request', 'uniqualize requires a source artifact id')
+      if (!MEDIA_ARTIFACT_STAGES.includes(stage)) {
+        throw new CanonicalClientError('invalid_request', 'uniqualize source stage must be master, revision or platform_variant')
+      }
+      if (typeof contentHash !== 'string' || !MEDIA_CONTENT_HASH_PATTERN.test(contentHash)) {
+        throw new CanonicalClientError('invalid_request', 'uniqualize source content hash must be a 64-character lowercase sha256 hex digest')
+      }
+      requireNonEmptyString(payload, 'invalid_request', 'uniqualize requires the source artifact payload')
+      if (!Array.isArray(accountIds) || accountIds.length === 0) {
+        throw new CanonicalClientError('invalid_request', 'uniqualize requires at least one target account id')
+      }
+      return mediaDispatch({
+        fetchImpl,
+        action: 'video/uniqualize',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: {
+          subproject_id: subprojectId,
+          source: { artifact_id: artifactId, stage, content_hash: contentHash, payload, provenance },
+          account_ids: accountIds,
+        },
+      })
+    },
+
+    async mediaVideoDelete({ workspaceId, projectId, subprojectId, storageRef, idempotencyKey, signal = null }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'video delete requires a subproject')
+      requireNonEmptyString(storageRef, 'invalid_request', 'video delete requires a storage reference')
+      return mediaDispatch({
+        fetchImpl,
+        action: 'video/delete',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: { subproject_id: subprojectId, storage_ref: storageRef },
+      })
+    },
+
+    async mediaVideoCleanupExpired({ workspaceId, projectId, subprojectId, storageRefs, idempotencyKey, signal = null }) {
+      requireNonEmptyString(subprojectId, 'invalid_request', 'video cleanup requires a subproject')
+      if (!Array.isArray(storageRefs) || storageRefs.length === 0) {
+        throw new CanonicalClientError('invalid_request', 'video cleanup requires at least one storage reference')
+      }
+      return mediaDispatch({
+        fetchImpl,
+        action: 'video/cleanup-expired',
+        workspaceId,
+        projectId,
+        idempotencyKey,
+        signal,
+        body: { subproject_id: subprojectId, storage_refs: storageRefs },
+      })
+    },
+
+    /**
+     * List one project's media operations from the durable registry
+     * (`MediaOperationStore`/`media-operations`, PR #151) -- a read, and a
+     * different route family from the six dispatch methods above (never
+     * `/media/*`). Unlike a dispatch failure, the server itself never
+     * returns a non-2xx status for a registry read failure here: it reports
+     * `status: "unavailable"` in a 200 body instead
+     * (`list_media_operations` in `routers/media.py`), so this client mirrors
+     * that -- `unavailable` is read from the body, not inferred from HTTP
+     * status. `partial` means the registry capped the list at `limit`; the
+     * items already returned are real and are still handed back, never
+     * dropped.
+     */
+    async mediaOperations({ workspaceId, projectId, limit = 100, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'media operations list requires workspace and project scope')
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new CanonicalClientError('invalid_request', 'media operations limit must be an integer between 1 and 100')
+      }
+      const result = await request(ROUTES.mediaOperations(workspaceId, projectId, limit), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      if (body.status === 'unavailable') {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: body.unavailable_reason || 'media_registry_unavailable',
+          traceId: result.traceId,
+        })
+      }
+      const state = body.status === 'partial' ? DataState.PARTIAL : body.status === 'empty' ? DataState.EMPTY : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        data: { items: body.items || [], freshness: body.freshness || null },
+      })
+    },
+
+    /**
+     * Read one media operation's full detail, including its attempt history
+     * -- the same registry the list above reads, scoped to one
+     * `operation_id`. Refused the same way as every other single-resource
+     * read: `unavailable` for a registry failure (503), `empty` for a
+     * genuinely missing or cross-project id (404, `media_operation_not_found`
+     * -- `get_media_operation` returns the identical 404 whether the
+     * operation never existed or belongs to a different project, so this
+     * client cannot and does not distinguish the two either).
+     */
+    async mediaOperation({ workspaceId, projectId, operationId, signal = null }) {
+      if (!workspaceId || !projectId || !operationId) {
+        throw new CanonicalClientError('invalid_request', 'media operation detail requires workspace, project and operation scope')
+      }
+      const result = await request(ROUTES.mediaOperation(workspaceId, projectId, operationId), { signal, fetchImpl })
       if (result.state !== DataState.READY) return result
       return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
     },

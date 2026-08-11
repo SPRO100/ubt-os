@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import V4Root from './V4Root'
 import { DataState, envelope } from './contracts'
 
-function clientWith({ session, projection = null, health = null, projectToday = null }) {
+function clientWith({ session, projection = null, health = null, projectToday = null, mediaOperations = null }) {
   return {
     session: vi.fn().mockResolvedValue(session),
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
@@ -23,6 +23,9 @@ function clientWith({ session, projection = null, health = null, projectToday = 
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+    mediaOperations: vi.fn().mockResolvedValue(
+      mediaOperations || envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } }),
+    ),
     profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
     projectToday: vi.fn().mockResolvedValue(
       projectToday || envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -181,6 +184,7 @@ describe('sending a decision', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -248,6 +252,7 @@ describe('sending a decision', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -274,6 +279,7 @@ describe('account fleet binding', () => {
       fleet: vi.fn().mockResolvedValue(fleetResult),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -325,6 +331,7 @@ describe('content pipeline binding', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
       calendar: vi.fn().mockResolvedValue(calendarResult),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -399,6 +406,7 @@ describe('profit center binding', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -463,6 +471,7 @@ describe('system health capabilities binding', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -501,6 +510,7 @@ describe('strategy lab thread binding', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -572,6 +582,7 @@ describe('requesting an on-demand report', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -628,6 +639,7 @@ describe('requesting an on-demand report', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
@@ -682,6 +694,7 @@ describe('Today/Orchestrator real-data wiring', () => {
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, {
@@ -1043,6 +1056,7 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
       projectToday: projectToday || vi.fn().mockResolvedValue(todayWithRecommendation()),
       // The legacy control-surfaces transport -- every test in this block
@@ -1179,5 +1193,230 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
     }
     fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
     expect(client.decideProjectAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('media operations (registry list + create dispatch, PR #147/#150/#151 contract)', () => {
+  it('reads the media operations registry with the server-supplied workspace and project scope', async () => {
+    const client = clientWith({ session: SCOPED_SESSION })
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+    const call = client.mediaOperations.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+  })
+
+  it('shows real operations from the registry, including their attempt history', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      mediaOperations: envelope(DataState.READY, {
+        data: {
+          items: [
+            {
+              operation_id: 'op-real-1',
+              operation_type: 'caption',
+              status: 'succeeded',
+              subproject_id: 'sub-1',
+              attempts_count: 1,
+              attempts: [{ attempt_id: 'a1', attempt_no: 1, status: 'succeeded', started_at: 't1', ended_at: 't2' }],
+              updated_at: '2026-08-11T00:00:00Z',
+            },
+          ],
+          freshness: { complete: true },
+        },
+      }),
+    })
+    render(<V4Root client={client} initialSection="media" />)
+    expect(await screen.findByText('Субтитры')).toBeTruthy()
+    expect(screen.getByText('Попытка 1: Успешно')).toBeTruthy()
+  })
+
+  it('shows a registry read failure as unavailable, never as an empty or successful list', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      mediaOperations: envelope(DataState.UNAVAILABLE, { reason: 'media_registry_unavailable' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+    expect(container.querySelector('[data-reason="media_registry_unavailable"]')).toBeTruthy()
+  })
+
+  function clientForCreate(dispatchMocks = {}) {
+    const client = clientWith({ session: SCOPED_SESSION })
+    return {
+      ...client,
+      mediaCaption: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { operation_id: 'op-new-1', status: 'accepted' } })),
+      mediaTts: vi.fn(),
+      mediaVideoStock: vi.fn(),
+      mediaVideoUniqualize: vi.fn(),
+      mediaVideoDelete: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { operation_id: 'op-new-2', status: 'completed' } })),
+      mediaVideoCleanupExpired: vi.fn(),
+      mutate: vi.fn(),
+      ...dispatchMocks,
+    }
+  }
+
+  it('creates a caption operation through the canonical media BFF client, with full scope and a fresh idempotency key -- never mutate()', async () => {
+    const client = clientForCreate()
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(client.mediaCaption).toHaveBeenCalled())
+    const call = client.mediaCaption.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.subprojectId).toBe('sub-1')
+    expect(call.text).toBe('Заголовок')
+    expect(typeof call.idempotencyKey).toBe('string')
+    expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('routes a video-delete create to the video-delete method, not caption or any legacy route', async () => {
+    const client = clientForCreate()
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('Тип операции'), { target: { value: 'video_delete' } })
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Ссылка на файл в хранилище'), { target: { value: 'storage://x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(client.mediaVideoDelete).toHaveBeenCalled())
+    expect(client.mediaCaption).not.toHaveBeenCalled()
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('re-reads the registry after a successful create instead of inventing a row locally', async () => {
+    const client = clientForCreate()
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a genuinely failed create (provider_unavailable) honestly, never a false success, and still re-reads', async () => {
+    const client = clientForCreate({
+      mediaCaption: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'provider_unavailable' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('provider_unavailable')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a duplicate (409) create outcome as informational, not as a hard failure', async () => {
+    const client = clientForCreate({
+      mediaCaption: vi.fn().mockResolvedValue(envelope(DataState.PARTIAL, { reason: 'duplicate_job' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="duplicate"]')).toBeTruthy())
+    expect(container.querySelector('[data-outcome="failed"]')).toBeNull()
+  })
+
+  it('never sends a create request when the required field for the selected type is missing', async () => {
+    const client = clientForCreate()
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(client.mediaCaption).not.toHaveBeenCalled()
+  })
+
+  it('does not read the registry, render a create form, or issue any request when there is no project scope', async () => {
+    const client = clientWith({
+      session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.mediaOperations).not.toHaveBeenCalled()
+    expect(container.querySelector('form')).toBeNull()
+  })
+
+  it('shows an honest empty registry from a real read, not a fabricated list', async () => {
+    const client = clientWith({
+      session: SCOPED_SESSION,
+      mediaOperations: envelope(DataState.EMPTY, { reason: 'media_registry_empty' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalled())
+    expect(container.querySelector('.v4-state--empty')).toBeTruthy()
+    expect(screen.getByText('media_registry_empty')).toBeTruthy()
+  })
+
+  it('does not send a second create request if the operator submits again before the first one resolves', async () => {
+    let resolveCaption
+    const captionPromise = new Promise(resolve => {
+      resolveCaption = resolve
+    })
+    const client = clientForCreate({ mediaCaption: vi.fn().mockReturnValue(captionPromise) })
+    render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    const submit = screen.getByRole('button', { name: 'Создать операцию' })
+    fireEvent.click(submit)
+
+    await waitFor(() => expect(submit.disabled).toBe(true))
+    // Click again and submit the form directly -- neither should reach the
+    // dispatch a second time while the first request is still in flight.
+    fireEvent.click(submit)
+    fireEvent.submit(submit.closest('form'))
+    expect(client.mediaCaption).toHaveBeenCalledTimes(1)
+
+    resolveCaption(envelope(DataState.READY, { data: { operation_id: 'op-real-1' } }))
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a genuine failure from a thrown transport error honestly, using its error code as the reason', async () => {
+    const client = clientForCreate({
+      mediaCaption: vi.fn().mockRejectedValue({ code: 'network_error' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('network_error')
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('moves focus to the outcome message after a real async create round-trip resolves', async () => {
+    const client = clientForCreate()
+    const { container } = render(<V4Root client={client} initialSection="media" />)
+    await waitFor(() => expect(client.mediaOperations).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('ID подпроекта'), { target: { value: 'sub-1' } })
+    fireEvent.change(screen.getByLabelText('Текст'), { target: { value: 'Заголовок' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать операцию' }))
+
+    await waitFor(() => expect(container.querySelector('[data-outcome="succeeded"]')).toBeTruthy())
+    expect(document.activeElement).toBe(container.querySelector('[data-outcome="succeeded"]'))
   })
 })
