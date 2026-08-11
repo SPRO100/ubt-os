@@ -26,6 +26,8 @@ from ubt_os.api.orchestrator_contracts import (
     ThreadDetailResponse,
     ThreadKind,
     ThreadResponse,
+    ProjectActionDecisionRequest,
+    ProjectActionDecisionResponse,
 )
 from ubt_os.services.orchestrator_authorization import (
     require_action_decision_role,
@@ -58,6 +60,10 @@ mutation_router = APIRouter(
 
 def _resource_id(kind: str, parent: UUID, actor: str, key: str) -> UUID:
     return uuid5(_CONTROL_NAMESPACE, f"{kind}\0{parent}\0{actor}\0{key}")
+
+
+def _project_decision_id(action_id: UUID, actor: str, key: str) -> UUID:
+    return uuid5(_CONTROL_NAMESPACE, f"{action_id}\0{actor}\0{key}")
 
 
 async def _role(
@@ -438,6 +444,141 @@ async def reject_action(
 ) -> ActionResponse:
     return await _decide(
         workspace_id=workspace_id,
+        action_id=action_id,
+        decision="rejected",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
+async def _decide_project_action(
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    decision: Literal["approved", "revised", "rejected"],
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: str,
+    user: AuthenticatedUser,
+) -> ProjectActionDecisionResponse:
+    role = await _role(request, user, workspace_id)
+    decision_id = _project_decision_id(action_id, user.id, key)
+
+    async def execute() -> dict[str, Any]:
+        # Keep scope and role checks inside the idempotent operation. A retry
+        # with the same key is served by Redis before this block; a retry
+        # after Redis eviction must continue to the durable RPC replay path.
+        action = await request.app.state.orchestrator_control_store.get_action(
+            action_id=action_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            trace_id=trace_id_for(request),
+        )
+        require_action_decision_role(role, action)
+        # The RPC owns the authoritative status/replay check under FOR
+        # UPDATE. Do not reject here: after Redis TTL/eviction a durable
+        # replay must reach the RPC even though the proposal is no longer
+        # needs_approval.
+        return await request.app.state.orchestrator_control_store.decide_project_scoped_action(
+            decision_id=decision_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            action_id=action_id,
+            auth_user_id=user.id,
+            decision=decision,
+            reason=body.reason,
+            expected_status=body.expected_status,
+            trace_id=trace_id_for(request),
+        )
+
+    result = await _mutate(
+        request=request,
+        user=user,
+        workspace_id=workspace_id,
+        key=key,
+        operation_name=f"project-action-{decision}",
+        payload={
+            "project_id": str(project_id),
+            "action_id": str(action_id),
+            "decision": decision,
+            **body.model_dump(mode="json"),
+        },
+        resource_type="project-action-decision",
+        resource_id=action_id,
+        operation=execute,
+    )
+    return ProjectActionDecisionResponse.model_validate(result)
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/approve",
+    response_model=ProjectActionDecisionResponse,
+)
+async def approve_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        action_id=action_id,
+        decision="approved",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/revise",
+    response_model=ProjectActionDecisionResponse,
+)
+async def revise_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        action_id=action_id,
+        decision="revised",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/reject",
+    response_model=ProjectActionDecisionResponse,
+)
+async def reject_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
         action_id=action_id,
         decision="rejected",
         body=body,

@@ -47,6 +47,7 @@ class ActionStatus(StrEnum):
     BLOCKED = "blocked"
     REJECTED = "rejected"
     CANCELLED = "cancelled"
+    REVISION_REQUESTED = "revision_requested"
 
 
 C1_ACTION_TYPES = frozenset(
@@ -525,6 +526,30 @@ class ApprovalDecisionRequest(ControlModel):
     @classmethod
     def normalize_reason(cls, value: str) -> str:
         return value.strip()
+
+
+class ProjectActionDecisionRequest(ControlModel):
+    """Decision-only input for a project-scoped Today action."""
+
+    expected_status: Literal["needs_approval"] = "needs_approval"
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        return value.strip()
+
+
+class ProjectActionDecisionResponse(ControlModel):
+    action_id: UUID
+    workspace_id: UUID
+    project_id: UUID
+    status: Literal["approved", "rejected", "revision_requested"]
+    previous_status: Literal["needs_approval"]
+    decided_by_auth_user_id: UUID
+    decided_at: datetime
+    reason: str
+    replayed: bool
 
 
 class PauseRequest(ControlModel):
