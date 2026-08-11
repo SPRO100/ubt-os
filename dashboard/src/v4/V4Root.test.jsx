@@ -826,3 +826,190 @@ describe('project today read (recommendation / risk alerts / decision audit)', (
     expect(container.querySelector('[data-reason="alerts_source_unavailable"]')).toBeTruthy()
   })
 })
+
+describe('deciding the Today recommendation (project-scoped decision-only contract, PR #141/#142)', () => {
+  const recommendationItem = {
+    action_id: 'rec-action-1',
+    action_type: 'publication.publish',
+    intent: 'Опубликовать вечерний ролик',
+    status: 'needs_approval',
+    risk_score: 42,
+  }
+
+  function todayWithRecommendation(overrides = {}) {
+    return envelope(DataState.READY, {
+      data: {
+        recommendation: { item: { ...recommendationItem, ...overrides } },
+        risk_alerts: { items: [] },
+        decision_audit: { items: [] },
+      },
+    })
+  }
+
+  function decisionResult(status, extra = {}) {
+    return {
+      action_id: 'rec-action-1',
+      workspace_id: 'w-1',
+      project_id: 'p-1',
+      status,
+      previous_status: 'needs_approval',
+      decided_by_auth_user_id: 'user-1',
+      decided_at: '2026-08-11T09:00:00Z',
+      reason: 'reason',
+      replayed: false,
+      ...extra,
+    }
+  }
+
+  function clientForRecommendationDecision({ decideResult = null, projectToday = null } = {}) {
+    return {
+      session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
+      projection: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { paused: false, awaiting_decision: [], settled: [], permissions: [] } }),
+      ),
+      integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
+      thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
+      reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
+      calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
+      profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectToday: projectToday || vi.fn().mockResolvedValue(todayWithRecommendation()),
+      // The legacy control-surfaces transport -- every test in this block
+      // asserts this is never called for a recommendation decision.
+      mutate: vi.fn(),
+      decideProjectAction: vi.fn().mockResolvedValue(decideResult || envelope(DataState.READY, { data: decisionResult('approved') })),
+    }
+  }
+
+  it.each([
+    ['approve', '.v4-decision--approve', 'approved'],
+    ['reject', '.v4-decision--reject', 'rejected'],
+  ])(
+    'sends %s through the decision-only contract with workspace, project, action id and expected_status -- never the legacy route',
+    async (kind, selector, expectedStatus) => {
+      const client = clientForRecommendationDecision({
+        decideResult: envelope(DataState.READY, { data: decisionResult(expectedStatus) }),
+      })
+      const { container } = render(<V4Root client={client} initialSection="today" />)
+      await waitFor(() => expect(container.querySelector(`.v4-recommendation ${selector}`)).toBeTruthy())
+      fireEvent.click(container.querySelector(`.v4-recommendation ${selector}`))
+
+      await waitFor(() => expect(client.decideProjectAction).toHaveBeenCalled())
+      const call = client.decideProjectAction.mock.calls[0][0]
+      expect(call.workspaceId).toBe('w-1')
+      expect(call.projectId).toBe('p-1')
+      expect(call.actionId).toBe('rec-action-1')
+      expect(call.decision).toBe(kind)
+      expect(call.reason).toBeTruthy()
+      expect(client.mutate).not.toHaveBeenCalled()
+    },
+  )
+
+  it('sends revise as revision_requested with the operator-typed note as the reason, never a fabricated replacement payload', async () => {
+    const client = clientForRecommendationDecision({
+      decideResult: envelope(DataState.READY, { data: decisionResult('revision_requested') }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision--revise')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--revise'))
+
+    const input = screen.getByLabelText('Что изменить в рекомендации')
+    fireEvent.change(input, { target: { value: 'Уточнить бюджет кампании' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуть на доработку' }))
+
+    await waitFor(() => expect(client.decideProjectAction).toHaveBeenCalled())
+    const call = client.decideProjectAction.mock.calls[0][0]
+    expect(call.decision).toBe('revise')
+    expect(call.reason).toBe('Уточнить бюджет кампании')
+    expect(Object.keys(call).sort()).toEqual(
+      ['actionId', 'decision', 'idempotencyKey', 'projectId', 'reason', 'workspaceId'].sort(),
+    )
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('does not show success or change the card before the server responds', async () => {
+    let resolveDecision
+    const client = clientForRecommendationDecision()
+    client.decideProjectAction = vi.fn().mockReturnValue(new Promise(resolve => { resolveDecision = resolve }))
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+    await waitFor(() => expect(client.decideProjectAction).toHaveBeenCalled())
+
+    // In flight: no failure message, and the control disables itself rather
+    // than the card flipping to an approved look ahead of the response.
+    expect(container.querySelector('[data-decision="failed"]')).toBeNull()
+    expect(container.querySelector('.v4-recommendation .v4-decision--approve').disabled).toBe(true)
+    expect(screen.getByText('Опубликовать вечерний ролик')).toBeTruthy()
+
+    resolveDecision(envelope(DataState.READY, { data: decisionResult('approved') }))
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalledTimes(2))
+  })
+
+  it('reuses the same idempotency key on a genuine repeat click, and treats a replayed response as success, not an error', async () => {
+    const client = clientForRecommendationDecision()
+    client.decideProjectAction = vi
+      .fn()
+      .mockResolvedValueOnce(envelope(DataState.READY, { data: decisionResult('approved', { replayed: false }) }))
+      .mockResolvedValueOnce(envelope(DataState.READY, { data: decisionResult('approved', { replayed: true }) }))
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision--approve')).toBeTruthy())
+
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+    await waitFor(() => expect(client.decideProjectAction).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision--approve').disabled).toBe(false))
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+    await waitFor(() => expect(client.decideProjectAction).toHaveBeenCalledTimes(2))
+
+    const [first, second] = client.decideProjectAction.mock.calls.map(call => call[0].idempotencyKey)
+    expect(first).toBe(second)
+    expect(container.querySelector('[data-decision="failed"]')).toBeNull()
+  })
+
+  it('shows an honest failed state on a 409 stale/already-decided response, and refreshes the Today read so status catches up', async () => {
+    const client = clientForRecommendationDecision({
+      decideResult: envelope(DataState.PARTIAL, { reason: 'action_status_changed' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalledTimes(1))
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+
+    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('action_status_changed')
+    // A stale decision still triggers the same unconditional reload as a
+    // successful one -- the next real Today read, not a local guess, is what
+    // corrects the card.
+    await waitFor(() => expect(client.projectToday).toHaveBeenCalledTimes(2))
+  })
+
+  it('preserves the recommendation on a 401/403/404 access error rather than showing a false success', async () => {
+    const client = clientForRecommendationDecision({
+      decideResult: envelope(DataState.UNAVAILABLE, { reason: 'workspace_role_forbidden' }),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision--approve')).toBeTruthy())
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+
+    await waitFor(() => expect(container.querySelector('[data-decision="failed"]')).toBeTruthy())
+    expect(container.textContent).toContain('workspace_role_forbidden')
+    // The recommendation itself is never dropped just because the decision
+    // on it was refused -- a refused decision is not a refused read.
+    expect(screen.getByText('Опубликовать вечерний ролик')).toBeTruthy()
+  })
+
+  it('disables every recommendation decision once the action is no longer needs_approval', async () => {
+    const client = clientForRecommendationDecision({
+      projectToday: vi.fn().mockResolvedValue(todayWithRecommendation({ status: 'approved' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="today" />)
+    await waitFor(() => expect(container.querySelector('.v4-recommendation .v4-decision')).toBeTruthy())
+    for (const button of container.querySelectorAll('.v4-recommendation .v4-decision')) {
+      expect(button.disabled).toBe(true)
+    }
+    fireEvent.click(container.querySelector('.v4-recommendation .v4-decision--approve'))
+    expect(client.decideProjectAction).not.toHaveBeenCalled()
+  })
+})

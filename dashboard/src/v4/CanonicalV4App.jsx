@@ -28,6 +28,7 @@ export default function CanonicalV4App({
   data = {},
   handlers = {},
   decision = null,
+  recommendationDecision = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -63,6 +64,8 @@ export default function CanonicalV4App({
             <Today
               thread={pick('thread')}
               recommendation={pick('recommendation')}
+              recommendationAction={data.recommendationAction || null}
+              recommendationDecision={recommendationDecision}
               attention={pick('attention')}
               alerts={pick('alerts')}
               kpi={pick('kpi')}
@@ -73,6 +76,9 @@ export default function CanonicalV4App({
               onApprove={handlers.onApprove || null}
               onRevise={handlers.onRevise || null}
               onReject={handlers.onReject || null}
+              onApproveRecommendation={handlers.onApproveRecommendation || null}
+              onReviseRecommendation={handlers.onReviseRecommendation || null}
+              onRejectRecommendation={handlers.onRejectRecommendation || null}
             />
           ) : null}
 
