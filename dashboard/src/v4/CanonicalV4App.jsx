@@ -1,7 +1,7 @@
 /**
  * Dashboard V4 composition.
  *
- * Nine canonical sections behind one shell. Every section receives typed
+ * Ten canonical sections behind one shell. Every section receives typed
  * envelopes and renders its own honest states; this file only decides which
  * section is on screen and hands each one what it was given.
  *
@@ -15,6 +15,7 @@ import Today from './sections/Today'
 import StrategyLab from './sections/StrategyLab'
 import Approvals from './sections/Approvals'
 import ContentPipeline from './sections/ContentPipeline'
+import MediaOperations from './sections/MediaOperations'
 import AccountFleet from './sections/AccountFleet'
 import ProjectBrain from './sections/ProjectBrain'
 import ProfitCenter from './sections/ProfitCenter'
@@ -29,6 +30,7 @@ export default function CanonicalV4App({
   handlers = {},
   decision = null,
   recommendationDecision = null,
+  createMediaOperationOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -109,6 +111,14 @@ export default function CanonicalV4App({
 
           {section === 'content' ? (
             <ContentPipeline pipeline={pick('pipeline')} calendar={pick('calendar')} />
+          ) : null}
+
+          {section === 'media' ? (
+            <MediaOperations
+              operations={pick('mediaOperations')}
+              onCreate={handlers.onCreateMediaOperation || null}
+              createOutcome={createMediaOperationOutcome}
+            />
           ) : null}
 
           {section === 'accounts' ? (

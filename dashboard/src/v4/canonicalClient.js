@@ -62,6 +62,14 @@ const ROUTES = Object.freeze({
   // pre-canonical media route.
   media: (workspaceId, projectId, action) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/media/${action}`,
+  // The durable media operations registry (PR #151) -- read-only, project
+  // scoped, distinct from the `/media/*` dispatch routes above.
+  mediaOperations: (workspaceId, projectId, limit) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/media-operations` +
+    `?limit=${encodeURIComponent(limit)}`,
+  mediaOperation: (workspaceId, projectId, operationId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/media-operations/${encodeURIComponent(operationId)}`,
 })
 
 export class CanonicalClientError extends Error {
@@ -578,6 +586,61 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         signal,
         body: { subproject_id: subprojectId, storage_refs: storageRefs },
       })
+    },
+
+    /**
+     * List one project's media operations from the durable registry
+     * (`MediaOperationStore`/`media-operations`, PR #151) -- a read, and a
+     * different route family from the six dispatch methods above (never
+     * `/media/*`). Unlike a dispatch failure, the server itself never
+     * returns a non-2xx status for a registry read failure here: it reports
+     * `status: "unavailable"` in a 200 body instead
+     * (`list_media_operations` in `routers/media.py`), so this client mirrors
+     * that -- `unavailable` is read from the body, not inferred from HTTP
+     * status. `partial` means the registry capped the list at `limit`; the
+     * items already returned are real and are still handed back, never
+     * dropped.
+     */
+    async mediaOperations({ workspaceId, projectId, limit = 100, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'media operations list requires workspace and project scope')
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new CanonicalClientError('invalid_request', 'media operations limit must be an integer between 1 and 100')
+      }
+      const result = await request(ROUTES.mediaOperations(workspaceId, projectId, limit), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      if (body.status === 'unavailable') {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: body.unavailable_reason || 'media_registry_unavailable',
+          traceId: result.traceId,
+        })
+      }
+      const state = body.status === 'partial' ? DataState.PARTIAL : body.status === 'empty' ? DataState.EMPTY : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        data: { items: body.items || [], freshness: body.freshness || null },
+      })
+    },
+
+    /**
+     * Read one media operation's full detail, including its attempt history
+     * -- the same registry the list above reads, scoped to one
+     * `operation_id`. Refused the same way as every other single-resource
+     * read: `unavailable` for a registry failure (503), `empty` for a
+     * genuinely missing or cross-project id (404, `media_operation_not_found`
+     * -- `get_media_operation` returns the identical 404 whether the
+     * operation never existed or belongs to a different project, so this
+     * client cannot and does not distinguish the two either).
+     */
+    async mediaOperation({ workspaceId, projectId, operationId, signal = null }) {
+      if (!workspaceId || !projectId || !operationId) {
+        throw new CanonicalClientError('invalid_request', 'media operation detail requires workspace, project and operation scope')
+      }
+      const result = await request(ROUTES.mediaOperation(workspaceId, projectId, operationId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
     },
 
     /**

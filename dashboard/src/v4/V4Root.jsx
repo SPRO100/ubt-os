@@ -266,6 +266,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
   const [projectToday, setProjectToday] = useState(null)
+  const [mediaOperationsResult, setMediaOperationsResult] = useState(null)
   const [knowledgeSearch, setKnowledgeSearch] = useState(null)
   const [thread, setThread] = useState(null)
   const [threadReload, setThreadReload] = useState(0)
@@ -277,6 +278,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // attention decision show its error on the recommendation card, or the
   // reverse.
   const [recommendationDecision, setRecommendationDecision] = useState(null)
+  // Also kept separate: creating a media operation is its own transport
+  // contract (`canonicalClient.js`'s six `media*` methods, never `mutate()`),
+  // and a refused/duplicate create must show on the Media Operations form,
+  // never bleed into an unrelated decision's own outcome banner.
+  const [createMediaOperationOutcome, setCreateMediaOperationOutcome] = useState(null)
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
@@ -307,6 +313,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setCalendar(unscoped)
       setProfitCenter(unscoped)
       setProjectToday(unscoped)
+      setMediaOperationsResult(unscoped)
       return undefined
     }
     const controller = new AbortController()
@@ -379,6 +386,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setProjectToday(envelope(DataState.ERROR, { reason: 'project_today_failed' }))
+      })
+
+    canonical
+      .mediaOperations({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setMediaOperationsResult(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setMediaOperationsResult(envelope(DataState.ERROR, { reason: 'media_operations_failed' }))
       })
     return () => {
       active = false
@@ -477,6 +494,65 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
           state: 'failed',
           actionId,
           reason: (error && error.code) || 'decision_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
+  /**
+   * Create one canonical media operation (caption/TTS/stock video/uniqualize/
+   * delete/cleanup-expired -- `canonicalClient.js`'s six `media*` methods,
+   * PR #150's transport for PR #147/#151's contract), then re-read the
+   * registry rather than inventing a row locally: the server assigns the
+   * real `operation_id` and decides whether the provider accepted it, so
+   * nothing here shows a video, a preview, or a "done" status ahead of that.
+   *
+   * `MediaOperations.jsx` already built a payload shaped exactly like each
+   * method's own argument object (`subprojectId`, `text`, `blueprintId`,
+   * `source`, ...); this only adds the server-supplied scope and a fresh
+   * idempotency key -- unlike `decideRecommendation`'s deterministic key, a
+   * create is a genuinely new operation on every submission (the form
+   * disables its own submit button while busy, so an accidental double
+   * dispatch is already prevented at the control, not by key reuse here).
+   *
+   * A 409 (`duplicate_job`, mapped to `DataState.PARTIAL` by
+   * `canonicalClient.js`) is real prior work, not a failure -- shown as its
+   * own `duplicate` outcome, distinct from both success and a hard failure.
+   * `provider_unavailable`, access/not-found and validation failures all
+   * still land in `failed`, carrying the server's own reason verbatim.
+   */
+  const createMediaOperation = useMemo(() => {
+    if (!scope) return null
+    const dispatch = {
+      caption: args => canonical.mediaCaption(args),
+      tts: args => canonical.mediaTts(args),
+      video_stock: args => canonical.mediaVideoStock(args),
+      video_uniqualize: args => canonical.mediaVideoUniqualize(args),
+      video_delete: args => canonical.mediaVideoDelete(args),
+      video_cleanup_expired: args => canonical.mediaVideoCleanupExpired(args),
+    }
+    return async (type, payload) => {
+      const send = dispatch[type]
+      if (!send || !payload) return
+      setCreateMediaOperationOutcome({ state: 'sending' })
+      try {
+        const result = await send({
+          ...scope,
+          ...payload,
+          idempotencyKey: `media-${type}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setCreateMediaOperationOutcome({ state: 'succeeded', operationId: result.data && result.data.operation_id })
+        } else if (result.state === DataState.PARTIAL) {
+          setCreateMediaOperationOutcome({ state: 'duplicate', reason: result.reason || 'duplicate_job' })
+        } else {
+          setCreateMediaOperationOutcome({ state: 'failed', reason: result.reason || 'media_operation_failed' })
+        }
+      } catch (error) {
+        setCreateMediaOperationOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'media_operation_failed',
         })
       }
       setReload(value => value + 1)
@@ -753,6 +829,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         projectToday && projectToday.state === DataState.READY
           ? todayRecommendationAction(projectToday.data.recommendation)
           : null,
+      // Already a fully-shaped envelope from `canonical.mediaOperations()`
+      // (ready/empty/partial/unavailable all resolved there against the
+      // registry's own `status` field) -- no further transform needed here.
+      mediaOperations: mediaOperationsResult || NOT_YET_SERVED,
     }
   }, [
     session,
@@ -766,6 +846,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     calendar,
     profitCenter,
     projectToday,
+    mediaOperationsResult,
     knowledgeSearch,
     thread,
     threadKind,
@@ -782,6 +863,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         onRejectRecommendation: item => decideRecommendation('reject', item && item.action_id),
       }
     }
+    if (createMediaOperation) base = { ...base, onCreateMediaOperation: createMediaOperation }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -792,7 +874,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       onReject: item => decide('reject', item),
       onRequestReport: requestReport,
     }
-  }, [decide, decideRecommendation, requestReport, searchKnowledge, sendMessage])
+  }, [createMediaOperation, decide, decideRecommendation, requestReport, searchKnowledge, sendMessage])
 
   return (
     <CanonicalV4App
@@ -800,6 +882,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       handlers={handlers}
       decision={decision}
       recommendationDecision={recommendationDecision}
+      createMediaOperationOutcome={createMediaOperationOutcome}
       initialSection={initialSection}
     />
   )

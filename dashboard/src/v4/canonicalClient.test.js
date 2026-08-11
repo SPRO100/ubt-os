@@ -1058,3 +1058,177 @@ describe('canonical media dispatch (caption/TTS/stock video/uniqualize/delete/cl
     })
   })
 })
+
+describe('media operations registry: list (PR #151 contract)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  function operationItem(overrides = {}) {
+    return {
+      operation_id: 'op-1',
+      operation_type: 'caption',
+      status: 'succeeded',
+      workspace_id: 'workspace-1',
+      project_id: 'project-1',
+      subproject_id: 'sub-1',
+      idempotency_key: 'media-key-1',
+      provider: null,
+      result: { text_ref: 'ref' },
+      error: null,
+      lineage: null,
+      audit: { actor_id: 'user-1', occurred_at: '2026-08-11T00:00:00Z', source: 'media_operations.created_by', security_event_linked: false },
+      attempts_count: 1,
+      attempts: [],
+      created_at: '2026-08-11T00:00:00Z',
+      updated_at: '2026-08-11T00:05:00Z',
+      completed_at: '2026-08-11T00:05:00Z',
+      ...overrides,
+    }
+  }
+
+  it('escapes both identifiers and sends the limit as a query parameter', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', workspace_id: 'workspace-1', project_id: 'project-1', items: [], freshness: { complete: true } }),
+    )
+    await createCanonicalClient({ fetchImpl }).mediaOperations({ workspaceId: 'a/../b', projectId: 'p&x', limit: 10 })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/media-operations?limit=10')
+  })
+
+  it('never reaches a legacy or dispatch route -- exactly one GET to media-operations', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', workspace_id: 'workspace-1', project_id: 'project-1', items: [], freshness: { complete: true } }),
+    )
+    await createCanonicalClient({ fetchImpl }).mediaOperations(SCOPE)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toContain('/media-operations')
+    expect(url).not.toContain('/media/')
+    expect(url).not.toContain('control-surfaces')
+    expect(init.method === 'GET' || init.method === undefined).toBe(true)
+    expect(init.credentials).toBe('same-origin')
+    expect(Object.keys(init.headers)).not.toContain('Authorization')
+  })
+
+  it('requires workspace and project scope without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.mediaOperations({ workspaceId: '', projectId: 'project-1' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects a limit outside the server-declared 1-100 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.mediaOperations({ ...SCOPE, limit: 0 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.mediaOperations({ ...SCOPE, limit: 101 })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a genuinely empty project as empty, with no items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', workspace_id: 'workspace-1', project_id: 'project-1', items: [], freshness: { complete: true } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperations(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.data.items).toEqual([])
+  })
+
+  it('passes real operations through untouched on ready, including attempts', async () => {
+    const item = operationItem({ attempts_count: 2, attempts: [{ attempt_id: 'a1', attempt_no: 1, status: 'failed', started_at: 't1', ended_at: 't2', error_code: 'provider_unavailable', error_summary: 'down' }] })
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'ready', workspace_id: 'workspace-1', project_id: 'project-1', items: [item], freshness: { complete: true } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperations(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.items).toHaveLength(1)
+    expect(result.data.items[0].attempts_count).toBe(2)
+    expect(result.data.items[0].attempts[0].status).toBe('failed')
+  })
+
+  it('reports a capped list as partial, still carrying the returned items', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        status: 'partial', workspace_id: 'workspace-1', project_id: 'project-1',
+        items: [operationItem()], freshness: { complete: false, limit: 1 },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperations({ ...SCOPE, limit: 1 })
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.data.items).toHaveLength(1)
+    expect(result.data.freshness).toEqual({ complete: false, limit: 1 })
+  })
+
+  it('reports a registry failure as unavailable from the 200 body, not as a false empty result', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        status: 'unavailable', workspace_id: 'workspace-1', project_id: 'project-1',
+        items: [], unavailable_reason: 'media_registry_unavailable', freshness: { complete: false },
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperations(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('media_registry_unavailable')
+  })
+
+  it('reports a denied read (403) as unavailable via the normal HTTP-status path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_write_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperations(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_write_denied')
+  })
+})
+
+describe('media operations registry: detail (PR #151 contract)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', operationId: 'op-1' }
+
+  it('escapes all three identifiers in the detail route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { operation_id: 'op-1', operation_type: 'caption', status: 'succeeded', workspace_id: 'w', project_id: 'p', subproject_id: 's', idempotency_key: 'k', audit: {}, attempts_count: 0, attempts: [], created_at: 't', updated_at: 't' }))
+    await createCanonicalClient({ fetchImpl }).mediaOperation({ workspaceId: 'a/../b', projectId: 'p&x', operationId: 'op/1' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/media-operations/op%2F1')
+  })
+
+  it('never reaches a legacy or dispatch route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { operation_id: 'op-1', operation_type: 'caption', status: 'succeeded', workspace_id: 'w', project_id: 'p', subproject_id: 's', idempotency_key: 'k', audit: {}, attempts_count: 0, attempts: [], created_at: 't', updated_at: 't' }))
+    await createCanonicalClient({ fetchImpl }).mediaOperation(SCOPE)
+    const [url] = fetchImpl.mock.calls[0]
+    expect(url).toContain('/media-operations/')
+    expect(url).not.toContain('/media/')
+    expect(url).not.toContain('control-surfaces')
+  })
+
+  it('requires workspace, project and operation scope without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.mediaOperation({ ...SCOPE, operationId: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('passes a real operation detail through untouched, including its attempts', async () => {
+    const body = {
+      operation_id: 'op-1', operation_type: 'caption', status: 'succeeded',
+      workspace_id: 'workspace-1', project_id: 'project-1', subproject_id: 'sub-1', idempotency_key: 'media-key-1',
+      audit: { actor_id: 'user-1', occurred_at: 't', source: 'x', security_event_linked: false },
+      attempts_count: 1,
+      attempts: [{ attempt_id: 'a1', attempt_no: 1, status: 'succeeded', started_at: 't1', ended_at: 't2', error_code: null, error_summary: null }],
+      created_at: 't', updated_at: 't', completed_at: 't',
+    }
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, body))
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperation(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.attempts_count).toBe(1)
+    expect(result.data.attempts[0].attempt_id).toBe('a1')
+  })
+
+  it('reports a genuinely missing or cross-project operation (404) as empty', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'media_operation_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperation(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.reason).toBe('media_operation_not_found')
+  })
+
+  it('reports a registry failure (503) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(503, { error: { code: 'media_registry_unavailable' } }))
+    const result = await createCanonicalClient({ fetchImpl }).mediaOperation(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('media_registry_unavailable')
+  })
+})
