@@ -220,8 +220,8 @@ def test_no_session_and_flag_off_fail_closed() -> None:
 def test_editor_and_viewer_cannot_make_final_decisions() -> None:
     editor, _ = _client(role="editor")
     viewer, _ = _client(role="viewer")
-    assert editor.post(_path(), headers=_headers("editor"), json={"reason": "x"}).status_code == 403
-    assert viewer.post(_path(), headers=_headers("viewer"), json={"reason": "x"}).status_code == 403
+    assert editor.post(_path(), headers=_headers("editor-1"), json={"reason": "x"}).status_code == 403
+    assert viewer.post(_path(), headers=_headers("viewer-1"), json={"reason": "x"}).status_code == 403
 
 
 def test_replay_is_marked_and_does_not_create_second_audit() -> None:
@@ -272,7 +272,7 @@ def test_same_key_with_different_body_is_conflict() -> None:
 
 def test_response_shape_and_audit_actor_are_durable_contract_fields() -> None:
     client, _ = _client()
-    response = client.post(_path(verb="revise"), headers=_headers("audit-1"), json={"reason": "clarify budget"})
+    response = client.post(_path(verb="revise"), headers=_headers("audit-01"), json={"reason": "clarify budget"})
     payload = response.json()
     assert set(payload) == {
         "action_id", "workspace_id", "project_id", "status", "previous_status",
@@ -284,6 +284,6 @@ def test_response_shape_and_audit_actor_are_durable_contract_fields() -> None:
 
 def test_project_today_re_read_can_consume_new_status_without_execution() -> None:
     client, control = _client()
-    response = client.post(_path(verb="approve"), headers=_headers("today-1"), json={"reason": "record only"})
+    response = client.post(_path(verb="approve"), headers=_headers("today-01"), json={"reason": "record only"})
     assert response.json()["status"] == control.status == "approved"
     assert control.jobs == 0
