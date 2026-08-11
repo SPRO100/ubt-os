@@ -112,6 +112,32 @@ def test_evidence_preserves_provenance_and_scope() -> None:
     assert any(item.provenance.get("content_hash") == "a" * 64 for item in result)
 
 
+def test_expired_claim_evidence_is_not_reported_as_verified() -> None:
+    result = Phase8Store._today_evidence(  # type: ignore[attr-defined]
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        snapshot_rows=[],
+        claim_rows=[
+            {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "workspace_id": str(WORKSPACE),
+                "project_id": str(PROJECT),
+                "source_type": "analytics",
+                "source_reference": "report://project/expired",
+                "content_hash": "b" * 64,
+                "created_at": NOW.isoformat(),
+                "status": "expired",
+            }
+        ],
+        brain_rows=[],
+        source_available=True,
+    )
+
+    assert isinstance(result, tuple)
+    assert result[0].status == "conflicted"
+    assert result[0].reason == "source_not_active"
+
+
 def test_evidence_does_not_leak_rows_from_another_project() -> None:
     result = Phase8Store._today_evidence(  # type: ignore[attr-defined]
         workspace_id=WORKSPACE,
