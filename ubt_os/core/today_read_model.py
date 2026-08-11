@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ubt_os.core.alerts_core import Alert
@@ -56,6 +57,53 @@ class TodayDecisionEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class TodayKpiMoney:
+    """One currency lane preserving the source scale as integer units."""
+
+    currency: str
+    revenue_minor: int
+    cost_minor: int
+    net_minor: int
+    scale: int
+    source_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class TodayKpi:
+    workspace_id: str
+    project_id: str
+    period_start: datetime
+    period_end: datetime
+    timezone: str
+    status: str
+    metrics: dict[str, int | float | None]
+    money_by_currency: tuple[TodayKpiMoney, ...]
+    captured_at: datetime
+    latest_source_at: datetime | None
+    freshness: str
+    completeness: str
+    missing_sources: tuple[str, ...]
+    unavailable_reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TodayEvidenceItem:
+    evidence_id: str
+    source_kind: str
+    source_id: str
+    source_field: str
+    workspace_id: str
+    project_id: str
+    provenance: dict[str, Any]
+    occurred_at: datetime | None
+    captured_at: datetime
+    freshness: str
+    completeness: str
+    status: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TodayReadModel:
     workspace_id: str
     project_id: str
@@ -65,8 +113,8 @@ class TodayReadModel:
     risk_alerts_unavailable: TodayUnavailable | None
     decision_audit: tuple[TodayDecisionEvent, ...]
     decision_audit_unavailable: TodayUnavailable | None
-    kpi: TodayUnavailable
-    evidence: TodayUnavailable
+    kpi: TodayKpi | TodayUnavailable
+    evidence: tuple[TodayEvidenceItem, ...] | TodayUnavailable
 
 
 def _scoped(row: Mapping[str, Any], *, workspace_id: str, project_id: str) -> bool:
@@ -77,6 +125,24 @@ def _as_datetime(value: Any) -> datetime | None:
     if not isinstance(value, datetime):
         return None
     return value if value.tzinfo is not None and value.utcoffset() is not None else None
+
+
+def decimal_to_minor(value: Any, *, scale: int = 6) -> int | None:
+    """Convert an explicitly six-decimal Core amount without rounding."""
+    try:
+        amount = Decimal(str(value))
+        scaled = amount * (Decimal(10) ** scale)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if scaled != scaled.to_integral_value():
+        return None
+    return int(scaled)
+
+
+def _freshness(captured_at: datetime, *, now: datetime | None = None) -> str:
+    anchor = now or datetime.now(UTC)
+    age = anchor - captured_at.astimezone(UTC)
+    return "stale" if age.total_seconds() > 86_400 else "fresh"
 
 
 def _select_recommendation(
@@ -199,7 +265,6 @@ def build_today_read_model(
         decision_audit_unavailable=(
             None if decision_audit_source_available else TodayUnavailable("decision_audit_source_unavailable")
         ),
-        # No canonical KPI or evidence model exists in this milestone.
         kpi=TodayUnavailable("canonical_kpi_model_unavailable"),
         evidence=TodayUnavailable("canonical_evidence_model_unavailable"),
     )
@@ -208,8 +273,12 @@ def build_today_read_model(
 __all__ = [
     "TodayAlertObservation",
     "TodayDecisionEvent",
+    "TodayEvidenceItem",
+    "TodayKpi",
+    "TodayKpiMoney",
     "TodayReadModel",
     "TodayRecommendation",
     "TodayUnavailable",
     "build_today_read_model",
+    "decimal_to_minor",
 ]

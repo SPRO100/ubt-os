@@ -76,6 +76,74 @@ class TodayDecisionAuditBlock(TodayContractModel):
     unavailable: TodayUnavailableContract | None = None
 
 
+class TodayKpiMoneyContract(TodayContractModel):
+    currency: str = Field(min_length=3, max_length=12, pattern=r"^[A-Z0-9]{3,12}$")
+    revenue_minor: int
+    cost_minor: int
+    net_minor: int
+    scale: int = Field(ge=0, le=18)
+    source_count: int = Field(ge=1)
+
+
+class TodayKpiMetricsContract(TodayContractModel):
+    clicks: int | None = Field(default=None, ge=0)
+    conversions: int | None = Field(default=None, ge=0)
+    attributed_conversions: int | None = Field(default=None, ge=0)
+    attribution_unknown: int | None = Field(default=None, ge=0)
+    pending_conversions: int | None = Field(default=None, ge=0)
+    reversed_conversions: int | None = Field(default=None, ge=0)
+    attribution_coverage: float | None = Field(default=None, ge=0, le=1)
+
+
+class TodayKpiContract(TodayContractModel):
+    state: Literal["ready", "partial"]
+    workspace_id: UUID
+    project_id: UUID
+    period_start: datetime
+    period_end: datetime
+    timezone: str = Field(min_length=1, max_length=80)
+    metrics: TodayKpiMetricsContract
+    money_by_currency: tuple[TodayKpiMoneyContract, ...]
+    captured_at: datetime
+    latest_source_at: datetime | None = None
+    freshness: Literal["fresh", "stale", "unknown"]
+    completeness: Literal["complete", "partial", "unavailable"]
+    missing_sources: tuple[str, ...] = ()
+    unavailable_reasons: tuple[str, ...] = ()
+
+
+class TodayKpiBlock(TodayContractModel):
+    item: TodayKpiContract | None = None
+    unavailable: TodayUnavailableContract | None = None
+
+    @model_validator(mode="after")
+    def require_one_state(self) -> "TodayKpiBlock":
+        if (self.item is None) == (self.unavailable is None):
+            raise ValueError("kpi must be available or unavailable")
+        return self
+
+
+class TodayEvidenceContract(TodayContractModel):
+    evidence_id: UUID
+    source_kind: str = Field(min_length=1, max_length=40)
+    source_id: str = Field(min_length=1, max_length=200)
+    source_field: str = Field(min_length=1, max_length=120)
+    workspace_id: UUID
+    project_id: UUID
+    provenance: dict[str, Any]
+    occurred_at: datetime | None = None
+    captured_at: datetime
+    freshness: Literal["fresh", "stale", "unknown"]
+    completeness: Literal["complete", "partial", "unavailable"]
+    status: Literal["verified", "unverified", "conflicted", "unavailable"]
+    reason: str | None = None
+
+
+class TodayEvidenceBlock(TodayContractModel):
+    items: tuple[TodayEvidenceContract, ...] = ()
+    unavailable: TodayUnavailableContract | None = None
+
+
 class ProjectTodayResponse(TodayContractModel):
     authorized: bool
     workspace_id: UUID
@@ -84,7 +152,7 @@ class ProjectTodayResponse(TodayContractModel):
     recommendation: TodayRecommendationBlock
     risk_alerts: TodayRiskAlertsBlock
     decision_audit: TodayDecisionAuditBlock
-    kpi: TodayUnavailableContract
-    evidence: TodayUnavailableContract
+    kpi: TodayKpiBlock
+    evidence: TodayEvidenceBlock
     error_code: str | None = None
     error_message: str | None = None
