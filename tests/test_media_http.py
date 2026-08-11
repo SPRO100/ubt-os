@@ -91,7 +91,7 @@ class MediaStore:
     async def create(self, *, operation_id: UUID, workspace_id: UUID, project_id: UUID, subproject_id: str,
                      operation_type: str, idempotency_key: str, payload: dict[str, Any], actor_id: str,
                      trace_id: str) -> dict[str, Any]:
-        key = f"{workspace_id}:{operation_type}:{idempotency_key}"
+        key = f"{workspace_id}:{project_id}:{operation_type}:{idempotency_key}"
         existing = next((row for row in self.rows.values() if row["key"] == key), None)
         if existing:
             return {"operation_id": existing["id"], "status": existing["status"], "replayed": True, "attempts_count": existing["attempts_count"]}
@@ -103,7 +103,7 @@ class MediaStore:
         self.rows[row["id"]] = row
         return {"operation_id": row["id"], "status": "queued", "replayed": False, "attempts_count": 0}
 
-    async def transition(self, *, operation_id: UUID, workspace_id: UUID, expected_status: str, next_status: str,
+    async def transition(self, *, operation_id: UUID, workspace_id: UUID, project_id: UUID, expected_status: str, next_status: str,
                          trace_id: str, result: dict[str, Any] | None = None, error_code: str | None = None,
                          error_summary: str | None = None, provider_key: str | None = None,
                          provider_job_id: str | None = None) -> dict[str, Any]:

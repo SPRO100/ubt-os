@@ -20,6 +20,8 @@ class DataClient:
         self.rpc_calls.append((name, arguments))
         if name == "create_media_operation_v1":
             return [{"operation_id": str(OPERATION_ID), "status": "queued", "replayed": False, "attempts_count": 0}]
+        if name == "cleanup_media_operations_v1":
+            return [{"cleanup_media_operations_v1": 2}]
         return [{"operation_id": str(OPERATION_ID), "status": "running", "attempts_count": 1, "updated_at": "2026-01-01T00:00:00Z"}]
 
     async def rows(self, table: str, params: list, *, trace_id: str) -> list[dict]:
@@ -49,6 +51,7 @@ async def test_transition_passes_expected_status_for_optimistic_concurrency() ->
     store = MediaOperationStore(data)
     result = await store.transition(
         operation_id=OPERATION_ID, workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
         expected_status="queued", next_status="running", trace_id="trace-2",
     )
     assert result["status"] == "running"
@@ -63,6 +66,7 @@ async def test_transition_supports_explicit_retry_wait_to_running() -> None:
     store = MediaOperationStore(data)
     result = await store.transition(
         operation_id=OPERATION_ID, workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
         expected_status="retry_wait", next_status="running", trace_id="trace-retry",
     )
     assert result["status"] == "running"
@@ -77,3 +81,12 @@ async def test_get_is_project_scoped_and_reads_attempts_only_after_operation_mat
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, operation_id=OPERATION_ID, trace_id="trace-3"
     ) is None
     assert [call[0] for call in data.rows_calls] == ["media_operations"]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_uses_bounded_archive_rpc() -> None:
+    data = DataClient()
+    store = MediaOperationStore(data)
+    assert await store.cleanup(before="2026-01-01T00:00:00Z", limit=10, trace_id="trace-cleanup") == 2
+    assert data.rpc_calls[0][0] == "cleanup_media_operations_v1"
+    assert data.rpc_calls[0][1]["p_limit"] == 10

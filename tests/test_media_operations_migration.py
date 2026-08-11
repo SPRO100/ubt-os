@@ -37,5 +37,8 @@ def test_media_registry_lifecycle_and_provider_unavailable_are_closed() -> None:
         assert status in migration
     assert "Media operation transition is not allowed" in migration
     assert "Media operation status is stale" in migration
+    assert "p_project_id UUID" in migration
+    assert "cleanup_media_operations_v1" in migration
+    assert "archived_at" in migration
     assert "provider_job_id" in migration
     assert "UNIQUE (workspace_id, project_id, operation_type, idempotency_key)" in migration

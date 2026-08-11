@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from ubt_os.api.dependencies import (
     require_content_v3_enabled,
@@ -70,12 +70,12 @@ router = APIRouter(
 _MEDIA_NAMESPACE = UUID("49fd1192-c6ea-4f89-a7d7-d3870b7f6c86")
 
 
-async def _scope(request: Request, user: AuthenticatedUser, workspace_id: UUID, project_id: UUID) -> None:
+async def _scope(request: Request, user: AuthenticatedUser, workspace_id: UUID, project_id: UUID, *, write: bool = True) -> None:
     await request.app.state.domain_store.require_workspace_role(
         workspace_id=workspace_id,
         auth_user_id=user.id,
         trace_id=trace_id_for(request),
-        write=True,
+        write=write,
     )
     checker = getattr(request.app.state.domain_store, "require_project_scope", None)
     if checker is None:
@@ -143,6 +143,7 @@ async def _dispatch(
     try:
         await store.transition(
             operation_id=operation_id, workspace_id=workspace_id,
+            project_id=project_id,
             expected_status=current_status, next_status="running", trace_id=trace_id_for(request),
         )
     except ApiProblem:
@@ -166,19 +167,29 @@ async def _dispatch(
     except ContentProductionError as exc:
         await _record_terminal(
             store, operation_id, workspace_id, "running", "unavailable", trace_id_for(request),
+            project_id=project_id,
             error_code=str(exc.code), error_summary="Media provider is unavailable",
         )
         raise _safe_content_error(exc) from None
-    except ApiProblem:
+    except ApiProblem as exc:
+        try:
+            await _record_terminal(
+                store, operation_id, workspace_id, "running", "unavailable", trace_id_for(request),
+                project_id=project_id, error_code=exc.code, error_summary="Media operation could not be completed",
+            )
+        except ApiProblem:
+            pass
         raise
     except Exception:
         await _record_terminal(
             store, operation_id, workspace_id, "running", "unavailable", trace_id_for(request),
+            project_id=project_id,
             error_code="provider_unavailable", error_summary="Media provider is unavailable",
         )
         raise ApiProblem(503, "provider_unavailable", "Media provider is unavailable") from None
     await _record_terminal(
-        store, operation_id, workspace_id, "running", "succeeded", trace_id_for(request), result=result,
+        store, operation_id, workspace_id, "running", "succeeded", trace_id_for(request),
+        project_id=project_id, result=result,
     )
     return MediaDispatchResponse(
         operation_id=str(operation_id),
@@ -194,12 +205,13 @@ async def _dispatch(
 
 async def _record_terminal(
     store: MediaOperationStore, operation_id: UUID, workspace_id: UUID, expected_status: str,
-    next_status: str, trace_id: str, *, result: dict[str, Any] | None = None,
+    next_status: str, trace_id: str, *, project_id: UUID, result: dict[str, Any] | None = None,
     error_code: str | None = None, error_summary: str | None = None,
 ) -> None:
     try:
         await store.transition(
             operation_id=operation_id, workspace_id=workspace_id,
+            project_id=project_id,
             expected_status=expected_status, next_status=next_status, trace_id=trace_id,
             result=result, error_code=error_code, error_summary=error_summary,
         )
@@ -238,7 +250,12 @@ def _operation_item(row: dict[str, Any]) -> MediaOperationItem:
         workspace_id=str(row["workspace_id"]), project_id=str(row["project_id"]),
         subproject_id=row["subproject_id"], idempotency_key=row["idempotency_key"], provider=provider,
         result=row.get("result"), error=error, lineage=None,
-        audit={"actor_id": row.get("created_by_id"), "occurred_at": str(row["created_at"])},
+        audit={
+            "actor_id": row.get("created_by_id"),
+            "occurred_at": str(row["created_at"]),
+            "source": "media_operations.created_by",
+            "security_event_linked": False,
+        },
         attempts_count=int(row.get("attempts_count", 0)), attempts=attempts,
         created_at=str(row["created_at"]), updated_at=str(row["updated_at"]),
         completed_at=str(row["completed_at"]) if row.get("completed_at") else None,
@@ -249,11 +266,12 @@ def _operation_item(row: dict[str, Any]) -> MediaOperationItem:
 async def list_media_operations(
     workspace_id: UUID, project_id: UUID, request: Request,
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
 ) -> MediaOperationsResponse:
-    await _scope(request, user, workspace_id, project_id)
+    await _scope(request, user, workspace_id, project_id, write=False)
     try:
         rows = await _operation_store(request).list(
-            workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request),
+            workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request), limit=limit,
         )
     except Exception:
         return MediaOperationsResponse(
@@ -261,9 +279,11 @@ async def list_media_operations(
             unavailable_reason="media_registry_unavailable", freshness={"complete": False},
         )
     items = [_operation_item(row) for row in rows]
+    capped = len(items) >= limit
     return MediaOperationsResponse(
-        status="ready" if items else "empty", workspace_id=str(workspace_id), project_id=str(project_id),
-        items=items, freshness={"complete": True},
+        status="partial" if capped else ("ready" if items else "empty"),
+        workspace_id=str(workspace_id), project_id=str(project_id), items=items,
+        freshness={"complete": not capped, "limit": limit},
     )
 
 
@@ -272,7 +292,7 @@ async def get_media_operation(
     workspace_id: UUID, project_id: UUID, operation_id: UUID, request: Request,
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> MediaOperationItem:
-    await _scope(request, user, workspace_id, project_id)
+    await _scope(request, user, workspace_id, project_id, write=False)
     try:
         row = await _operation_store(request).get(
             workspace_id=workspace_id, project_id=project_id, operation_id=operation_id,
