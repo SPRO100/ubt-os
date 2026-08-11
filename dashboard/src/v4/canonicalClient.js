@@ -83,6 +83,9 @@ const ROUTES = Object.freeze({
   publicationCalendarEditions: (workspaceId, projectId, masterId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
     `/publication-calendar/masters/${encodeURIComponent(masterId)}/editions`,
+  publicationCalendarTransition: (workspaceId, projectId, entryId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/publication-calendar/${encodeURIComponent(entryId)}/transition`,
 })
 
 export class CanonicalClientError extends Error {
@@ -232,6 +235,12 @@ async function mediaDispatch({ fetchImpl, action, workspaceId, projectId, idempo
 
 const MEDIA_ARTIFACT_STAGES = Object.freeze(['master', 'revision', 'platform_variant'])
 const MEDIA_CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/
+
+// The typed contract (`CalendarTransition.target_state`) also lists
+// "published", but PR #158 makes it unconditionally refused server-side
+// (`calendar_platform_receipt_required`) -- it is deliberately absent here so
+// `publicationCalendarTransition` rejects it before a request is even built.
+const CALENDAR_TRANSITION_TARGETS = new Set(['approved', 'scheduled', 'paused', 'failed'])
 
 function requireNonEmptyString(value, code, message) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -847,6 +856,89 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
             desired_local_at: desiredLocalAt,
             timezone,
             dst_fold: dstFold,
+          },
+        }),
+      )
+    },
+
+    /**
+     * Transition one calendar entry's lifecycle state
+     * (`transition_publication_schedule_v7`, PR #158's completeness fix).
+     * `entryId`/`entryKind`/`expectedVersion` must come straight from the
+     * most recent `publicationCalendar()` read (`items[].entry_id`,
+     * `entry_kind`, `version`) -- this method never guesses or increments a
+     * version itself.
+     *
+     * `targetState: "published"` is refused here, client-side, before any
+     * request is built: the server now rejects it unconditionally with
+     * `calendar_platform_receipt_required` (PR #158 -- publishing requires a
+     * trusted platform receipt no dashboard mutation can supply), so there is
+     * nothing this client could send that would ever succeed. Rejecting it
+     * locally means a bug elsewhere in this codebase cannot even form the
+     * request, not just that the server would refuse it.
+     *
+     * PR #158 gives three calendar-specific conflict codes real, distinct
+     * HTTP identity via `calendar_rpc_problem()` server-side, all still
+     * arriving as HTTP 409 and therefore `DataState.PARTIAL` by the shared
+     * `stateFromStatus` mapping: `calendar_slot_conflict` (the target
+     * account/instant is already taken by another live entry),
+     * `calendar_idempotency_conflict` (this idempotency key was already used
+     * with a different request), and `calendar_version_stale` (the entry
+     * changed since this `expectedVersion` was read -- the caller must
+     * re-read before retrying, never resend with a guessed version). This
+     * client does not collapse the three into one generic "conflict"; it
+     * hands back whichever exact code the server sent as `reason`.
+     */
+    async publicationCalendarTransition({
+      workspaceId,
+      projectId,
+      entryId,
+      entryKind,
+      targetState,
+      expectedVersion,
+      approvalId = null,
+      errorCode = null,
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a calendar transition requires workspace and project scope')
+      }
+      requireNonEmptyString(entryId, 'invalid_request', 'a calendar transition requires an entry id')
+      if (entryKind !== 'master' && entryKind !== 'edition') {
+        throw new CanonicalClientError('invalid_request', 'entryKind must be "master" or "edition"')
+      }
+      if (targetState === 'published') {
+        throw new CanonicalClientError(
+          'unsupported_transition',
+          'publishing requires a trusted platform receipt no dashboard mutation can supply',
+        )
+      }
+      if (!CALENDAR_TRANSITION_TARGETS.has(targetState)) {
+        throw new CanonicalClientError('invalid_request', 'targetState must be approved, scheduled, paused or failed')
+      }
+      if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+        throw new CanonicalClientError('invalid_request', 'a calendar transition requires the entry\'s real expectedVersion (>= 1)')
+      }
+      if (targetState === 'approved') {
+        requireNonEmptyString(approvalId, 'invalid_request', 'approving a calendar entry requires a durable approval id')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      return asScopeGuardedAccessState(
+        await request(ROUTES.publicationCalendarTransition(workspaceId, projectId, entryId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            expected_version: expectedVersion,
+            entry_kind: entryKind,
+            target_state: targetState,
+            approval_id: approvalId || null,
+            confirmed_platform_post_id: null,
+            error_code: errorCode || null,
           },
         }),
       )

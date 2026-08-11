@@ -1502,3 +1502,151 @@ describe('publication calendar: create Account Edition override (Publication Cal
     expect(result.reason).toBe('project_scope_not_found')
   })
 })
+
+describe('publication calendar: lifecycle transition (PR #158 contract completeness)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    entryId: 'entry-uuid-1',
+    entryKind: 'master',
+    targetState: 'approved',
+    expectedVersion: 3,
+    approvalId: 'approval-uuid-1',
+    idempotencyKey: 'calendar-transition-key-1234',
+  }
+
+  it('builds the exact project- and entry-scoped transition route and sends the typed snake_case body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { entry_id: 'entry-uuid-1', state: 'approved', version: 4 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarTransition({ ...BASE, workspaceId: 'a/../b', projectId: 'p&x' })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/publication-calendar/entry-uuid-1/transition')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('calendar-transition-key-1234')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      expected_version: 3,
+      entry_kind: 'master',
+      target_state: 'approved',
+      approval_id: 'approval-uuid-1',
+      confirmed_platform_post_id: null,
+      error_code: null,
+    })
+  })
+
+  it('sends error_code when supplied (target_state "failed")', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { entry_id: 'entry-uuid-1', state: 'failed', version: 4 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarTransition({
+      ...BASE, targetState: 'failed', approvalId: null, errorCode: 'provider_unavailable',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.target_state).toBe('failed')
+    expect(body.approval_id).toBeNull()
+    expect(body.error_code).toBe('provider_unavailable')
+  })
+
+  it('never confirmed_platform_post_id: the field is always null, this client has no way to supply a trusted receipt', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { entry_id: 'entry-uuid-1', state: 'scheduled', version: 4 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarTransition({ ...BASE, targetState: 'scheduled', approvalId: null })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.confirmed_platform_post_id).toBeNull()
+  })
+
+  it('rejects target_state "published" before building any request -- no fetch call at all', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, targetState: 'published' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown target_state without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, targetState: 'archived' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a real integer expectedVersion (>= 1), never a guessed or fractional one, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, expectedVersion: 0 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.publicationCalendarTransition({ ...BASE, expectedVersion: 1.5 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.publicationCalendarTransition({ ...BASE, expectedVersion: undefined })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires an approval id when the target state is "approved", without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, targetState: 'approved', approvalId: null })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('does not require an approval id for scheduled/paused/failed', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { entry_id: 'entry-uuid-1', state: 'paused', version: 4 }))
+    await createCanonicalClient({ fetchImpl }).publicationCalendarTransition({ ...BASE, targetState: 'paused', approvalId: null })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires entryKind to be exactly "master" or "edition", without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, entryKind: 'other' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.publicationCalendarTransition({ ...BASE, idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a real slot conflict by its exact PR #158 code, mapped to PARTIAL', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'calendar_slot_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('calendar_slot_conflict')
+  })
+
+  it('reports a real idempotency-key-reuse conflict by its exact PR #158 code, mapped to PARTIAL', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'calendar_idempotency_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('calendar_idempotency_conflict')
+  })
+
+  it('reports a real stale-version conflict by its exact PR #158 code, mapped to PARTIAL -- the caller must re-read, never resend the same version', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'calendar_version_stale' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('calendar_version_stale')
+  })
+
+  it('reports a genuinely missing entry (404, calendar_entry_not_found) as unavailable, distinct from the scope-guard 404', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'calendar_entry_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('calendar_entry_not_found')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('reports a denied write (403, viewer role) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_write_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_write_denied')
+  })
+
+  it('reports the server publishing refusal honestly if it were ever reached (defense in depth; this client never sends target_state "published" itself)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'calendar_platform_receipt_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).publicationCalendarTransition({ ...BASE, targetState: 'paused' })
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('calendar_platform_receipt_required')
+  })
+})

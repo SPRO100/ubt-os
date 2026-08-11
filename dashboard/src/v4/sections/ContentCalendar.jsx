@@ -2,8 +2,7 @@
  * Content & Calendar -- the durable Publication Calendar Core (master
  * schedules + Account Edition overrides/copies; `publication_calendar_
  * contracts.py` / `routers/publication_calendar.py` / migration 34, PR #155,
- * implementing the design PR #153 committed to `docs/design/publication-
- * calendar-domain-design.md`).
+ * completed by PR #158's contract-completeness fix).
  *
  * This is a distinct route family and a distinct screen from the legacy
  * `ContentPipeline.jsx` "Контент и календарь" section (`control-surfaces/
@@ -22,17 +21,18 @@
  * ever show it as published -- `state === "published"` alone is not enough
  * (see `isConfirmedPublished` below).
  *
- * Only two mutations are wired: creating a master schedule entry and
- * creating an Account Edition override under an existing master. The third
- * contract mutation, `transition` (approve/schedule/pause/publish/fail),
- * requires an `expected_version` for optimistic locking
- * (`transition_publication_schedule_v7`) -- but `read_publication_
- * calendar_v7`'s own JSON does not return a `version` field on any item, for
- * either a master or an edition row. There is no real, non-guessed value
- * this UI could supply, so no transition control (including a "mark
- * published" control) is built here. This is a scope decision driven by a
- * real, verified gap between PR #155's read and mutation contracts, not an
- * oversight -- see the PR description for this branch.
+ * Four mutations are wired: creating a master schedule entry, creating an
+ * Account Edition override under an existing master, and the lifecycle
+ * transitions `approved`/`scheduled`/`paused`/`failed` (`CalendarRowActions`
+ * below). `expected_version` for the transition's optimistic lock is
+ * `item.version` -- PR #158 added a server-owned `version` to every read item
+ * (`CalendarReadItem.version`, required by the typed contract), closing the
+ * gap the previous round of this section documented. `published` is still
+ * never offered: PR #158 makes the server unconditionally refuse that target
+ * state (`calendar_platform_receipt_required` -- publishing requires a
+ * trusted platform receipt no dashboard mutation can supply), so there is
+ * nothing here that could ever succeed by offering it, and this component
+ * does not.
  */
 import { useEffect, useRef, useState } from 'react'
 import { DataState } from '../contracts'
@@ -474,7 +474,187 @@ function OverrideCreateForm({ onCreate, busy, outcome, masters, mastersKnown }) 
   )
 }
 
-function CalendarRow({ item }) {
+// Verb-phrase labels for the button that *initiates* a transition, distinct
+// from STATE_LABELS above (which describe the state an entry is already in).
+const TRANSITION_ACTION_LABELS = Object.freeze({
+  approved: 'Одобрить',
+  scheduled: 'Запланировать к публикации',
+  paused: 'Приостановить',
+  failed: 'Отметить как ошибку',
+})
+
+// Mirrors the server's own CALENDAR_TRANSITIONS map
+// (services/publication_calendar.py, PR #158) with one deliberate
+// difference: "published" is never offered here, for any source state.
+// PR #158 makes the server reject target_state="published" unconditionally
+// (calendar_platform_receipt_required, both at the route and the RPC layer)
+// -- offering a button for it would only ever produce a guaranteed failure,
+// and canonicalClient.js's publicationCalendarTransition() also refuses to
+// even build that request. This is the one and only place the allowed
+// button set is decided; every row reads it from here.
+const ALLOWED_TRANSITIONS = Object.freeze({
+  planned: ['approved', 'failed'],
+  approved: ['scheduled', 'paused', 'failed'],
+  scheduled: ['paused', 'failed'],
+  paused: ['approved', 'scheduled', 'failed'],
+  published: [],
+  failed: [],
+})
+
+// PR #158 gives three calendar-specific conflicts real, distinct HTTP
+// identity server-side (calendar_rpc_problem() in services/publication_
+// calendar.py) -- all still arrive here as DataState.PARTIAL (409), so the
+// UI must read `reason` to tell them apart. The exact server code is always
+// shown verbatim in a <code> tag below; this only adds a short human gloss.
+const CONFLICT_LABELS = Object.freeze({
+  calendar_slot_conflict: 'Слот уже занят другой активной записью того же аккаунта.',
+  calendar_idempotency_conflict: 'Ключ идемпотентности уже использован с другим запросом.',
+  calendar_version_stale: 'Запись изменилась с момента чтения — обновляем актуальную версию.',
+})
+
+/**
+ * Lifecycle transition controls for one row. `transitionOutcome` is a
+ * single, section-wide slot (mirroring the create forms' own outcome
+ * state) -- only the row whose `entry_id` matches it renders an outcome
+ * banner or a per-button busy marker; every other row's buttons stay
+ * disabled while any transition is in flight (`globallyBusy`), a
+ * deliberately simple "one transition at a time" rule rather than tracking
+ * a busy flag per row.
+ *
+ * `expected_version` is `item.version` -- the exact value this row was just
+ * rendered with from the most recent read, never a client-incremented
+ * guess. After every attempt (succeeded, conflict, or failed) the caller
+ * re-reads the whole calendar unconditionally -- see `createCalendarTransition`
+ * in V4Root.jsx -- so a `calendar_version_stale` conflict is resolved the
+ * same way any other outcome is: the next read carries the entry's real
+ * current version, ready for the next attempt.
+ */
+function CalendarRowActions({ item, onTransition, transitionOutcome }) {
+  const [approvalId, setApprovalId] = useState('')
+  const [errorCode, setErrorCode] = useState('')
+  const [attemptedTarget, setAttemptedTarget] = useState(null)
+  const [invalidSubmitCount, setInvalidSubmitCount] = useState(0)
+  const outcomeRef = useRef(null)
+  const validationRef = useRef(null)
+
+  const data = item.data || {}
+  const targets = ALLOWED_TRANSITIONS[data.state] || []
+  const ownOutcome = transitionOutcome && transitionOutcome.entryId === item.entry_id ? transitionOutcome : null
+  const globallyBusy = Boolean(transitionOutcome) && transitionOutcome.state === 'sending'
+  const busy = Boolean(ownOutcome) && ownOutcome.state === 'sending'
+
+  useEffect(() => {
+    if (ownOutcome && ownOutcome.state !== 'sending') outcomeRef.current?.focus()
+  }, [ownOutcome])
+  useEffect(() => {
+    if (invalidSubmitCount > 0) validationRef.current?.focus()
+  }, [invalidSubmitCount])
+
+  if (!onTransition || targets.length === 0) return null
+
+  function problemsFor(target) {
+    return target === 'approved' && !approvalId.trim() ? ['ID одобрения'] : []
+  }
+
+  function attempt(target) {
+    // Defensive even though every button is already disabled while
+    // globallyBusy: a rapid double click before React re-renders the
+    // disabled attribute must not reach onTransition twice.
+    if (globallyBusy || !onTransition) return
+    const problems = problemsFor(target)
+    setAttemptedTarget(target)
+    if (problems.length) {
+      setInvalidSubmitCount(count => count + 1)
+      return
+    }
+    onTransition({
+      entryId: item.entry_id,
+      entryKind: item.entry_kind,
+      targetState: target,
+      version: item.version,
+      approvalId: target === 'approved' ? approvalId.trim() : null,
+      errorCode: target === 'failed' && errorCode.trim() ? errorCode.trim() : null,
+    })
+  }
+
+  const activeProblems = attemptedTarget ? problemsFor(attemptedTarget) : []
+
+  return (
+    <div className="v4-thread__composer" aria-busy={busy ? 'true' : 'false'}>
+      {targets.includes('approved') ? (
+        <Field label={`ID одобрения (${item.entry_id})`}>
+          <input
+            className="v4-thread__input"
+            type="text"
+            value={approvalId}
+            onChange={event => setApprovalId(event.target.value)}
+            disabled={globallyBusy}
+          />
+        </Field>
+      ) : null}
+      {targets.includes('failed') ? (
+        <Field label={`Код ошибки, необязательно (${item.entry_id})`}>
+          <input
+            className="v4-thread__input"
+            type="text"
+            value={errorCode}
+            onChange={event => setErrorCode(event.target.value)}
+            disabled={globallyBusy}
+          />
+        </Field>
+      ) : null}
+      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        {targets.map(target => (
+          <button
+            key={target}
+            type="button"
+            className="v4-thread__send"
+            disabled={globallyBusy}
+            aria-busy={busy && attemptedTarget === target ? 'true' : 'false'}
+            onClick={() => attempt(target)}
+          >
+            {TRANSITION_ACTION_LABELS[target]}
+          </button>
+        ))}
+      </div>
+      {attemptedTarget && activeProblems.length > 0 ? (
+        <p className="v4-row__meta" role="alert" tabIndex={-1} ref={validationRef} data-validation="incomplete">
+          Заполните или исправьте: {activeProblems.join(', ')}.
+        </p>
+      ) : null}
+      {busy ? (
+        <p className="v4-row__meta" role="status" aria-live="polite">
+          Отправка…
+        </p>
+      ) : null}
+      {ownOutcome && ownOutcome.state === 'succeeded' ? (
+        <p className="v4-row__meta" role="status" aria-live="polite" tabIndex={-1} ref={outcomeRef} data-outcome="succeeded">
+          Переход выполнен, обновляем расписание…
+        </p>
+      ) : null}
+      {ownOutcome && ownOutcome.state === 'conflict' ? (
+        <p
+          className="v4-row__meta"
+          role="status"
+          aria-live="polite"
+          tabIndex={-1}
+          ref={outcomeRef}
+          data-outcome="conflict"
+          data-reason={ownOutcome.reason}
+        >
+          {CONFLICT_LABELS[ownOutcome.reason] || 'Конфликт при переходе состояния.'} <code>{ownOutcome.reason}</code>
+        </p>
+      ) : null}
+      {ownOutcome && ownOutcome.state === 'failed' ? (
+        <p className="v4-row__meta" role="alert" tabIndex={-1} ref={outcomeRef} data-outcome="failed">
+          Переход не выполнен: <code>{ownOutcome.reason}</code>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function CalendarRow({ item, onTransition, transitionOutcome }) {
   const data = item.data || {}
   const confirmed = isConfirmedPublished(data)
   const showsIntegrityAnomaly = data.state === 'published' && !confirmed
@@ -515,6 +695,7 @@ function CalendarRow({ item }) {
             Ошибка: <code>{data.error_code}</code>
           </span>
         ) : null}
+        <CalendarRowActions item={item} onTransition={onTransition} transitionOutcome={transitionOutcome} />
       </div>
     </li>
   )
@@ -549,6 +730,8 @@ export default function ContentCalendar({
   createMasterOutcome = null,
   onCreateOverride = null,
   createOverrideOutcome = null,
+  onTransition = null,
+  transitionOutcome = null,
 }) {
   const masterBusy = Boolean(createMasterOutcome) && createMasterOutcome.state === 'sending'
   const overrideBusy = Boolean(createOverrideOutcome) && createOverrideOutcome.state === 'sending'
@@ -583,7 +766,7 @@ export default function ContentCalendar({
                 {masterItems.length ? (
                   <ul className="v4-list">
                     {masterItems.map(item => (
-                      <CalendarRow key={item.entry_id} item={item} />
+                      <CalendarRow key={item.entry_id} item={item} onTransition={onTransition} transitionOutcome={transitionOutcome} />
                     ))}
                   </ul>
                 ) : (
@@ -593,7 +776,7 @@ export default function ContentCalendar({
                 {editionItems.length ? (
                   <ul className="v4-list">
                     {editionItems.map(item => (
-                      <CalendarRow key={item.entry_id} item={item} />
+                      <CalendarRow key={item.entry_id} item={item} onTransition={onTransition} transitionOutcome={transitionOutcome} />
                     ))}
                   </ul>
                 ) : (

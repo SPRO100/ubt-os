@@ -1449,9 +1449,11 @@ describe('publication calendar (Publication Calendar Core, PR #155 contract)', (
         {
           entry_id: 'calendar-master-real-1',
           entry_kind: 'master',
+          version: 3,
           data: {
             master_entry_id: null,
             account_id: null,
+            version: 3,
             content_lineage: { ref: 'platform_variant:real-1' },
             state: 'approved',
             scheduled_at_utc: '2026-02-01T10:00:00+00:00',
@@ -1523,6 +1525,7 @@ describe('publication calendar (Publication Calendar Core, PR #155 contract)', (
       ...client,
       publicationCalendarCreateMaster: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { id: 'calendar-master-new-1' } })),
       publicationCalendarCreateOverride: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { id: 'calendar-edition-new-1' } })),
+      publicationCalendarTransition: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { entry_id: 'calendar-master-real-1', version: 4 } })),
       mutate: vi.fn(),
       ...overrides,
     }
@@ -1634,5 +1637,121 @@ describe('publication calendar (Publication Calendar Core, PR #155 contract)', (
     await waitFor(() => expect(client.session).toHaveBeenCalled())
     expect(client.publicationCalendar).not.toHaveBeenCalled()
     expect(container.querySelectorAll('form').length).toBe(0)
+  })
+
+  describe('lifecycle transitions (PR #158 contract completeness)', () => {
+    it('transitions an entry through the canonical client with its real version and scope, a fresh idempotency key -- never mutate()', async () => {
+      const client = clientForCalendarCreate()
+      const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(container.querySelector('.v4-row')).toBeTruthy())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+
+      await waitFor(() => expect(client.publicationCalendarTransition).toHaveBeenCalled())
+      const call = client.publicationCalendarTransition.mock.calls[0][0]
+      expect(call.workspaceId).toBe('w-1')
+      expect(call.projectId).toBe('p-1')
+      expect(call.entryId).toBe('calendar-master-real-1')
+      expect(call.entryKind).toBe('master')
+      expect(call.targetState).toBe('paused')
+      // The real version read from ONE_MASTER_CALENDAR (3), never guessed or incremented client-side.
+      expect(call.expectedVersion).toBe(3)
+      expect(typeof call.idempotencyKey).toBe('string')
+      expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+      expect(client.mutate).not.toHaveBeenCalled()
+    })
+
+    it('never sends target_state "published" through this UI -- there is no control that can produce it', async () => {
+      const client = clientForCalendarCreate()
+      render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: /Опубликовать/i })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+      await waitFor(() => expect(client.publicationCalendarTransition).toHaveBeenCalled())
+      expect(client.publicationCalendarTransition.mock.calls[0][0].targetState).not.toBe('published')
+    })
+
+    it('re-reads the calendar after every transition attempt -- succeeded, conflict, or failed alike', async () => {
+      const client = clientForCalendarCreate()
+      render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+    })
+
+    it('does not send a second transition request if the operator clicks again before the first one resolves', async () => {
+      let resolveTransition
+      const transitionPromise = new Promise(resolve => {
+        resolveTransition = resolve
+      })
+      const client = clientForCalendarCreate({ publicationCalendarTransition: vi.fn().mockReturnValue(transitionPromise) })
+      render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+      const pause = screen.getByRole('button', { name: 'Приостановить' })
+      fireEvent.click(pause)
+      await waitFor(() => expect(pause.disabled).toBe(true))
+      // Click again while the first request is still in flight -- every
+      // transition button in the section is disabled during this window
+      // (a single section-wide "sending" slot), so a repeat click reaches
+      // neither this button's own handler nor a second dispatch.
+      fireEvent.click(pause)
+      expect(client.publicationCalendarTransition).toHaveBeenCalledTimes(1)
+
+      resolveTransition(envelope(DataState.READY, { data: { entry_id: 'calendar-master-real-1', version: 4 } }))
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+    })
+
+    it('shows a real stale-version conflict honestly and re-reads so the next attempt uses the fresh version', async () => {
+      const client = clientForCalendarCreate({
+        publicationCalendarTransition: vi.fn().mockResolvedValue(envelope(DataState.PARTIAL, { reason: 'calendar_version_stale' })),
+      })
+      const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+
+      await waitFor(() => expect(container.querySelector('[data-outcome="conflict"]')).toBeTruthy())
+      expect(container.querySelector('[data-outcome="conflict"]').getAttribute('data-reason')).toBe('calendar_version_stale')
+      expect(container.textContent).toContain('calendar_version_stale')
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(2))
+    })
+
+    it('shows a real slot conflict honestly, distinct from a stale-version conflict', async () => {
+      const client = clientForCalendarCreate({
+        publicationCalendarTransition: vi.fn().mockResolvedValue(envelope(DataState.PARTIAL, { reason: 'calendar_slot_conflict' })),
+      })
+      const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+
+      await waitFor(() => expect(container.querySelector('[data-outcome="conflict"]')).toBeTruthy())
+      expect(container.querySelector('[data-outcome="conflict"]').getAttribute('data-reason')).toBe('calendar_slot_conflict')
+    })
+
+    it('shows a genuine access/scope failure honestly, never a false success', async () => {
+      const client = clientForCalendarCreate({
+        publicationCalendarTransition: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'workspace_write_denied' })),
+      })
+      const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.publicationCalendar).toHaveBeenCalledTimes(1))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Приостановить' }))
+
+      await waitFor(() => expect(container.querySelector('[data-outcome="failed"]')).toBeTruthy())
+      expect(container.textContent).toContain('workspace_write_denied')
+      expect(container.querySelector('[data-outcome="succeeded"]')).toBeNull()
+    })
+
+    it('never issues a transition request and offers no transition control when there is no project scope', async () => {
+      const client = clientWith({
+        session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }),
+      })
+      const { container } = render(<V4Root client={client} initialSection="publication-calendar" />)
+      await waitFor(() => expect(client.session).toHaveBeenCalled())
+      expect(container.querySelectorAll('.v4-row button').length).toBe(0)
+    })
   })
 })

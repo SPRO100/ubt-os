@@ -34,6 +34,7 @@ export default function CanonicalV4App({
   createMediaOperationOutcome = null,
   createCalendarMasterOutcome = null,
   createCalendarOverrideOutcome = null,
+  createCalendarTransitionOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -131,6 +132,8 @@ export default function CanonicalV4App({
               createMasterOutcome={createCalendarMasterOutcome}
               onCreateOverride={handlers.onCreateCalendarOverride || null}
               createOverrideOutcome={createCalendarOverrideOutcome}
+              onTransition={handlers.onCreateCalendarTransition || null}
+              transitionOutcome={createCalendarTransitionOutcome}
             />
           ) : null}
 

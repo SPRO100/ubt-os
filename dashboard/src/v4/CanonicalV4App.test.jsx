@@ -990,6 +990,189 @@ describe('Content & Calendar (Publication Calendar Core, PR #155)', () => {
   })
 })
 
+describe('Content & Calendar lifecycle transitions (PR #158 contract completeness)', () => {
+  function calendarWithOneItem(state, overrides = {}) {
+    return envelope(DataState.READY, {
+      data: {
+        items: [
+          {
+            entry_id: 'entry-lifecycle-1',
+            entry_kind: 'master',
+            version: 5,
+            data: {
+              master_entry_id: null, account_id: null, version: 5,
+              content_lineage: { ref: 'platform_variant:lifecycle' },
+              state, scheduled_at_utc: '2026-04-01T09:00:00+00:00',
+              timezone: 'Europe/Moscow', local_datetime: '2026-04-01T12:00:00', owner_moscow_datetime: '2026-04-01T12:00:00',
+              dst_resolution: 'not_applicable', approval: { approval_id: null, actor: null, occurred_at: null, policy_version: null },
+              publication: { platform_post_id: null, published_at: null },
+              audit: { created_at: '2026-04-01T08:00:00Z', updated_at: '2026-04-01T08:00:00Z', last_actor: 'test-only-owner' },
+              media_operation: null, error_code: null,
+              ...overrides,
+            },
+          },
+        ],
+        freshness: { complete: true },
+      },
+    })
+  }
+
+  it('offers only the server-supported transitions for the row\'s current state -- and never a publish control anywhere, for any state', () => {
+    const { container } = renderApp(
+      {},
+      {
+        onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(),
+        onCreateCalendarTransition: vi.fn(),
+      },
+      'publication-calendar',
+    )
+    // Default fixture: master row is 'approved', edition row is 'scheduled'.
+    const masterRow = container.querySelector('[data-entry-kind="master"][data-state="approved"]')
+    const editionRow = container.querySelector('[data-entry-kind="edition"][data-state="scheduled"]')
+    expect(within(masterRow).getByRole('button', { name: 'Запланировать к публикации' })).toBeTruthy()
+    expect(within(masterRow).getByRole('button', { name: 'Приостановить' })).toBeTruthy()
+    expect(within(masterRow).getByRole('button', { name: 'Отметить как ошибку' })).toBeTruthy()
+    expect(within(masterRow).queryByRole('button', { name: 'Одобрить' })).toBeNull()
+
+    expect(within(editionRow).getByRole('button', { name: 'Приостановить' })).toBeTruthy()
+    expect(within(editionRow).getByRole('button', { name: 'Отметить как ошибку' })).toBeTruthy()
+    expect(within(editionRow).queryByRole('button', { name: 'Запланировать к публикации' })).toBeNull()
+    expect(within(editionRow).queryByRole('button', { name: 'Одобрить' })).toBeNull()
+
+    // No publish button exists anywhere in the section, for any row, in any state.
+    expect(screen.queryByRole('button', { name: /Опубликовать/i })).toBeNull()
+    expect(container.textContent).not.toMatch(/Опубликовать/)
+  })
+
+  it('offers no transition control at all for a terminal state (published, failed)', () => {
+    const { container: publishedRender } = renderApp(
+      { publicationCalendar: calendarWithOneItem('published', { publication: { platform_post_id: 'real-post-1', published_at: '2026-04-01T09:05:00Z' } }) },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition: vi.fn() },
+      'publication-calendar',
+    )
+    const publishedRow = publishedRender.querySelector('[data-state="published"]')
+    expect(within(publishedRow).queryAllByRole('button')).toHaveLength(0)
+
+    const { container: failedRender } = renderApp(
+      { publicationCalendar: calendarWithOneItem('failed', { error_code: 'calendar_entry_not_found' }) },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition: vi.fn() },
+      'publication-calendar',
+    )
+    const failedRow = failedRender.querySelector('[data-state="failed"]')
+    expect(within(failedRow).queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('requires a named approval id before allowing "Одобрить", then submits with the row\'s real version -- no client-generated or guessed version', () => {
+    const onCreateCalendarTransition = vi.fn()
+    const { container } = renderApp(
+      { publicationCalendar: calendarWithOneItem('planned') },
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition },
+      'publication-calendar',
+    )
+    const row = container.querySelector('[data-state="planned"]')
+    const approve = within(row).getByRole('button', { name: 'Одобрить' })
+    fireEvent.click(approve)
+
+    const validation = within(row).getByText(/Заполните или исправьте/)
+    expect(validation.textContent).toContain('ID одобрения')
+    expect(document.activeElement).toBe(row.querySelector('[data-validation="incomplete"]'))
+    expect(onCreateCalendarTransition).not.toHaveBeenCalled()
+
+    fireEvent.change(within(row).getByLabelText(/ID одобрения/), { target: { value: 'approval-xyz' } })
+    fireEvent.click(approve)
+
+    expect(onCreateCalendarTransition).toHaveBeenCalledWith({
+      entryId: 'entry-lifecycle-1',
+      entryKind: 'master',
+      targetState: 'approved',
+      version: 5,
+      approvalId: 'approval-xyz',
+      errorCode: null,
+    })
+  })
+
+  it('submits scheduled/paused/failed with the row\'s real version and no approval id -- an optional error code is included only for "failed"', () => {
+    const onCreateCalendarTransition = vi.fn()
+    const { container } = renderApp(
+      {},
+      { onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition },
+      'publication-calendar',
+    )
+    const masterRow = container.querySelector('[data-entry-kind="master"][data-state="approved"]')
+    fireEvent.click(within(masterRow).getByRole('button', { name: 'Приостановить' }))
+    expect(onCreateCalendarTransition).toHaveBeenLastCalledWith({
+      entryId: 'calendar-master-test-1', entryKind: 'master', targetState: 'paused', version: 2, approvalId: null, errorCode: null,
+    })
+
+    fireEvent.change(within(masterRow).getByLabelText(/Код ошибки/), { target: { value: 'provider_unavailable' } })
+    fireEvent.click(within(masterRow).getByRole('button', { name: 'Отметить как ошибку' }))
+    expect(onCreateCalendarTransition).toHaveBeenLastCalledWith({
+      entryId: 'calendar-master-test-1', entryKind: 'master', targetState: 'failed', version: 2, approvalId: null, errorCode: 'provider_unavailable',
+    })
+  })
+
+  it('disables every transition button section-wide while any transition is sending -- no repeat dispatch', () => {
+    const onCreateCalendarTransition = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition }}
+        createCalendarTransitionOutcome={{ state: 'sending', entryId: 'calendar-master-test-1' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const buttons = container.querySelectorAll('.v4-row button')
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      expect(button.disabled).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(onCreateCalendarTransition).not.toHaveBeenCalled()
+  })
+
+  it('shows the three distinct real PR #158 conflict codes honestly and informationally, scoped to the row they belong to', () => {
+    for (const code of ['calendar_slot_conflict', 'calendar_idempotency_conflict', 'calendar_version_stale']) {
+      const { container } = render(
+        <CanonicalV4App
+          data={testOnlyDashboard()}
+          handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition: vi.fn() }}
+          createCalendarTransitionOutcome={{ state: 'conflict', entryId: 'calendar-master-test-1', reason: code }}
+          initialSection="publication-calendar"
+        />,
+      )
+      const masterRow = container.querySelector('[data-entry-kind="master"]')
+      const editionRow = container.querySelector('[data-entry-kind="edition"]')
+      const outcome = masterRow.querySelector('[data-outcome="conflict"]')
+      expect(outcome.getAttribute('role')).toBe('status')
+      expect(outcome.getAttribute('data-reason')).toBe(code)
+      expect(outcome.textContent).toContain(code)
+      // Not shown on the other row -- the outcome is scoped by entryId.
+      expect(within(editionRow).queryByText(new RegExp(code))).toBeNull()
+    }
+  })
+
+  it('shows a genuinely failed transition honestly, never as a quiet success', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateCalendarMaster: vi.fn(), onCreateCalendarOverride: vi.fn(), onCreateCalendarTransition: vi.fn() }}
+        createCalendarTransitionOutcome={{ state: 'failed', entryId: 'calendar-master-test-1', reason: 'calendar_entry_not_found' }}
+        initialSection="publication-calendar"
+      />,
+    )
+    const masterRow = container.querySelector('[data-entry-kind="master"]')
+    const outcome = masterRow.querySelector('[data-outcome="failed"]')
+    expect(outcome.getAttribute('role')).toBe('alert')
+    expect(outcome.textContent).toContain('calendar_entry_not_found')
+    expect(masterRow.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('renders no transition control at all when there is no project context', () => {
+    const { container } = renderApp({}, {}, 'publication-calendar')
+    expect(container.querySelectorAll('.v4-row button').length).toBe(0)
+  })
+})
+
 describe('account fleet', () => {
   it('shows why each account is in its state', () => {
     renderApp({}, {}, 'accounts')
