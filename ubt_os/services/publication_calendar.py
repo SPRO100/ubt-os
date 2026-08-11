@@ -22,6 +22,31 @@ CALENDAR_TRANSITIONS = {
     "failed": frozenset(),
 }
 
+_CALENDAR_RPC_NAMES = frozenset({
+    "create_publication_schedule_master_v7",
+    "create_publication_schedule_edition_v7",
+    "transition_publication_schedule_v7",
+    "read_publication_calendar_v7",
+})
+
+
+def calendar_rpc_problem(function_name: str, status_code: int, server_text: str) -> ApiProblem | None:
+    """Normalize known calendar domain failures without exposing SQL text."""
+    if function_name not in _CALENDAR_RPC_NAMES:
+        return None
+    normalized = server_text.lower()
+    if "slot conflict" in normalized:
+        return ApiProblem(409, "calendar_slot_conflict", "Publication calendar slot conflicts with an existing live entry")
+    if "idempotency conflict" in normalized:
+        return ApiProblem(409, "calendar_idempotency_conflict", "Publication calendar idempotency key was reused with a different request")
+    if "version is stale" in normalized:
+        return ApiProblem(409, "calendar_version_stale", "Publication calendar entry changed; re-read before deciding")
+    if "publication receipt required" in normalized or "confirmed platform post id" in normalized:
+        return ApiProblem(422, "calendar_platform_receipt_required", "Publishing requires a trusted platform receipt")
+    if "entry not found" in normalized or "master not found" in normalized:
+        return ApiProblem(404, "calendar_entry_not_found", "Publication calendar entry was not found in this project")
+    return None
+
 
 def validate_local_time(value: datetime, timezone: str, dst_fold: int | None) -> datetime:
     """Return the canonical UTC instant after validating an IANA local time.
@@ -55,13 +80,21 @@ def _require_scope(workspace_id: str, project_id: str) -> None:
         raise ValueError("workspace and project scope are required")
 
 
-def validate_transition(previous_state: str, target_state: str, confirmed_platform_post_id: str | None = None) -> None:
+def validate_transition(
+    previous_state: str,
+    target_state: str,
+    confirmed_platform_post_id: str | None = None,
+    *,
+    trusted_receipt: bool = False,
+) -> None:
     if target_state not in CALENDAR_STATES:
         raise ValueError("unknown calendar state")
     if target_state not in CALENDAR_TRANSITIONS.get(previous_state, frozenset()):
         raise ValueError("publication calendar transition is invalid")
     if target_state == "published" and not (confirmed_platform_post_id or "").strip():
         raise ValueError("published requires a confirmed platform post id")
+    if target_state == "published" and not trusted_receipt:
+        raise ValueError("calendar publication receipt required")
 
 
 def slot_conflicts(existing: list[tuple[str, str, datetime]], *, account_id: str, scheduled_at: datetime) -> bool:
@@ -119,6 +152,8 @@ class PublicationCalendarStore:
         _require_scope(workspace_id, project_id)
         if target_state not in CALENDAR_STATES:
             raise ApiProblem(422, "calendar_invalid_request", "unknown calendar state")
+        if target_state == "published":
+            raise ApiProblem(422, "calendar_platform_receipt_required", "Publishing requires a trusted platform receipt")
         return await self._one("transition_publication_schedule_v7", {
             "p_entry_id": entry_id, "p_entry_kind": entry_kind, "p_workspace_id": workspace_id, "p_project_id": project_id,
             "p_auth_user_id": actor_id, "p_target_state": target_state, "p_expected_version": expected_version,

@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS publication_schedule_masters (
     id UUID PRIMARY KEY,
     workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     project_id UUID NOT NULL,
+    -- Optional existing subproject scope: NULL means a project-wide master;
+    -- this migration does not create or infer a new subproject identity.
     subproject_id VARCHAR(200),
     content_lineage_ref VARCHAR(300) NOT NULL,
     desired_local_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
@@ -285,6 +287,9 @@ BEGIN
     IF p_target_state = 'approved' AND p_approval_id IS NULL THEN
         RAISE EXCEPTION 'approved requires a durable approval id';
     END IF;
+    IF p_target_state = 'published' THEN
+        RAISE EXCEPTION 'calendar publication receipt required';
+    END IF;
     IF p_target_state = 'published' AND NULLIF(btrim(p_confirmed_platform_post_id), '') IS NULL THEN
         RAISE EXCEPTION 'published requires a confirmed platform post id';
     END IF;
@@ -333,9 +338,9 @@ DECLARE result JSONB;
 BEGIN
     IF p_limit < 1 OR p_limit > 500 THEN RAISE EXCEPTION 'calendar limit is invalid'; END IF;
     WITH combined AS (
-        SELECT m.id AS entry_id, 'master'::TEXT AS entry_kind,
+        SELECT m.id AS entry_id, 'master'::TEXT AS entry_kind, m.version,
             jsonb_build_object(
-                'master_entry_id', NULL, 'account_id', NULL,
+                'master_entry_id', NULL, 'account_id', NULL, 'version', m.version,
                 'content_lineage', jsonb_build_object('ref', m.content_lineage_ref),
                 'state', m.state, 'scheduled_at_utc', m.scheduled_at,
                 'timezone', m.timezone, 'local_datetime', m.desired_local_at,
@@ -354,9 +359,9 @@ BEGIN
           AND (p_to_at IS NULL OR m.scheduled_at <= p_to_at)
           AND (p_subproject_id IS NULL OR m.subproject_id = p_subproject_id)
         UNION ALL
-        SELECT e.id, 'edition'::TEXT,
+        SELECT e.id, 'edition'::TEXT, e.version,
             jsonb_build_object(
-                'master_entry_id', e.master_id, 'account_id', e.account_id,
+                'master_entry_id', e.master_id, 'account_id', e.account_id, 'version', e.version,
                 'account_edition_ref', e.account_edition_id,
                 'content_lineage', jsonb_build_object('ref', e.content_lineage_ref),
                 'state', e.state, 'scheduled_at_utc', e.scheduled_at,
@@ -381,7 +386,7 @@ BEGIN
     SELECT jsonb_build_object(
         'status', CASE WHEN count(*) = 0 THEN 'empty' ELSE 'ready' END,
         'workspace_id', p_workspace_id, 'project_id', p_project_id,
-        'items', COALESCE(jsonb_agg(jsonb_build_object('entry_id', entry_id, 'entry_kind', entry_kind, 'data', item) ORDER BY entry_id), '[]'::jsonb),
+        'items', COALESCE(jsonb_agg(jsonb_build_object('entry_id', entry_id, 'entry_kind', entry_kind, 'version', version, 'data', item) ORDER BY entry_id), '[]'::jsonb),
         'freshness', jsonb_build_object('as_of', NOW(), 'complete', TRUE), 'unavailable', NULL
     ) INTO result FROM combined;
     RETURN NEXT result;
