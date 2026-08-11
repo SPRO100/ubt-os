@@ -517,7 +517,7 @@ class Phase8Store:
             }
             source_status = str(row.get("status") or "").lower()
             partial = is_snapshot or (not content_hash and not is_snapshot)
-            conflicted = source_status in {"rejected", "retired"}
+            conflicted = source_status in {"rejected", "retired", "expired"}
             occurred = cls._today_timestamp(row.get("period_end") or row.get("occurred_at"))
             items.append(
                 TodayEvidenceItem(
