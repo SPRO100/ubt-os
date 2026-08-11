@@ -1,7 +1,7 @@
 /**
  * TEST-ONLY seed data for Dashboard V4.
  *
- * Every value here is fabricated. It exists so nine canonical screens can be
+ * Every value here is fabricated. It exists so ten canonical screens can be
  * rendered and asserted without a server. Each envelope is built with
  * `testOnlyEnvelope`, which stamps `isTestOnly` so the UI labels it as test
  * data; nothing here may be presented as a live result, and no production
@@ -269,6 +269,64 @@ export function testOnlyCalendar() {
   })
 }
 
+/**
+ * Shaped like the real `mediaOperations()` client method's own output
+ * (`{items, freshness}`, PR #151's `MediaOperationsResponse`/
+ * `MediaOperationItem` untouched) -- one operation with a real attempt
+ * history, not a fabricated video/preview.
+ */
+export function testOnlyMediaOperations() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          operation_id: 'media-op-test-1',
+          operation_type: 'caption',
+          status: 'succeeded',
+          workspace_id: TEST_ONLY_WORKSPACE,
+          project_id: TEST_ONLY_PROJECT,
+          subproject_id: 'subproject-test-only',
+          idempotency_key: 'media-caption-test-1',
+          provider: null,
+          result: { text_ref: 'test-only://caption/1' },
+          error: null,
+          lineage: null,
+          audit: { actor_id: 'test-only-owner', occurred_at: '2026-01-01T08:00:00Z', source: 'media_operations.created_by', security_event_linked: false },
+          attempts_count: 1,
+          attempts: [
+            { attempt_id: 'attempt-test-1', attempt_no: 1, status: 'succeeded', started_at: '2026-01-01T08:00:00Z', ended_at: '2026-01-01T08:00:05Z', error_code: null, error_summary: null },
+          ],
+          created_at: '2026-01-01T08:00:00Z',
+          updated_at: '2026-01-01T08:00:05Z',
+          completed_at: '2026-01-01T08:00:05Z',
+        },
+        {
+          operation_id: 'media-op-test-2',
+          operation_type: 'video_stock',
+          status: 'failed',
+          workspace_id: TEST_ONLY_WORKSPACE,
+          project_id: TEST_ONLY_PROJECT,
+          subproject_id: 'subproject-test-only',
+          idempotency_key: 'media-video-stock-test-2',
+          provider: null,
+          result: null,
+          error: { code: 'provider_unavailable', summary: 'Media provider is unavailable', retryable: true },
+          lineage: null,
+          audit: { actor_id: 'test-only-owner', occurred_at: '2026-01-01T09:00:00Z', source: 'media_operations.created_by', security_event_linked: false },
+          attempts_count: 1,
+          attempts: [
+            { attempt_id: 'attempt-test-2', attempt_no: 1, status: 'unavailable', started_at: '2026-01-01T09:00:00Z', ended_at: '2026-01-01T09:00:03Z', error_code: 'provider_unavailable', error_summary: 'Media provider is unavailable' },
+          ],
+          created_at: '2026-01-01T09:00:00Z',
+          updated_at: '2026-01-01T09:00:03Z',
+          completed_at: '2026-01-01T09:00:03Z',
+        },
+      ],
+      freshness: { complete: true, limit: 100 },
+    },
+  })
+}
+
 export function testOnlyFleet() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
@@ -458,6 +516,7 @@ export function testOnlyDashboard() {
     evidence: testOnlyEvidence(),
     pipeline: testOnlyPipeline(),
     calendar: testOnlyCalendar(),
+    mediaOperations: testOnlyMediaOperations(),
     fleet: testOnlyFleet(),
     fleetSummary: testOnlyFleetSummary(),
     knowledge: testOnlyKnowledge(),
