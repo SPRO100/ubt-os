@@ -21,6 +21,9 @@ from ubt_os.api.errors import ApiProblem, trace_id_for
 from ubt_os.api.media_contracts import (
     CleanupRequest,
     MediaDispatchResponse,
+    MediaOperationAttempt,
+    MediaOperationItem,
+    MediaOperationsResponse,
     MediaTextRequest,
     SourceArtifactRequest,
     StorageRefRequest,
@@ -48,6 +51,7 @@ from ubt_os.core.media_route_parity import (
     dispatch_video_stock,
 )
 from ubt_os.services.security_audit import execute_audited_idempotent
+from ubt_os.services.media_operations import MediaOperationStore
 from ubt_os.services.supabase_auth import AuthenticatedUser
 
 IdempotencyKey = Annotated[
@@ -83,6 +87,10 @@ def _providers(request: Request) -> MediaProviders:
     return getattr(request.app.state, "media_providers", MediaProviders())
 
 
+def _operation_store(request: Request) -> MediaOperationStore:
+    return request.app.state.media_operation_store
+
+
 def _safe_content_error(exc: ContentProductionError) -> ApiProblem:
     if exc.code in {ContentErrorCode.UNKNOWN_PROVIDER, ContentErrorCode.PROVIDER_UNAVAILABLE}:
         return ApiProblem(503, "provider_unavailable", "Media provider is unavailable")
@@ -105,6 +113,42 @@ async def _dispatch(
         "/video/cleanup-expired": "/media/video/cleanup-expired",
     }[route]
     resource_id = uuid5(_MEDIA_NAMESPACE, f"{route}\0{workspace_id}\0{project_id}\0{key}")
+    store = _operation_store(request)
+    try:
+        operation_record = await store.create(
+            operation_id=resource_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            subproject_id=subproject_id,
+            operation_type=operation_name,
+            idempotency_key=key,
+            payload=payload,
+            actor_id=user.id,
+            trace_id=trace_id_for(request),
+        )
+    except ApiProblem:
+        raise
+    except Exception:
+        raise ApiProblem(503, "media_registry_unavailable", "Media operation registry is unavailable") from None
+    operation_id = UUID(str(operation_record.get("operation_id", resource_id)))
+    current_status = str(operation_record.get("status", "queued"))
+    if operation_record.get("replayed") and current_status in {"succeeded", "failed", "cancelled", "unavailable"}:
+        existing = await store.get(
+            workspace_id=workspace_id, project_id=project_id, operation_id=operation_id,
+            trace_id=trace_id_for(request),
+        )
+        if existing is None:
+            raise ApiProblem(503, "media_registry_unavailable", "Media operation registry is unavailable")
+        return _dispatch_response(existing, route=route, subproject_id=subproject_id, key=key)
+    try:
+        await store.transition(
+            operation_id=operation_id, workspace_id=workspace_id,
+            expected_status=current_status, next_status="running", trace_id=trace_id_for(request),
+        )
+    except ApiProblem:
+        raise
+    except Exception:
+        raise ApiProblem(503, "media_registry_unavailable", "Media operation registry is unavailable") from None
     try:
         result = await execute_audited_idempotent(
             writer=request.app.state.security_audit_writer,
@@ -120,21 +164,125 @@ async def _dispatch(
             resource_id=str(resource_id),
         )
     except ContentProductionError as exc:
+        await _record_terminal(
+            store, operation_id, workspace_id, "running", "unavailable", trace_id_for(request),
+            error_code=str(exc.code), error_summary="Media provider is unavailable",
+        )
         raise _safe_content_error(exc) from None
     except ApiProblem:
         raise
     except Exception:
+        await _record_terminal(
+            store, operation_id, workspace_id, "running", "unavailable", trace_id_for(request),
+            error_code="provider_unavailable", error_summary="Media provider is unavailable",
+        )
         raise ApiProblem(503, "provider_unavailable", "Media provider is unavailable") from None
-    status = "completed" if route in {"/video/uniqualize", "/video/delete", "/video/cleanup-expired"} else "accepted"
+    await _record_terminal(
+        store, operation_id, workspace_id, "running", "succeeded", trace_id_for(request), result=result,
+    )
     return MediaDispatchResponse(
+        operation_id=str(operation_id),
         route=route,
-        status=status,
+        status="completed" if route in {"/video/uniqualize", "/video/delete", "/video/cleanup-expired"} else "accepted",
         workspace_id=str(workspace_id),
         project_id=str(project_id),
         subproject_id=subproject_id,
         idempotency_key=key,
         result=result,
     )
+
+
+async def _record_terminal(
+    store: MediaOperationStore, operation_id: UUID, workspace_id: UUID, expected_status: str,
+    next_status: str, trace_id: str, *, result: dict[str, Any] | None = None,
+    error_code: str | None = None, error_summary: str | None = None,
+) -> None:
+    try:
+        await store.transition(
+            operation_id=operation_id, workspace_id=workspace_id,
+            expected_status=expected_status, next_status=next_status, trace_id=trace_id,
+            result=result, error_code=error_code, error_summary=error_summary,
+        )
+    except Exception:
+        # A failed terminal write must not turn a provider failure into a false success.
+        raise ApiProblem(503, "media_registry_unavailable", "Media operation registry is unavailable") from None
+
+
+def _dispatch_response(row: dict[str, Any], *, route: str, subproject_id: str, key: str) -> MediaDispatchResponse:
+    status = str(row.get("status", "unavailable"))
+    if status == "unavailable":
+        raise ApiProblem(503, "provider_unavailable", "Media provider is unavailable")
+    response_status = "completed" if route in {"/video/uniqualize", "/video/delete", "/video/cleanup-expired"} else "accepted"
+    return MediaDispatchResponse(
+        operation_id=str(row["id"]), route=route,
+        status=response_status,
+        workspace_id=str(row["workspace_id"]), project_id=str(row["project_id"]),
+        subproject_id=subproject_id, idempotency_key=key, result=row.get("result") or {},
+    )
+
+
+def _operation_item(row: dict[str, Any]) -> MediaOperationItem:
+    provider = None
+    if row.get("provider_key") or row.get("provider_job_id"):
+        provider = {key: str(value) for key, value in (("key", row.get("provider_key")), ("job_id", row.get("provider_job_id"))) if value}
+    error = None
+    if row.get("error_code"):
+        error = {"code": row["error_code"], "summary": row.get("error_summary"), "retryable": row["status"] in {"retry_wait", "unavailable"}}
+    attempts = [MediaOperationAttempt(
+        attempt_id=str(attempt["id"]), attempt_no=int(attempt["attempt_no"]), status=attempt["status"],
+        started_at=str(attempt["started_at"]), ended_at=str(attempt["ended_at"]) if attempt.get("ended_at") else None,
+        error_code=attempt.get("error_code"), error_summary=attempt.get("error_summary"),
+    ) for attempt in row.get("attempts", [])]
+    return MediaOperationItem(
+        operation_id=str(row["id"]), operation_type=row["operation_type"], status=row["status"],
+        workspace_id=str(row["workspace_id"]), project_id=str(row["project_id"]),
+        subproject_id=row["subproject_id"], idempotency_key=row["idempotency_key"], provider=provider,
+        result=row.get("result"), error=error, lineage=None,
+        audit={"actor_id": row.get("created_by_id"), "occurred_at": str(row["created_at"])},
+        attempts_count=int(row.get("attempts_count", 0)), attempts=attempts,
+        created_at=str(row["created_at"]), updated_at=str(row["updated_at"]),
+        completed_at=str(row["completed_at"]) if row.get("completed_at") else None,
+    )
+
+
+@router.get("/workspaces/{workspace_id}/projects/{project_id}/media-operations", response_model=MediaOperationsResponse)
+async def list_media_operations(
+    workspace_id: UUID, project_id: UUID, request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> MediaOperationsResponse:
+    await _scope(request, user, workspace_id, project_id)
+    try:
+        rows = await _operation_store(request).list(
+            workspace_id=workspace_id, project_id=project_id, trace_id=trace_id_for(request),
+        )
+    except Exception:
+        return MediaOperationsResponse(
+            status="unavailable", workspace_id=str(workspace_id), project_id=str(project_id),
+            unavailable_reason="media_registry_unavailable", freshness={"complete": False},
+        )
+    items = [_operation_item(row) for row in rows]
+    return MediaOperationsResponse(
+        status="ready" if items else "empty", workspace_id=str(workspace_id), project_id=str(project_id),
+        items=items, freshness={"complete": True},
+    )
+
+
+@router.get("/workspaces/{workspace_id}/projects/{project_id}/media-operations/{operation_id}", response_model=MediaOperationItem)
+async def get_media_operation(
+    workspace_id: UUID, project_id: UUID, operation_id: UUID, request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> MediaOperationItem:
+    await _scope(request, user, workspace_id, project_id)
+    try:
+        row = await _operation_store(request).get(
+            workspace_id=workspace_id, project_id=project_id, operation_id=operation_id,
+            trace_id=trace_id_for(request),
+        )
+    except Exception:
+        raise ApiProblem(503, "media_registry_unavailable", "Media operation registry is unavailable") from None
+    if row is None:
+        raise ApiProblem(404, "media_operation_not_found", "Media operation was not found")
+    return _operation_item(row)
 
 
 @router.post("/workspaces/{workspace_id}/projects/{project_id}/media/caption", response_model=MediaDispatchResponse)
