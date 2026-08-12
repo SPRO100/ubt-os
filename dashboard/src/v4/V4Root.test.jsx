@@ -21,6 +21,7 @@ function clientWith({
 }) {
   return {
     session: vi.fn().mockResolvedValue(session),
+    workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
     health: vi.fn().mockResolvedValue(health || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     projection: vi.fn().mockResolvedValue(projection || envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
     integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -181,6 +182,7 @@ describe('sending a decision', () => {
   function clientForDecision(mutateResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(
         envelope(DataState.READY, {
@@ -282,6 +284,7 @@ describe('account fleet binding', () => {
   function clientWithFleet(fleetResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -335,6 +338,7 @@ describe('content pipeline binding', () => {
   function clientWithPipeline(pipelineResult, calendarResult = envelope(DataState.READY, { data: { slots: [] } })) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -411,6 +415,7 @@ describe('profit center binding', () => {
   function clientWithProfitCenter(profitCenterResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -477,6 +482,7 @@ describe('system health capabilities binding', () => {
   function clientWithCapabilities(capabilitiesResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -518,6 +524,7 @@ describe('strategy lab thread binding', () => {
   function clientWithThread(threadResult, postResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -590,6 +597,7 @@ describe('requesting an on-demand report', () => {
   function clientForReportRequest(mutateResult) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       integrations: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
@@ -689,6 +697,7 @@ describe('Today/Orchestrator real-data wiring', () => {
   it('renders the projection and thread from the canonical client, and reports kpi/evidence as honestly unavailable', async () => {
     const client = {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(
         envelope(DataState.READY, {
@@ -1065,6 +1074,7 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
   function clientForRecommendationDecision({ decideResult = null, projectToday = null } = {}) {
     return {
       session: vi.fn().mockResolvedValue(SCOPED_SESSION),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
       health: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'not_checked' })),
       projection: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { paused: false, awaiting_decision: [], settled: [], permissions: [] } }),
@@ -1753,5 +1763,138 @@ describe('publication calendar (Publication Calendar Core, PR #155 contract)', (
       await waitFor(() => expect(client.session).toHaveBeenCalled())
       expect(container.querySelectorAll('.v4-row button').length).toBe(0)
     })
+  })
+})
+
+describe('project brain (knowledge context, lesson promotion, workspace role -- PR #162 reconciliation)', () => {
+  const REAL_ITEM_ID = '5b1e6b0a-2f3d-4a7a-9c1a-0f2b6b0e8f31'
+
+  function clientForBrain(overrides = {}) {
+    return {
+      ...clientWith({ session: SCOPED_SESSION }),
+      knowledgeContext: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
+      promoteKnowledgeLesson: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  function fillPromotionForm() {
+    fireEvent.change(screen.getByLabelText(/ID знания-источника/), { target: { value: REAL_ITEM_ID } })
+    fireEvent.change(screen.getByLabelText(/Заголовок обобщённого знания/), { target: { value: 'Title' } })
+    fireEvent.change(screen.getByLabelText(/Обобщённый текст/), { target: { value: 'Content' } })
+    fireEvent.change(screen.getByLabelText(/Обоснование продвижения/), { target: { value: 'Reason' } })
+  }
+
+  it("reads the caller's real workspace role and never assumes owner", async () => {
+    const client = clientForBrain({
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'viewer' } })),
+    })
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w-1' })))
+    expect(await screen.findByText(/viewer/)).toBeTruthy()
+    expect(screen.queryByLabelText(/ID знания-источника/)).toBeFalsy()
+  })
+
+  it('hides the promotion form when the workspace role read itself fails, never defaulting to permissive', async () => {
+    const client = clientForBrain({
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'domain_read_failed' })),
+    })
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalled())
+    expect(await screen.findByText(/роль в текущем воркспейсе ещё не подтверждена backend/)).toBeTruthy()
+  })
+
+  it('searches /knowledge/context with full scope and the typed language/GEO filters', async () => {
+    const client = clientForBrain()
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('Поиск контекста знаний проекта'), { target: { value: 'onboarding' } })
+    fireEvent.change(screen.getByLabelText('Фильтр по языку'), { target: { value: 'ru' } })
+    fireEvent.change(screen.getByLabelText('Фильтр по GEO'), { target: { value: 'RU' } })
+    const buttons = screen.getAllByRole('button', { name: 'Искать' })
+    fireEvent.click(buttons[buttons.length - 1])
+
+    await waitFor(() => expect(client.knowledgeContext).toHaveBeenCalled())
+    const call = client.knowledgeContext.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.query).toBe('onboarding')
+    expect(call.language).toBe('ru')
+    expect(call.geo).toBe('RU')
+  })
+
+  it('promotes a lesson scoped to the current project with a fresh idempotency key, then shows the real server outcome', async () => {
+    const client = clientForBrain({
+      promoteKnowledgeLesson: vi
+        .fn()
+        .mockResolvedValue(envelope(DataState.READY, { data: { id: 'promotion-real-1', status: 'approved' } })),
+    })
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalled())
+
+    fillPromotionForm()
+    fireEvent.click(screen.getByRole('button', { name: /Продвинуть в нишевые знания/ }))
+
+    await waitFor(() => expect(client.promoteKnowledgeLesson).toHaveBeenCalled())
+    const call = client.promoteKnowledgeLesson.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.sourceProjectId).toBe('p-1')
+    expect(call.sourceItemId).toBe(REAL_ITEM_ID)
+    expect(call.targetScope).toBe('NICHE')
+    expect(typeof call.idempotencyKey).toBe('string')
+    expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+
+    await waitFor(() => expect(screen.getByText(/promotion-real-1/)).toBeTruthy())
+  })
+
+  it('re-reads the last /knowledge/context query after a successful promotion instead of leaving it stale (send-then-re-read)', async () => {
+    const client = clientForBrain({
+      promoteKnowledgeLesson: vi
+        .fn()
+        .mockResolvedValue(envelope(DataState.READY, { data: { id: 'promotion-real-2', status: 'approved' } })),
+    })
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText('Поиск контекста знаний проекта'), { target: { value: 'onboarding' } })
+    const searchButtons = screen.getAllByRole('button', { name: 'Искать' })
+    fireEvent.click(searchButtons[searchButtons.length - 1])
+    await waitFor(() => expect(client.knowledgeContext).toHaveBeenCalledTimes(1))
+
+    fillPromotionForm()
+    fireEvent.click(screen.getByRole('button', { name: /Продвинуть в нишевые знания/ }))
+
+    await waitFor(() => expect(client.knowledgeContext).toHaveBeenCalledTimes(2))
+    expect(client.knowledgeContext.mock.calls[1][0].query).toBe('onboarding')
+  })
+
+  it('shows a denied outcome exactly as the server sent it when promotion is refused (403), never as a silent success', async () => {
+    const client = clientForBrain({
+      promoteKnowledgeLesson: vi
+        .fn()
+        .mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'knowledge_lesson_promotion_denied' })),
+    })
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.workspace).toHaveBeenCalled())
+
+    fillPromotionForm()
+    fireEvent.click(screen.getByRole('button', { name: /Продвинуть в нишевые знания/ }))
+
+    await waitFor(() => expect(screen.getByText(/knowledge_lesson_promotion_denied/)).toBeTruthy())
+    expect(document.querySelector('[data-outcome="succeeded"]')).toBeNull()
+  })
+
+  it('offers no context search and no promotion form at all when there is no project scope', async () => {
+    const client = {
+      ...clientWith({ session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }) }),
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'owner' } })),
+      knowledgeContext: vi.fn(),
+      promoteKnowledgeLesson: vi.fn(),
+    }
+    render(<V4Root client={client} initialSection="brain" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(screen.queryByLabelText('Поиск контекста знаний проекта')).toBeFalsy()
+    expect(client.knowledgeContext).not.toHaveBeenCalled()
   })
 })

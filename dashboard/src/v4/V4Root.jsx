@@ -10,7 +10,7 @@
  * that quietly filled itself with plausible numbers would be worse than an
  * empty one.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CanonicalV4App from './CanonicalV4App'
 import { createCanonicalClient } from './canonicalClient'
 import { ActionLifecycle, DataState, envelope } from './contracts'
@@ -29,6 +29,9 @@ const UNSERVED_KEYS = [
 
 /** Nothing searched yet reads as "no records", the same as a real empty result -- never as an error or an outage. */
 const NO_KNOWLEDGE_SEARCH_YET = envelope(DataState.READY, { data: { items: [] } })
+
+/** Same reasoning as `NO_KNOWLEDGE_SEARCH_YET` above, for `/knowledge/context`'s independent on-demand read. */
+const NO_KNOWLEDGE_CONTEXT_YET = envelope(DataState.READY, { data: { items: [] } })
 
 /** Commands the decision controls may send. Closed on purpose. */
 const DECISION_COMMANDS = Object.freeze({
@@ -289,6 +292,13 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [mediaOperationsResult, setMediaOperationsResult] = useState(null)
   const [publicationCalendarResult, setPublicationCalendarResult] = useState(null)
   const [knowledgeSearch, setKnowledgeSearch] = useState(null)
+  const [knowledgeContext, setKnowledgeContext] = useState(null)
+  const [workspaceInfo, setWorkspaceInfo] = useState(null)
+  const [promoteLessonOutcome, setPromoteLessonOutcome] = useState(null)
+  // Remembers the last context query/filters so a successful promotion can
+  // re-read it (send-then-re-read) -- the promotion mutation itself has no
+  // read endpoint of its own to re-fetch.
+  const lastKnowledgeContextQuery = useRef(null)
   const [thread, setThread] = useState(null)
   const [threadReload, setThreadReload] = useState(0)
   const [reload, setReload] = useState(0)
@@ -330,6 +340,33 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     const user = session.data.user || session.data
     return user.workspace_id || null
   }, [session])
+
+  // The caller's own workspace role (`owner`/`admin`/`editor`/`viewer`),
+  // read once the workspace resolves -- independent of `scope`/`reload`
+  // since it does not change with the project or with any other section's
+  // mutation. Only ever used as a UI hint for the lesson-promotion form
+  // below; the server's own 403 on that mutation is still the real gate.
+  useEffect(() => {
+    if (!workspaceId) {
+      setWorkspaceInfo(envelope(DataState.UNAVAILABLE, { reason: 'no_active_workspace' }))
+      return undefined
+    }
+    const controller = new AbortController()
+    let active = true
+    canonical
+      .workspace({ workspaceId, signal: controller.signal })
+      .then(result => {
+        if (active) setWorkspaceInfo(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setWorkspaceInfo(envelope(DataState.ERROR, { reason: 'workspace_failed' }))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [canonical, workspaceId])
 
   useEffect(() => {
     if (!scope) {
@@ -799,6 +836,74 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Search Project Brain's `/knowledge/context` -- the only real route with
+   * `language`/`geo` filters, distinct from `searchKnowledge` above. Same
+   * "nothing fetched until asked" reasoning: no honest default page exists
+   * before a query.
+   */
+  const searchKnowledgeContext = useMemo(() => {
+    if (!scope) return null
+    return async (query, language = null, geo = null) => {
+      lastKnowledgeContextQuery.current = { query, language, geo }
+      setKnowledgeContext(envelope(DataState.LOADING))
+      try {
+        const result = await canonical.knowledgeContext({ ...scope, query, language, geo })
+        setKnowledgeContext(result)
+      } catch (error) {
+        setKnowledgeContext(envelope(DataState.ERROR, { reason: (error && error.code) || 'knowledge_context_failed' }))
+      }
+    }
+  }, [canonical, scope])
+
+  /**
+   * Promote one project-scoped knowledge item to reusable NICHE/GLOBAL scope
+   * (owner-only server-side). `sourceProjectId` is always the current
+   * project, never a typed field -- same "scope comes from the server, not
+   * the form" rule every other create in this file already follows.
+   *
+   * Send-then-re-read: the promotion mutation itself has no read endpoint,
+   * so there is nothing to optimistically merge -- the outcome shown is the
+   * mutation's own authoritative response, never a locally-guessed one. If a
+   * context query was already run, it is re-issued afterward so any change
+   * to what `/knowledge/context` would now return is reflected rather than
+   * left stale, the same discipline `setReload` applies to every other
+   * mutation here.
+   */
+  const promoteKnowledgeLesson = useMemo(() => {
+    if (!scope) return null
+    return async payload => {
+      if (!payload) return
+      setPromoteLessonOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.promoteKnowledgeLesson({
+          ...scope,
+          sourceProjectId: scope.projectId,
+          ...payload,
+          idempotencyKey: `knowledge-lesson-promote-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setPromoteLessonOutcome({ state: 'succeeded', promotion: result.data })
+        } else if (result.state === DataState.PARTIAL) {
+          setPromoteLessonOutcome({ state: 'conflict', reason: result.reason || 'knowledge_lesson_conflict' })
+        } else if (result.state === DataState.UNAVAILABLE) {
+          setPromoteLessonOutcome({ state: 'denied', reason: result.reason || 'knowledge_lesson_promotion_denied' })
+        } else {
+          setPromoteLessonOutcome({ state: 'failed', reason: result.reason || 'knowledge_lesson_promote_failed' })
+        }
+      } catch (error) {
+        setPromoteLessonOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'knowledge_lesson_promote_failed',
+        })
+      }
+      if (lastKnowledgeContextQuery.current && searchKnowledgeContext) {
+        const { query, language, geo } = lastKnowledgeContextQuery.current
+        searchKnowledgeContext(query, language, geo)
+      }
+    }
+  }, [canonical, scope, searchKnowledgeContext])
+
   // A Project Thread requires exactly one project (thread_id_for raises
   // without it); Strategy Lab requires none. This dashboard's session model
   // resolves at most one active project per user, so which kind applies is
@@ -963,6 +1068,12 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       thread: thread || NOT_YET_SERVED,
       threadKind,
       knowledge: knowledgeSearch || NO_KNOWLEDGE_SEARCH_YET,
+      knowledgeContext: knowledgeContext || NO_KNOWLEDGE_CONTEXT_YET,
+      // Plain value, not an envelope -- same convention as `permissions`/
+      // `recommendationAction` below: a UI hint only, `null` when the
+      // workspace role has not resolved (or resolved to an error), never
+      // defaulted to a permissive value.
+      knowledgeRole: workspaceInfo && workspaceInfo.state === DataState.READY ? workspaceInfo.data.role || null : null,
       economics:
         profitCenter && profitCenter.state === DataState.READY
           ? envelope(DataState.READY, {
@@ -1035,12 +1146,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     mediaOperationsResult,
     publicationCalendarResult,
     knowledgeSearch,
+    knowledgeContext,
+    workspaceInfo,
     thread,
     threadKind,
   ])
 
   const handlers = useMemo(() => {
     let base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
+    if (searchKnowledgeContext) base = { ...base, onSearchKnowledgeContext: searchKnowledgeContext }
+    if (promoteKnowledgeLesson) base = { ...base, onPromoteKnowledgeLesson: promoteKnowledgeLesson }
     if (sendMessage) base = { ...base, onSend: sendMessage }
     if (decideRecommendation) {
       base = {
@@ -1073,6 +1188,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     decideRecommendation,
     requestReport,
     searchKnowledge,
+    searchKnowledgeContext,
+    promoteKnowledgeLesson,
     sendMessage,
   ])
 
@@ -1086,6 +1203,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       createCalendarMasterOutcome={createCalendarMasterOutcome}
       createCalendarOverrideOutcome={createCalendarOverrideOutcome}
       createCalendarTransitionOutcome={createCalendarTransitionOutcome}
+      promoteLessonOutcome={promoteLessonOutcome}
       initialSection={initialSection}
     />
   )

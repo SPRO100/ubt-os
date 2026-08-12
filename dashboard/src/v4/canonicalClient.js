@@ -42,6 +42,20 @@ const ROUTES = Object.freeze({
   knowledgeSearch: (workspaceId, projectId, query) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/knowledge/search` +
     `?query=${encodeURIComponent(query)}`,
+  // `/knowledge/context` (PR #162's Project Brain Knowledge Core
+  // reconciliation) -- the only real Project Brain route with `language`/
+  // `geo` filter parameters; `knowledgeSearch` above has neither.
+  knowledgeContext: (workspaceId, projectId, query, language, geo, limit) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/knowledge/context` +
+    `?query=${encodeURIComponent(query)}` +
+    (language ? `&language=${encodeURIComponent(language)}` : '') +
+    (geo ? `&geo=${encodeURIComponent(geo)}` : '') +
+    `&limit=${encodeURIComponent(limit)}`,
+  knowledgeLessonPromote: workspaceId =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/knowledge/lessons/promote`,
+  // `GET /workspaces/{workspace_id}` (`routers/domain.py`) -- the only real
+  // source of the caller's own role in this workspace.
+  workspace: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}`,
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -1020,6 +1034,128 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         traceId: result.traceId,
         data: { items: result.data.items || [] },
       })
+    },
+
+    /**
+     * Read one project's language/GEO-filtered knowledge context
+     * (`retrieve_context`, `/knowledge/context`, PR #162's Project Brain
+     * Knowledge Core reconciliation). Distinct from `knowledgeSearch` above:
+     * this is the only real route with `language`/`geo` filter parameters,
+     * and its 200 body carries its own domain-level `status`
+     * (`ready`/`empty`/`partial`/`unavailable`) plus an `uncertainty` list --
+     * both are honoured here exactly as `mediaOperations`/
+     * `publicationCalendar` already honour their own embedded `status`
+     * fields, never collapsed to a bare `ready`. `knowledgeSearch`'s own
+     * binding above is untouched by this method.
+     */
+    async knowledgeContext({ workspaceId, projectId, query, language = null, geo = null, limit = 10, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'knowledge context requires a workspace and a project')
+      }
+      const trimmed = (query || '').trim()
+      if (trimmed.length < 2) {
+        throw new CanonicalClientError('invalid_request', 'knowledge context requires a query of at least two characters')
+      }
+      const result = await request(ROUTES.knowledgeContext(workspaceId, projectId, trimmed, language, geo, limit), {
+        signal,
+        fetchImpl,
+      })
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      const state =
+        body.status === 'partial'
+          ? DataState.PARTIAL
+          : body.status === 'empty'
+            ? DataState.EMPTY
+            : body.status === 'unavailable'
+              ? DataState.UNAVAILABLE
+              : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        uncertainty: body.uncertainty || [],
+        data: { items: body.items || [], language: body.language || null, geo: body.geo || null, query: body.query },
+      })
+    },
+
+    /**
+     * Promote a project-scoped knowledge item to reusable NICHE/GLOBAL scope
+     * (`promote_lesson`, `/knowledge/lessons/promote`, migration 35). Owner
+     * only, server-side: a 403 (`knowledge_lesson_promotion_denied`) maps to
+     * `DataState.UNAVAILABLE` through the shared `stateFromStatus`, the same
+     * as every other 403 in this client -- no special "forbidden" state is
+     * invented here, the caller distinguishes it by `result.reason`. A 409
+     * (idempotency-key replay conflict) maps to `DataState.PARTIAL`, the same
+     * as every other 409 in this client.
+     */
+    async promoteKnowledgeLesson({
+      workspaceId,
+      sourceProjectId,
+      sourceItemId,
+      targetScope,
+      language = 'und',
+      geo = null,
+      title,
+      generalizedContent,
+      confidence,
+      reason,
+      expiresAt = null,
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId) {
+        throw new CanonicalClientError('invalid_request', 'lesson promotion requires a workspace')
+      }
+      requireNonEmptyString(sourceProjectId, 'invalid_request', 'lesson promotion requires the source project id')
+      requireNonEmptyString(sourceItemId, 'invalid_request', 'lesson promotion requires the source knowledge item id')
+      if (targetScope !== 'NICHE' && targetScope !== 'GLOBAL') {
+        throw new CanonicalClientError('invalid_request', 'target scope must be NICHE or GLOBAL')
+      }
+      requireNonEmptyString(title, 'invalid_request', 'lesson promotion requires a title')
+      requireNonEmptyString(generalizedContent, 'invalid_request', 'lesson promotion requires generalized content')
+      requireNonEmptyString(reason, 'invalid_request', 'lesson promotion requires a reason')
+      if (typeof confidence !== 'number' || Number.isNaN(confidence) || confidence < 0 || confidence > 1) {
+        throw new CanonicalClientError('invalid_request', 'confidence must be a number between 0 and 1')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      return await request(ROUTES.knowledgeLessonPromote(workspaceId), {
+        method: 'POST',
+        signal,
+        fetchImpl,
+        extraHeaders: { 'Idempotency-Key': idempotencyKey },
+        body: {
+          source_project_id: sourceProjectId,
+          source_item_id: sourceItemId,
+          target_scope: targetScope,
+          language,
+          geo,
+          title,
+          generalized_content: generalizedContent,
+          confidence,
+          reason,
+          expires_at: expiresAt,
+        },
+      })
+    },
+
+    /**
+     * Read one workspace through the membership boundary
+     * (`GET /workspaces/{workspace_id}`, `routers/domain.py`) -- the only
+     * real source of the caller's own role (`owner`/`admin`/`editor`/
+     * `viewer`) in this workspace. Used only as a UI hint to decide whether
+     * to even offer the owner-gated lesson-promotion form; the actual gate
+     * is still the server's own 403 on the mutation itself, so a stale read
+     * here can only ever hide a control the server would refuse anyway, never
+     * grant one it would not.
+     */
+    async workspace({ workspaceId, signal = null }) {
+      if (!workspaceId) {
+        throw new CanonicalClientError('invalid_request', 'reading a workspace requires its id')
+      }
+      const result = await request(ROUTES.workspace(workspaceId), { signal, fetchImpl })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
     },
 
     /**

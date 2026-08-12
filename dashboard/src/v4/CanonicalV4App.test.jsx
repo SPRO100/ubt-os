@@ -1229,6 +1229,215 @@ describe('project brain', () => {
     renderApp({}, {}, 'brain')
     expect(screen.queryByLabelText('Поиск по знаниям проекта')).toBeFalsy()
   })
+
+  it('sends language and GEO filters to the real /knowledge/context search, but only once a query is typed', () => {
+    const onSearchKnowledgeContext = vi.fn()
+    renderApp({}, { onSearchKnowledgeContext }, 'brain')
+    const query = screen.getByLabelText('Поиск контекста знаний проекта')
+    const language = screen.getByLabelText('Фильтр по языку')
+    const geo = screen.getByLabelText('Фильтр по GEO')
+    const buttons = screen.getAllByRole('button', { name: 'Искать' })
+    const contextButton = buttons[buttons.length - 1]
+
+    fireEvent.change(query, { target: { value: 'a' } })
+    expect(contextButton.disabled).toBe(true)
+    expect(onSearchKnowledgeContext).not.toHaveBeenCalled()
+
+    fireEvent.change(query, { target: { value: 'onboarding' } })
+    fireEvent.change(language, { target: { value: 'ru' } })
+    fireEvent.change(geo, { target: { value: 'RU' } })
+    fireEvent.click(contextButton)
+    expect(onSearchKnowledgeContext).toHaveBeenCalledWith('onboarding', 'ru', 'RU')
+  })
+
+  it('sends null filters, not empty strings, when language/GEO are left blank', () => {
+    const onSearchKnowledgeContext = vi.fn()
+    renderApp({}, { onSearchKnowledgeContext }, 'brain')
+    fireEvent.change(screen.getByLabelText('Поиск контекста знаний проекта'), { target: { value: 'onboarding' } })
+    const buttons = screen.getAllByRole('button', { name: 'Искать' })
+    fireEvent.click(buttons[buttons.length - 1])
+    expect(onSearchKnowledgeContext).toHaveBeenCalledWith('onboarding', null, null)
+  })
+
+  it('shows freshness, provenance and confidence for a context entry -- real fields, no fabricated summary', () => {
+    renderApp({}, { onSearchKnowledgeContext: vi.fn() }, 'brain')
+    expect(screen.getByText('Свежее')).toBeTruthy()
+    expect(screen.getByText(/test-only:\/\/context\/1/)).toBeTruthy()
+    expect(screen.getByText('0.7')).toBeTruthy()
+    expect(screen.getByText('Урок')).toBeTruthy()
+    expect(screen.getByText('Нет')).toBeTruthy() // owner_approved: false, rendered honestly, not hidden
+  })
+
+  it('shows the context read as empty, partial or unavailable exactly as the server reported it, with its own uncertainty', () => {
+    const { unmount: unmountEmpty } = renderApp(
+      { knowledgeContext: envelope(DataState.EMPTY, { reason: null }) },
+      { onSearchKnowledgeContext: vi.fn() },
+      'brain',
+    )
+    // EMPTY is one of `StateBlock`'s generic-label states -- the card's own
+    // `<Empty>` fallback text is for a READY response with zero items, a
+    // different case, and is never reached here.
+    expect(screen.getByText('Данных нет')).toBeTruthy()
+    unmountEmpty()
+
+    const { unmount: unmountPartial } = renderApp(
+      {
+        knowledgeContext: envelope(DataState.PARTIAL, {
+          uncertainty: ['no_cross_market_fallback_applied'],
+          data: { items: [] },
+        }),
+      },
+      { onSearchKnowledgeContext: vi.fn() },
+      'brain',
+    )
+    expect(screen.getByText('no_cross_market_fallback_applied')).toBeTruthy()
+    unmountPartial()
+
+    renderApp(
+      { knowledgeContext: envelope(DataState.UNAVAILABLE, { reason: 'project_brain_store_unavailable' }) },
+      { onSearchKnowledgeContext: vi.fn() },
+      'brain',
+    )
+    expect(screen.getByText('project_brain_store_unavailable')).toBeTruthy()
+  })
+
+  it('shows a loading state, not a false empty, before the operator has run a context search', () => {
+    renderApp({ knowledgeContext: undefined }, { onSearchKnowledgeContext: vi.fn() }, 'brain')
+    expect(screen.getByText('Загружаем…')).toBeTruthy()
+  })
+
+  it('offers the promotion form only to a confirmed workspace owner', () => {
+    const { unmount: unmountOwner } = renderApp(
+      { knowledgeRole: 'owner' },
+      { onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() },
+      'brain',
+    )
+    expect(screen.getByLabelText(/ID знания-источника/)).toBeTruthy()
+    unmountOwner()
+
+    const { unmount: unmountViewer } = renderApp(
+      { knowledgeRole: 'viewer' },
+      { onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() },
+      'brain',
+    )
+    expect(screen.queryByLabelText(/ID знания-источника/)).toBeFalsy()
+    expect(screen.getByText(/viewer/)).toBeTruthy()
+    unmountViewer()
+
+    renderApp({ knowledgeRole: null }, { onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() }, 'brain')
+    expect(screen.queryByLabelText(/ID знания-источника/)).toBeFalsy()
+    expect(screen.getByText(/роль в текущем воркспейсе ещё не подтверждена backend/)).toBeTruthy()
+  })
+
+  it('renders no promotion card at all when no promotion handler was given, even for an owner', () => {
+    renderApp({ knowledgeRole: 'owner' }, { onSearchKnowledgeContext: vi.fn() }, 'brain')
+    expect(screen.queryByText('Продвижение в общие знания')).toBeFalsy()
+  })
+
+  it('pre-fills the promotion form from a context row, but still lets the operator submit their own edited values', () => {
+    const onPromoteKnowledgeLesson = vi.fn()
+    renderApp({ knowledgeRole: 'owner' }, { onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson }, 'brain')
+    fireEvent.click(screen.getByRole('button', { name: 'Продвинуть' }))
+    expect(screen.getByLabelText(/ID знания-источника/).value).toBe('5b1e6b0a-2f3d-4a7a-9c1a-0f2b6b0e8f31')
+    expect(screen.getByLabelText(/Заголовок обобщённого знания/).value).toBe('Тестовый урок для продвижения')
+
+    fireEvent.change(screen.getByLabelText(/Обоснование продвижения/), { target: { value: 'Проверено на трёх проектах' } })
+    fireEvent.click(screen.getByRole('button', { name: /Продвинуть в нишевые знания/ }))
+
+    expect(onPromoteKnowledgeLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceItemId: '5b1e6b0a-2f3d-4a7a-9c1a-0f2b6b0e8f31',
+        targetScope: 'NICHE',
+        title: 'Тестовый урок для продвижения',
+        reason: 'Проверено на трёх проектах',
+      }),
+    )
+  })
+
+  it('rejects a submit with an invalid source item id instead of sending it', () => {
+    const onPromoteKnowledgeLesson = vi.fn()
+    renderApp({ knowledgeRole: 'owner' }, { onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson }, 'brain')
+    fireEvent.change(screen.getByLabelText(/ID знания-источника/), { target: { value: 'not-a-uuid' } })
+    fireEvent.change(screen.getByLabelText(/Заголовок обобщённого знания/), { target: { value: 'Title' } })
+    fireEvent.change(screen.getByLabelText(/Обобщённый текст/), { target: { value: 'Content' } })
+    fireEvent.change(screen.getByLabelText(/Обоснование продвижения/), { target: { value: 'Reason' } })
+    fireEvent.click(screen.getByRole('button', { name: /Продвинуть в нишевые знания/ }))
+    expect(onPromoteKnowledgeLesson).not.toHaveBeenCalled()
+    expect(screen.getByText(/ID знания-источника/)).toBeTruthy()
+  })
+
+  it('shows a succeeded promotion outcome with the server-returned status, never an optimistic guess', () => {
+    render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), knowledgeRole: 'owner' }}
+        handlers={{ onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() }}
+        promoteLessonOutcome={{
+          state: 'succeeded',
+          promotion: { id: 'promotion-real-1', status: 'approved' },
+        }}
+        initialSection="brain"
+      />,
+    )
+    const outcome = document.querySelector('[data-outcome="succeeded"]')
+    expect(outcome.getAttribute('role')).toBe('status')
+    expect(outcome.textContent).toContain('promotion-real-1')
+    expect(outcome.textContent).toContain('Одобрено')
+  })
+
+  it('shows a denied promotion outcome distinctly from a conflict or a generic failure', () => {
+    const { unmount: unmountDenied } = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), knowledgeRole: 'owner' }}
+        handlers={{ onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() }}
+        promoteLessonOutcome={{ state: 'denied', reason: 'knowledge_lesson_promotion_denied' }}
+        initialSection="brain"
+      />,
+    )
+    const denied = document.querySelector('[data-outcome="denied"]')
+    expect(denied.getAttribute('role')).toBe('alert')
+    expect(denied.textContent).toContain('knowledge_lesson_promotion_denied')
+    unmountDenied()
+
+    render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), knowledgeRole: 'owner' }}
+        handlers={{ onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson: vi.fn() }}
+        promoteLessonOutcome={{ state: 'conflict', reason: 'knowledge_lesson_idempotency_conflict' }}
+        initialSection="brain"
+      />,
+    )
+    const conflict = document.querySelector('[data-outcome="conflict"]')
+    expect(conflict.getAttribute('role')).toBe('status')
+    expect(conflict.textContent).toContain('knowledge_lesson_idempotency_conflict')
+  })
+
+  it('never calls onPromoteKnowledgeLesson from a direct form submit while a promotion is sending', () => {
+    const onPromoteKnowledgeLesson = vi.fn()
+    const { container } = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), knowledgeRole: 'owner' }}
+        handlers={{ onSearchKnowledgeContext: vi.fn(), onPromoteKnowledgeLesson }}
+        promoteLessonOutcome={{ state: 'sending' }}
+        initialSection="brain"
+      />,
+    )
+    const form = screen.getByLabelText(/ID знания-источника/).closest('form')
+    expect(form.getAttribute('aria-busy')).toBe('true')
+    fireEvent.submit(form)
+    expect(onPromoteKnowledgeLesson).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-outcome]')).toBeNull()
+  })
+
+  it('keeps the plain knowledge search and the context search as two independent bindings', () => {
+    const onSearchKnowledge = vi.fn()
+    const onSearchKnowledgeContext = vi.fn()
+    renderApp({}, { onSearchKnowledge, onSearchKnowledgeContext }, 'brain')
+    fireEvent.change(screen.getByLabelText('Поиск по знаниям проекта'), { target: { value: 'seasonality' } })
+    const buttons = screen.getAllByRole('button', { name: 'Искать' })
+    fireEvent.click(buttons[0])
+    expect(onSearchKnowledge).toHaveBeenCalledWith('seasonality')
+    expect(onSearchKnowledgeContext).not.toHaveBeenCalled()
+  })
 })
 
 describe('profit center', () => {
