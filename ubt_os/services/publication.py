@@ -1,6 +1,7 @@
 """RPC-граница Publication Service и Account Fleet Phase 6."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -147,6 +148,218 @@ class PublicationStore:
             },
             trace_id=trace_id,
         )
+
+    @staticmethod
+    def _parse_datetime(value: Any) -> datetime | None:
+        if not value:
+            return None
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+    @classmethod
+    def _account_item(
+        cls,
+        row: dict[str, Any],
+        health_event: dict[str, Any] | None,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+    ) -> dict[str, Any]:
+        """Project a durable ``fleet_accounts`` row without exposing secrets.
+
+        ``account_editions.account_reference`` has no FK to a fleet account, so
+        the binding is deliberately unavailable until a canonical identifier
+        exists.  Health terminology is the vocabulary used by account_health.py.
+        """
+        account_id = UUID(str(row["id"]))
+        status = str((health_event or {}).get("current_status") or row.get("status") or "unknown")
+        score = (health_event or {}).get("health_score", row.get("health_score"))
+        score_int = int(score) if score is not None else None
+        if status in {"paused", "archived"}:
+            health, safety = "paused", "paused"
+        elif status in {"quarantined", "auth_failed", "restricted"}:
+            health, safety = "blocked", "manual_review"
+        elif status == "warming":
+            health, safety = "healthy", "warmup"
+        elif status in {"degraded", "limited", "token_expiring"} or (
+            score_int is not None and score_int < 70
+        ):
+            health, safety = "degraded", "rate_limited" if status == "limited" else "normal"
+        else:
+            health, safety = "healthy", "normal"
+        observed = cls._parse_datetime(
+            (health_event or {}).get("observed_at") or row.get("updated_at")
+        )
+        now = datetime.now(timezone.utc)
+        freshness = "unknown" if observed is None else ("fresh" if (now - observed).total_seconds() <= 86400 else "stale")
+        availability = "ready" if health_event else "partial"
+        reasons = []
+        reason = (health_event or {}).get("reason_summary") or row.get("last_error_code")
+        if reason:
+            reasons.append(str(reason))
+        created = cls._parse_datetime(row.get("created_at")) or now
+        updated = cls._parse_datetime(row.get("updated_at")) or created
+        actor = (health_event or {}).get("created_by_id") or row.get("created_by_auth_user_id")
+        return {
+            "account_id": account_id,
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "display_name": str(row.get("display_name") or "Unnamed account"),
+            "platform": str(row.get("platform") or "unknown"),
+            "status": status,
+            "risk_class": str(row.get("risk_class") or "unknown"),
+            "health": health,
+            "safety": safety,
+            "health_score": score_int,
+            "publishable": bool(health_event) and health in {"healthy", "degraded"} and safety == "normal",
+            "health_reasons": reasons,
+            "version": max(1, int(row.get("version") or 1)),
+            "created_at": created,
+            "updated_at": updated,
+            "freshness": freshness,
+            "provenance": "mixed" if health_event else "fleet_accounts",
+            "availability": availability,
+            "edition_binding": {
+                "status": "unavailable",
+                "edition_ids": [],
+                "reason": "account_edition_identifier_not_persisted",
+            },
+            "audit": {
+                "actor_id": str(actor) if actor else None,
+                "occurred_at": cls._parse_datetime(
+                    (health_event or {}).get("observed_at") or row.get("updated_at")
+                ),
+                "source": "account_health_events" if health_event else "fleet_accounts",
+            },
+        }
+
+    async def list_accounts(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        limit: int,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        bounded_limit = max(1, min(limit, 1000))
+        account_rows = await self._data_client.rows(
+            "fleet_accounts",
+            [
+                ("select", "id,workspace_id,project_id,platform,display_name,status,risk_class,health_score,version,created_by_auth_user_id,created_at,updated_at"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("project_id", f"eq.{project_id}"),
+                ("order", "created_at.desc"),
+                ("limit", str(bounded_limit + 1)),
+            ],
+            trace_id=trace_id,
+        )
+        capped = len(account_rows) > bounded_limit
+        account_rows = account_rows[:bounded_limit]
+        health_unavailable = False
+        try:
+            health_rows = await self._data_client.rows(
+                "account_health_events",
+                [
+                    ("select", "account_id,current_status,health_score,reason_summary,observed_at,created_by_id"),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("project_id", f"eq.{project_id}"),
+                    ("order", "observed_at.desc"),
+                    ("limit", "10000"),
+                ],
+                trace_id=trace_id,
+            )
+        except ApiProblem:
+            health_rows = []
+            health_unavailable = True
+        latest: dict[str, dict[str, Any]] = {}
+        for event in health_rows:
+            account_key = str(event.get("account_id") or "")
+            if account_key and account_key not in latest:
+                latest[account_key] = event
+        items = [
+            self._account_item(
+                row,
+                latest.get(str(row.get("id"))),
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
+            for row in account_rows
+        ]
+        status = "partial" if capped or any(item["availability"] != "ready" for item in items) else ("ready" if items else "empty")
+        return {
+            "status": status,
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "items": items,
+            "summary": {
+                "total": len(items),
+                "ready": sum(item["availability"] == "ready" for item in items),
+                "partial": sum(item["availability"] == "partial" for item in items),
+                "unavailable": 0,
+            },
+            "freshness": {
+                "complete": not capped,
+                "source": "fleet_accounts+account_health_events",
+                "health_events_capped": len(health_rows) >= 10000,
+                "health_events_unavailable": health_unavailable,
+                "limit": bounded_limit,
+            },
+            "unavailable_reason": None,
+        }
+
+    async def get_account(
+        self,
+        *,
+        account_id: UUID,
+        workspace_id: UUID,
+        project_id: UUID,
+        trace_id: str,
+    ) -> dict[str, Any] | None:
+        rows = await self._data_client.rows(
+            "fleet_accounts",
+            [
+                ("select", "id,workspace_id,project_id,platform,display_name,status,risk_class,health_score,version,created_by_auth_user_id,created_at,updated_at"),
+                ("id", f"eq.{account_id}"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("project_id", f"eq.{project_id}"),
+                ("limit", "1"),
+            ],
+            trace_id=trace_id,
+        )
+        if not rows:
+            return None
+        try:
+            health_rows = await self._data_client.rows(
+                "account_health_events",
+                [
+                    ("select", "account_id,current_status,health_score,reason_summary,observed_at,created_by_id"),
+                    ("account_id", f"eq.{account_id}"),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("project_id", f"eq.{project_id}"),
+                    ("order", "observed_at.desc"),
+                    ("limit", "1"),
+                ],
+                trace_id=trace_id,
+            )
+        except ApiProblem:
+            health_rows = []
+        item = self._account_item(
+            rows[0],
+            health_rows[0] if health_rows else None,
+            workspace_id=workspace_id,
+            project_id=project_id,
+        )
+        return {
+            "status": item["availability"],
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "item": item,
+            "freshness": {"complete": bool(health_rows), "source": "fleet_accounts+account_health_events"},
+            "unavailable_reason": None,
+        }
 
     async def reserve_slot(
         self,
