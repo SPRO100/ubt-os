@@ -178,7 +178,7 @@ async def test_read_model_empty_partial_and_unavailable_states_are_passthrough()
     client = FakeDataClient()
     store = PublicationCalendarStore(client)
     for status in ("empty", "partial", "unavailable"):
-        client.rows["read_publication_calendar_v7"] = [{"status": status, "items": []}]
+        client.rows["read_publication_calendar_v8"] = [{"status": status, "items": []}]
         result = await store.read(workspace_id="workspace-1", project_id="project-1", entry_id=None, limit=100, trace_id="trace")
         assert result["status"] == status
 
@@ -194,7 +194,7 @@ async def test_read_model_forwards_bounded_window_and_scope_filters() -> None:
         subproject_id="sub-1", account_id="account-1", trace_id="trace",
     )
     name, args = client.calls[-1]
-    assert name == "read_publication_calendar_v7"
+    assert name == "read_publication_calendar_v8"
     assert args["p_limit"] == 500
     assert args["p_subproject_id"] == "sub-1"
     assert args["p_account_id"] == "account-1"
@@ -203,7 +203,7 @@ async def test_read_model_forwards_bounded_window_and_scope_filters() -> None:
 @pytest.mark.asyncio
 async def test_read_version_can_be_passed_to_optimistic_transition() -> None:
     client = FakeDataClient()
-    client.rows["read_publication_calendar_v7"] = [{
+    client.rows["read_publication_calendar_v8"] = [{
         "status": "ready",
         "items": [{"entry_id": "master-1", "entry_kind": "master", "version": 7, "data": {"version": 7}}],
     }]

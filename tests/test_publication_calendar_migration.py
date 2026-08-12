@@ -45,6 +45,20 @@ def test_runtime_postgres_is_explicitly_not_simulated() -> None:
     assert "psql" not in MIGRATION.lower()
 
 
+def test_canonical_binding_read_model_is_additive_and_guarded() -> None:
+    canonical = (ROOT / "deploy/38_calendar_canonical_account_edition_binding.sql").read_text(encoding="utf-8")
+    rollback = (ROOT / "deploy/38_calendar_canonical_account_edition_binding.rollback.sql").read_text(encoding="utf-8")
+    assert "read_publication_calendar_v8" in canonical
+    assert "account_edition_bindings" in canonical
+    assert "relrowsecurity" in canonical
+    assert "canonical_binding_missing" in canonical
+    assert "canonical_binding_read_failed" in canonical
+    assert "account_edition_ref" in canonical or "account_edition_id" in canonical
+    assert "DROP TABLE" not in canonical
+    assert "rollback blocked" in rollback
+    assert "DROP FUNCTION IF EXISTS read_publication_calendar_v8" in rollback
+
+
 def test_public_route_blocks_client_published_and_rpc_maps_calendar_errors() -> None:
     assert '"calendar_platform_receipt_required"' in ROUTER
     assert "target_state == \"published\"" in ROUTER
