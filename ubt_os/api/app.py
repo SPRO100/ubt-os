@@ -22,6 +22,7 @@ from ubt_os.api.legacy import LegacyApiClient
 from ubt_os.api.middleware import RequestBodyLimitMiddleware, RequestContextMiddleware
 from ubt_os.api.routers import (
     attribution,
+    account_edition_identity,
     auth,
     dashboard,
     dashboard_data,
@@ -61,6 +62,7 @@ from ubt_os.services.phase8 import Phase8Store
 from ubt_os.services.profit_center import ProfitCenterStore
 from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.publication import PublicationStore
+from ubt_os.services.account_edition_identity import AccountEditionIdentityStore
 from ubt_os.services.publication_calendar import PublicationCalendarStore
 from ubt_os.services.security_audit import (
     LoggingSecurityAuditWriter,
@@ -192,6 +194,7 @@ def create_app(
     )
     app.state.content_v3_store = content_v3_store or ContentV3Store(data_client)
     app.state.publication_store = publication_store or PublicationStore(data_client)
+    app.state.account_edition_identity_store = AccountEditionIdentityStore(data_client)
     app.state.publication_calendar_store = publication_calendar_store or PublicationCalendarStore(data_client)
     app.state.attribution_store = attribution_store or AttributionStore(data_client)
     app.state.attribution_privacy = AttributionPrivacy(
@@ -334,6 +337,7 @@ def create_app(
         prefix="/api/v1",
         tags=["publication-calendar-v7"],
     )
+    app.include_router(account_edition_identity.router, prefix="/api/v1", tags=["account-edition-identity"])
     app.include_router(
         attribution.read_router,
         prefix="/api/v1",
