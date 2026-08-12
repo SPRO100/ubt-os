@@ -281,6 +281,9 @@ async def test_owner_can_create_each_canonical_input_type() -> None:
             return {"id": "cost"}
 
     class Economics:
+        async def record_cost(self, **_: object) -> dict[str, object]:
+            return {"id": "cost"}
+
         async def record_payout(self, **_: object) -> dict[str, object]:
             return {"id": "payout"}
 
@@ -371,7 +374,7 @@ def test_routes_are_project_scoped_and_use_canonical_sources() -> None:
     source = (ROOT / "ubt_os" / "api" / "routers" / "economics_inputs.py").read_text(encoding="utf-8")
     assert source.count("/workspaces/{workspace_id}/projects/{project_id}/economics/inputs/") == 4
     assert "attribution_store.ingest_conversion" in source
-    assert "attribution_store.record_cost" in source
+    assert "economics_input_store.record_cost" in source
     assert "economics_input_store.record_content_cost" in source
     assert "economics_input_store.record_payout" in source
 
@@ -382,6 +385,8 @@ def test_migration_is_additive_and_rollback_guarded() -> None:
     assert "ADD COLUMN IF NOT EXISTS" in migration
     assert "record_manual_payout_v1" in migration
     assert "record_manual_content_cost_v1" in migration
+    assert "record_manual_cost_v1" in migration
+    assert "cost_events_manual_scale_v1" in rollback
     assert "ALTER COLUMN currency TYPE VARCHAR(12)" in migration
     assert "source_kind = 'manual'" in rollback
     assert "content_cost_events_currency_code_v1" in rollback

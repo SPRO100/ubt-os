@@ -5,6 +5,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM content_cost_events WHERE char_length(currency) > 3) THEN
         RAISE EXCEPTION 'migration 37 rollback blocked: wide currency history exists';
     END IF;
+    IF EXISTS (SELECT 1 FROM cost_events WHERE amount_scale <> 6)
+       OR EXISTS (SELECT 1 FROM content_cost_events WHERE amount_scale <> 0) THEN
+        RAISE EXCEPTION 'migration 37 rollback blocked: explicit scale history exists';
+    END IF;
     IF EXISTS (
         SELECT 1 FROM payout_events
         WHERE source_kind = 'manual'
@@ -18,6 +22,9 @@ END
 $guard$;
 DROP FUNCTION IF EXISTS record_manual_payout_v1(UUID, UUID, UUID, UUID, TEXT, JSONB);
 DROP FUNCTION IF EXISTS record_manual_content_cost_v1(UUID, UUID, UUID, UUID, JSONB);
+DROP FUNCTION IF EXISTS record_manual_cost_v1(UUID, UUID, UUID, UUID, TEXT, JSONB);
+ALTER TABLE cost_events DROP CONSTRAINT IF EXISTS cost_events_manual_scale_v1, DROP COLUMN IF EXISTS amount_scale;
+ALTER TABLE content_cost_events DROP CONSTRAINT IF EXISTS content_cost_events_manual_scale_v1, DROP COLUMN IF EXISTS amount_scale;
 ALTER TABLE content_cost_events
     DROP CONSTRAINT IF EXISTS content_cost_events_currency_code_v1;
 ALTER TABLE content_cost_events

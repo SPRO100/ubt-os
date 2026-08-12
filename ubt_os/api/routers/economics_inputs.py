@@ -184,7 +184,7 @@ async def create_cost(
     payload["metadata"] = metadata
 
     async def operation() -> dict[str, Any]:
-        return await request.app.state.attribution_store.record_cost(
+        return await request.app.state.economics_input_store.record_cost(
             cost_id=resource_id,
             workspace_id=workspace_id,
             project_id=project_id,

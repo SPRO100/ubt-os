@@ -10,6 +10,21 @@ ALTER TABLE payout_events
     ADD COLUMN IF NOT EXISTS created_by_type VARCHAR(20) NOT NULL DEFAULT 'system',
     ADD COLUMN IF NOT EXISTS created_by_id VARCHAR(200) NOT NULL DEFAULT 'legacy-migration';
 
+ALTER TABLE cost_events
+    ADD COLUMN IF NOT EXISTS amount_scale SMALLINT NOT NULL DEFAULT 6;
+ALTER TABLE content_cost_events
+    ADD COLUMN IF NOT EXISTS amount_scale SMALLINT NOT NULL DEFAULT 0;
+DO $scale_guard$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'cost_events_manual_scale_v1') THEN
+        ALTER TABLE cost_events ADD CONSTRAINT cost_events_manual_scale_v1 CHECK (amount_scale BETWEEN 0 AND 6);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'content_cost_events_manual_scale_v1') THEN
+        ALTER TABLE content_cost_events ADD CONSTRAINT content_cost_events_manual_scale_v1 CHECK (amount_scale BETWEEN 0 AND 18);
+    END IF;
+END
+$scale_guard$;
+
 -- The historical content table used CHAR(3), which cannot represent USDT.
 -- Widen only this canonical source; unrelated legacy money tables are untouched.
 ALTER TABLE content_cost_events
@@ -123,6 +138,71 @@ BEGIN
         (p_payload->>'amount_scale')::INTEGER, 'manual',
         NULLIF(p_payload->>'source_reference', ''), NULLIF(p_payload->>'correction_reason', ''),
         'user', p_auth_user_id::TEXT
+    ) RETURNING * INTO existing;
+    RETURN NEXT existing;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION record_manual_cost_v1(
+    p_cost_id UUID,
+    p_workspace_id UUID,
+    p_project_id UUID,
+    p_auth_user_id UUID,
+    p_idempotency_key TEXT,
+    p_payload JSONB
+) RETURNS SETOF cost_events
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp AS $function$
+DECLARE
+    existing cost_events%ROWTYPE;
+    predecessor cost_events%ROWTYPE;
+    kind_value TEXT;
+    source_value UUID;
+    currency_value TEXT;
+BEGIN
+    PERFORM assert_workspace_write_access_v2(p_workspace_id, p_auth_user_id);
+    SELECT * INTO existing FROM cost_events
+    WHERE workspace_id = p_workspace_id AND idempotency_key = p_idempotency_key FOR UPDATE;
+    IF FOUND THEN
+        IF existing.project_id <> p_project_id THEN RAISE EXCEPTION 'manual cost idempotency conflict'; END IF;
+        RETURN NEXT existing;
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM projects WHERE id = p_project_id AND workspace_id = p_workspace_id) THEN
+        RAISE EXCEPTION 'manual cost project is invalid';
+    END IF;
+    kind_value := lower(p_payload->>'event_kind');
+    source_value := NULLIF(p_payload->>'source_event_id', '')::UUID;
+    currency_value := upper(btrim(p_payload->>'currency'));
+    IF kind_value NOT IN ('source', 'adjustment')
+       OR (p_payload->>'amount')::NUMERIC < 0
+       OR currency_value !~ '^[A-Z0-9]{3,12}$'
+       OR (p_payload->>'amount_scale')::INTEGER NOT BETWEEN 0 AND 6 THEN
+        RAISE EXCEPTION 'manual cost fields are invalid';
+    END IF;
+    IF kind_value = 'adjustment' THEN
+        SELECT * INTO predecessor FROM cost_events
+        WHERE id = source_value AND workspace_id = p_workspace_id AND project_id = p_project_id FOR UPDATE;
+        IF NOT FOUND OR predecessor.currency <> currency_value
+           OR COALESCE(p_payload->'metadata'->>'correction_reason', '') = '' THEN
+            RAISE EXCEPTION 'manual cost predecessor is invalid';
+        END IF;
+    ELSIF source_value IS NOT NULL THEN
+        RAISE EXCEPTION 'manual source cost cannot reference predecessor';
+    END IF;
+    INSERT INTO cost_events (
+        id, workspace_id, project_id, operation, units, unit, amount, currency,
+        exchange_rate_snapshot, base_amount, base_currency, status, event_kind,
+        source_event_id, allocation_method, idempotency_key, occurred_at, metadata,
+        created_by_type, created_by_id, amount_scale
+    ) VALUES (
+        p_cost_id, p_workspace_id, p_project_id, lower(p_payload->>'operation'),
+        (p_payload->>'units')::NUMERIC, lower(p_payload->>'unit'),
+        (p_payload->>'amount')::NUMERIC, currency_value, '{}'::jsonb, NULL, NULL,
+        lower(p_payload->>'status'), kind_value, source_value, NULL, p_idempotency_key,
+        COALESCE(NULLIF(p_payload->>'occurred_at', '')::TIMESTAMPTZ, NOW()),
+        p_payload->'metadata', 'user', p_auth_user_id::TEXT,
+        (p_payload->>'amount_scale')::INTEGER
     ) RETURNING * INTO existing;
     RETURN NEXT existing;
 END

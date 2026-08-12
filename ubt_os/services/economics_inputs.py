@@ -65,3 +65,30 @@ class EconomicsInputStore:
                 502, "economics_input_invalid_response", "Manual content cost returned an invalid response"
             )
         return rows[0]
+
+    async def record_cost(
+        self,
+        *,
+        cost_id: UUID,
+        workspace_id: UUID,
+        project_id: UUID,
+        auth_user_id: str,
+        idempotency_key: str,
+        payload: dict[str, Any],
+        trace_id: str,
+    ) -> dict[str, Any]:
+        rows = await self._data_client.call_rpc(
+            "record_manual_cost_v1",
+            {
+                "p_cost_id": str(cost_id),
+                "p_workspace_id": str(workspace_id),
+                "p_project_id": str(project_id),
+                "p_auth_user_id": auth_user_id,
+                "p_idempotency_key": idempotency_key,
+                "p_payload": payload,
+            },
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(502, "economics_input_invalid_response", "Manual cost returned an invalid response")
+        return rows[0]
