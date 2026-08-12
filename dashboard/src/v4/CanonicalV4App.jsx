@@ -139,7 +139,14 @@ export default function CanonicalV4App({
           ) : null}
 
           {section === 'accounts' ? (
-            <AccountFleet fleet={pick('fleet')} summary={pick('fleetSummary')} />
+            <AccountFleet
+              fleet={pick('fleet')}
+              summary={pick('fleetSummary')}
+              accounts={pick('accountFleetAccounts')}
+              accountsSummary={pick('accountFleetSummary')}
+              accountDetail={data.accountFleetDetail || null}
+              onSelectAccount={handlers.onSelectAccount || null}
+            />
           ) : null}
 
           {section === 'brain' ? (

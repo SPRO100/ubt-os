@@ -431,6 +431,48 @@ export function testOnlyFleetSummary() {
   })
 }
 
+/**
+ * Account Fleet canonical read model (`list_accounts`, PR #166) -- a
+ * distinct route family from `testOnlyFleet()`/`testOnlyFleetSummary()`
+ * above, which fixture the legacy `control-surfaces/fleet` binding.
+ */
+export function testOnlyAccountFleetAccounts() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          account_id: 'canonical-account-test-1',
+          workspace_id: 'workspace-test-1',
+          project_id: TEST_ONLY_PROJECT,
+          display_name: 'Тестовый аккаунт (canonical)',
+          platform: 'tiktok',
+          status: 'active',
+          risk_class: 'white',
+          health: 'healthy',
+          safety: 'normal',
+          health_score: 95,
+          publishable: true,
+          health_reasons: [],
+          version: 2,
+          created_at: '2026-08-01T00:00:00Z',
+          updated_at: '2026-08-12T08:00:00Z',
+          freshness: 'fresh',
+          provenance: 'mixed',
+          availability: 'ready',
+          edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+          audit: { actor_id: 'health-worker', occurred_at: '2026-08-12T08:00:00Z', source: 'account_health_events' },
+        },
+      ],
+    },
+  })
+}
+
+export function testOnlyAccountFleetSummary() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: { total: 1, ready: 1, partial: 0, unavailable: 0 },
+  })
+}
+
 export function testOnlyKnowledge() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
@@ -618,6 +660,8 @@ export function testOnlyDashboard() {
     publicationCalendar: testOnlyPublicationCalendar(),
     fleet: testOnlyFleet(),
     fleetSummary: testOnlyFleetSummary(),
+    accountFleetAccounts: testOnlyAccountFleetAccounts(),
+    accountFleetSummary: testOnlyAccountFleetSummary(),
     knowledge: testOnlyKnowledge(),
     knowledgeContext: testOnlyKnowledgeContext(),
     knowledgeRole: 'owner',

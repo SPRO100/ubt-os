@@ -285,6 +285,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [integrations, setIntegrations] = useState(null)
   const [reports, setReports] = useState(null)
   const [fleet, setFleet] = useState(null)
+  // Distinct from `fleet` above: `accountFleet` is the real Account Fleet
+  // canonical read model (`list_accounts`, PR #166), a separate route
+  // family from the legacy `control-surfaces/fleet` `fleet` reads.
+  const [accountFleet, setAccountFleet] = useState(null)
+  const [accountFleetDetail, setAccountFleetDetail] = useState(null)
   const [pipeline, setPipeline] = useState(null)
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
@@ -376,6 +381,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setProjection(unscoped)
       setReports(unscoped)
       setFleet(unscoped)
+      setAccountFleet(unscoped)
+      setAccountFleetDetail(null)
       setPipeline(unscoped)
       setCalendar(unscoped)
       setProfitCenter(unscoped)
@@ -414,6 +421,16 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       .catch(error => {
         if (error && error.name === 'AbortError') return
         if (active) setFleet(envelope(DataState.ERROR, { reason: 'fleet_failed' }))
+      })
+
+    canonical
+      .accountFleetList({ ...scope, signal: controller.signal })
+      .then(result => {
+        if (active) setAccountFleet(result)
+      })
+      .catch(error => {
+        if (error && error.name === 'AbortError') return
+        if (active) setAccountFleet(envelope(DataState.ERROR, { reason: 'account_fleet_failed' }))
       })
 
     canonical
@@ -904,6 +921,27 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope, searchKnowledgeContext])
 
+  /**
+   * Open one account's real Account Fleet detail (`get_account`, PR #166).
+   * Read-only, on demand -- nothing here is derived from the list row the
+   * operator clicked; the detail endpoint is queried fresh every time, the
+   * same "never a locally-guessed value" discipline every other read in
+   * this file already follows.
+   */
+  const selectAccount = useMemo(() => {
+    if (!scope) return null
+    return async accountId => {
+      if (!accountId) return
+      setAccountFleetDetail(envelope(DataState.LOADING))
+      try {
+        const result = await canonical.accountFleetDetail({ ...scope, accountId })
+        setAccountFleetDetail(result)
+      } catch (error) {
+        setAccountFleetDetail(envelope(DataState.ERROR, { reason: (error && error.code) || 'account_fleet_detail_failed' }))
+      }
+    }
+  }, [canonical, scope])
+
   // A Project Thread requires exactly one project (thread_id_for raises
   // without it); Strategy Lab requires none. This dashboard's session model
   // resolves at most one active project per user, so which kind applies is
@@ -1063,6 +1101,26 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         fleet && fleet.state === DataState.READY
           ? envelope(DataState.READY, { traceId: fleet.traceId, data: fleet.data.summary || {} })
           : fleet || NOT_YET_SERVED,
+      // Account Fleet canonical read model (PR #166) -- a distinct route
+      // family from `fleet`/`fleetSummary` above (the legacy `control-
+      // surfaces/fleet` binding, untouched). `accountFleet`'s own `data`
+      // shape (`{items, summary, freshness}`) already matches what
+      // `AccountFleet.jsx`'s new table/summary cards read, so the list is
+      // passed through unchanged; only the summary sub-object is projected
+      // into its own key, the same split `fleet`/`fleetSummary` already
+      // apply to one underlying read.
+      accountFleetAccounts: accountFleet || NOT_YET_SERVED,
+      accountFleetSummary:
+        accountFleet && accountFleet.data
+          ? envelope(accountFleet.state, {
+              traceId: accountFleet.traceId,
+              uncertainty: accountFleet.uncertainty,
+              data: accountFleet.data.summary || null,
+            })
+          : accountFleet || NOT_YET_SERVED,
+      // Plain value, not `pick()`-defaulted to a pending envelope: `null`
+      // honestly means "no account selected yet", not "still loading".
+      accountFleetDetail,
       pipeline: pipeline || NOT_YET_SERVED,
       calendar: calendar || NOT_YET_SERVED,
       thread: thread || NOT_YET_SERVED,
@@ -1139,6 +1197,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     capabilities,
     reports,
     fleet,
+    accountFleet,
+    accountFleetDetail,
     pipeline,
     calendar,
     profitCenter,
@@ -1156,6 +1216,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     let base = searchKnowledge ? { onSearchKnowledge: searchKnowledge } : {}
     if (searchKnowledgeContext) base = { ...base, onSearchKnowledgeContext: searchKnowledgeContext }
     if (promoteKnowledgeLesson) base = { ...base, onPromoteKnowledgeLesson: promoteKnowledgeLesson }
+    if (selectAccount) base = { ...base, onSelectAccount: selectAccount }
     if (sendMessage) base = { ...base, onSend: sendMessage }
     if (decideRecommendation) {
       base = {
@@ -1190,6 +1251,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     searchKnowledge,
     searchKnowledgeContext,
     promoteKnowledgeLesson,
+    selectAccount,
     sendMessage,
   ])
 

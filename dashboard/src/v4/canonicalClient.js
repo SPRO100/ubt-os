@@ -56,6 +56,16 @@ const ROUTES = Object.freeze({
   // `GET /workspaces/{workspace_id}` (`routers/domain.py`) -- the only real
   // source of the caller's own role in this workspace.
   workspace: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}`,
+  // Account Fleet canonical read model (PR #166, `routers/publication.py`) --
+  // a distinct, newly-added route family from the legacy
+  // `control-surfaces/fleet` the `fleet()` method above reads. That binding
+  // is not migrated or touched by this route or by anything that calls it.
+  fleetAccounts: (workspaceId, projectId, limit) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/accounts` +
+    `?limit=${encodeURIComponent(limit)}`,
+  fleetAccountDetail: (workspaceId, projectId, accountId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/accounts/${encodeURIComponent(accountId)}`,
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -1156,6 +1166,83 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       const result = await request(ROUTES.workspace(workspaceId), { signal, fetchImpl })
       if (result.state !== DataState.READY) return result
       return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
+    },
+
+    /**
+     * List one project's Account Fleet canonical read model
+     * (`list_accounts`, `/accounts`, PR #166) -- the real, project-scoped
+     * `fleet_accounts` + `account_health_events` projection, typed health/
+     * safety/risk/freshness/provenance/availability/edition-binding/audit.
+     * Distinct from `fleet()` above: that legacy `control-surfaces/fleet`
+     * binding depends on a resolver never wired in production and is not
+     * touched by this method.
+     *
+     * The route is fronted by the same `require_project_scope` guard as
+     * `publicationCalendar`/the media dispatch routes, so its 404
+     * (`project_scope_not_found`) is remapped to `unavailable` the same way
+     * (`asScopeGuardedAccessState`) -- a genuinely empty project is only
+     * ever the 200 body's own `status: "empty"`, never an HTTP 404.
+     */
+    async accountFleetList({ workspaceId, projectId, limit = 100, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'account fleet list requires a workspace and a project')
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+        throw new CanonicalClientError('invalid_request', 'account fleet limit must be an integer between 1 and 1000')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.fleetAccounts(workspaceId, projectId, limit), { signal, fetchImpl }),
+      )
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      if (body.status === 'unavailable') {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: body.unavailable_reason || 'account_fleet_unavailable',
+          traceId: result.traceId,
+        })
+      }
+      const state = body.status === 'partial' ? DataState.PARTIAL : body.status === 'empty' ? DataState.EMPTY : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        data: { items: body.items || [], summary: body.summary || null, freshness: body.freshness || null },
+      })
+    },
+
+    /**
+     * Read one account's Account Fleet canonical detail
+     * (`get_account`, `/accounts/{account_id}`, PR #166). A 404 here can
+     * come from two real, distinctly-coded server checks, kept distinct
+     * rather than folded into one: `project_scope_not_found` (the same
+     * project-scope guard as the list above, fired before the account is
+     * even looked up) is remapped to `unavailable`; `account_not_found`
+     * (the account genuinely does not exist in this exact workspace+project
+     * -- including a cross-project probe, which the server answers
+     * identically either way, never leaking that the id exists elsewhere)
+     * is left as `empty` with that exact reason, an honest access-not-found
+     * rather than a misleading "service unavailable".
+     */
+    async accountFleetDetail({ workspaceId, projectId, accountId, signal = null }) {
+      if (!workspaceId || !projectId || !accountId) {
+        throw new CanonicalClientError('invalid_request', 'account fleet detail requires workspace, project and account scope')
+      }
+      const raw = await request(ROUTES.fleetAccountDetail(workspaceId, projectId, accountId), { signal, fetchImpl })
+      const result =
+        raw.state === DataState.EMPTY && raw.reason === 'project_scope_not_found'
+          ? envelope(DataState.UNAVAILABLE, { reason: raw.reason, traceId: raw.traceId })
+          : raw
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      if (body.status === 'unavailable') {
+        return envelope(DataState.UNAVAILABLE, {
+          reason: body.unavailable_reason || 'account_fleet_unavailable',
+          traceId: result.traceId,
+        })
+      }
+      const state = body.status === 'partial' ? DataState.PARTIAL : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        data: { item: body.item || null },
+      })
     },
 
     /**
