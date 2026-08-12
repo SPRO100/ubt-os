@@ -169,6 +169,8 @@ export default function CanonicalV4App({
               economics={pick('economics')}
               attribution={pick('attribution')}
               rounding={pick('rounding')}
+              projectProfitCenter={pick('projectProfitCenter')}
+              onSetPeriod={handlers.onSetProfitCenterPeriod || null}
             />
           ) : null}
 

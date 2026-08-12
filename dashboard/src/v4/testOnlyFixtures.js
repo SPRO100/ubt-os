@@ -582,6 +582,96 @@ export function testOnlyRounding() {
   })
 }
 
+/**
+ * Project Profit Center canonical read model (`project_profit_center`, PR
+ * #169) -- a distinct route family from `testOnlyEconomics()`/
+ * `testOnlyAttribution()` above, which fixture the legacy
+ * `control-surfaces/profit-center` binding. Mixed-currency payouts (USD +
+ * RUB) with no confirmed FX, matching the real service's own uncertainty
+ * vocabulary, so tests can assert on real codes rather than invented ones.
+ */
+export function testOnlyProjectProfitCenter() {
+  return testOnlyEnvelope(DataState.PARTIAL, {
+    uncertainty: ['mixed_currency_requires_exchange_rate'],
+    data: {
+      periodStart: '2026-07-01T00:00:00Z',
+      periodEnd: '2026-08-01T00:00:00Z',
+      revenue: {
+        status: 'ready',
+        amounts: [{ amount: 10_000_000, scale: 6, currency: 'USD', source_count: 1 }],
+        provenance: [],
+        uncertainty: ['conversion_value_not_settled_payout'],
+      },
+      payouts: {
+        status: 'ready',
+        amounts: [
+          { amount: 5_000_000, scale: 6, currency: 'USD', source_count: 1 },
+          { amount: 500_000_000, scale: 6, currency: 'RUB', source_count: 1 },
+        ],
+        provenance: [],
+        uncertainty: [],
+      },
+      costs: {
+        status: 'ready',
+        amounts: [{ amount: 2_000_000, scale: 6, currency: 'USD', source_count: 1 }],
+        provenance: [],
+        uncertainty: [],
+      },
+      contentCosts: {
+        status: 'empty',
+        amounts: [],
+        provenance: [],
+        uncertainty: [],
+      },
+      profit: {
+        status: 'partial',
+        amounts: [],
+        provenance: [],
+        uncertainty: ['mixed_currency_requires_exchange_rate'],
+      },
+      conversions: {
+        status: 'ready',
+        total: 4,
+        attributed: 3,
+        attribution_unknown: 1,
+        pending: 0,
+        reversed: 0,
+        coverage: 0.75,
+        provenance: [],
+        uncertainty: [],
+      },
+      roi: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+      roas: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+      provenance: [
+        {
+          source_table: 'payout_events',
+          source_count: 2,
+          freshness: 'fresh',
+          completeness: 'complete',
+          reason: null,
+        },
+        {
+          source_table: 'exchange_rates',
+          source_count: 0,
+          freshness: 'unknown',
+          completeness: 'unavailable',
+          reason: null,
+        },
+      ],
+      availability: {
+        conversion_events: 'available',
+        attribution_results: 'available',
+        payout_events: 'available',
+        cost_events: 'available',
+        content_cost_events: 'available',
+        exchange_rates: 'available',
+        project_economics_snapshots: 'available',
+      },
+      generatedAt: '2026-08-12T00:00:00Z',
+    },
+  })
+}
+
 export function testOnlyReports() {
   return testOnlyEnvelope(DataState.READY, {
     data: {
@@ -671,6 +761,7 @@ export function testOnlyDashboard() {
     economics: testOnlyEconomics(),
     attribution: testOnlyAttribution(),
     rounding: testOnlyRounding(),
+    projectProfitCenter: testOnlyProjectProfitCenter(),
     reports: testOnlyReports(),
     dependencies: testOnlyDependencies(),
     integrations: testOnlyIntegrations(),

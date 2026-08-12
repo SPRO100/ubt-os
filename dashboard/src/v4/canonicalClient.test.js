@@ -840,6 +840,114 @@ describe('profit center read', () => {
   })
 })
 
+describe('project profit center read (canonical read model, PR #169)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', periodStart: '2026-07-01T00:00:00.000Z', periodEnd: '2026-08-01T00:00:00.000Z' }
+  const READY_BODY = {
+    status: 'ready',
+    workspace_id: 'workspace-1',
+    project_id: 'project-1',
+    period_start: '2026-07-01T00:00:00Z',
+    period_end: '2026-08-01T00:00:00Z',
+    revenue: { status: 'ready', amounts: [{ amount: 10_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+    payouts: { status: 'ready', amounts: [{ amount: 7_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+    costs: { status: 'ready', amounts: [{ amount: 2_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+    content_costs: { status: 'ready', amounts: [{ amount: 3, scale: 0, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+    profit: { status: 'ready', amounts: [{ amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }], provenance: [], uncertainty: [] },
+    conversions: { status: 'ready', total: 1, attributed: 1, attribution_unknown: 0, pending: 0, reversed: 0, coverage: 1, provenance: [], uncertainty: [] },
+    roi: { status: 'available', numerator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, denominator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, value: 1, uncertainty: [] },
+    roas: { status: 'available', numerator: { amount: 7_000_000, scale: 6, currency: 'USD', source_count: 0 }, denominator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, value: 3.5, uncertainty: [] },
+    provenance: [],
+    uncertainty: [],
+    availability: { conversion_events: 'available' },
+    generated_at: '2026-08-12T00:00:00Z',
+    audit: { source: 'read_only', actor_id: null, occurred_at: null },
+  }
+
+  it('escapes both identifiers and sends the period as query params', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).projectProfitCenter({ ...SCOPE, workspaceId: 'a/../b', projectId: 'p&x' })
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/profit-center' +
+        '?period_start=2026-07-01T00%3A00%3A00.000Z&period_end=2026-08-01T00%3A00%3A00.000Z',
+    )
+  })
+
+  it('requires a full scope and a period', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.projectProfitCenter({ workspaceId: 'w', projectId: 'p', periodEnd: 'e' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.projectProfitCenter({ workspaceId: 'w', projectId: 'p', periodStart: 's' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('returns the real typed blocks on success, revenue/payouts/costs/contentCosts/profit kept distinct', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.revenue.amounts[0].amount).toBe(10_000_000)
+    expect(result.data.payouts.amounts[0].amount).toBe(7_000_000)
+    expect(result.data.costs.amounts[0].amount).toBe(2_000_000)
+    expect(result.data.contentCosts.amounts[0].amount).toBe(3)
+    expect(result.data.profit.amounts[0].amount).toBe(2_000_000)
+    expect(result.data.roi.status).toBe('available')
+    expect(result.data.roas.value).toBe(3.5)
+  })
+
+  it("honours the response's own domain status (ready/empty/partial/unavailable)", async () => {
+    const fetchImpl = vi.fn()
+    for (const [status, expected] of [
+      ['ready', DataState.READY],
+      ['empty', DataState.EMPTY],
+      ['partial', DataState.PARTIAL],
+      ['unavailable', DataState.UNAVAILABLE],
+    ]) {
+      const scopedFetch = vi.fn().mockResolvedValue(response(200, { ...READY_BODY, status }))
+      const result = await createCanonicalClient({ fetchImpl: scopedFetch }).projectProfitCenter(SCOPE)
+      expect(result.state).toBe(expected)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('carries the uncertainty list through to the envelope (mixed currency / stale or missing FX)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { ...READY_BODY, status: 'partial', uncertainty: ['mixed_currency_requires_exchange_rate', 'exchange_rate_confirmation_unavailable'] }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+    expect(result.uncertainty).toEqual(['mixed_currency_requires_exchange_rate', 'exchange_rate_confirmation_unavailable'])
+  })
+
+  it('derives a reason from the real uncertainty list when the overall read is unavailable -- never a fabricated code', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { ...READY_BODY, status: 'unavailable', uncertainty: ['exchange_rate_source_unavailable'] }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('exchange_rate_source_unavailable')
+  })
+
+  it('remaps every 404 (project-scope guard, workspace guard, or a disabled flag) to unavailable, never a false empty', async () => {
+    for (const code of ['project_scope_not_found', 'workspace_not_found', 'dashboard_v3_disabled', 'attribution_v7_disabled']) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code } }))
+      const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe(code)
+    }
+  })
+
+  it('reports a denied read (403) and an unauthenticated read (401) as unavailable', async () => {
+    for (const status of [401, 403]) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(status, { error: { code: 'workspace_role_denied' } }))
+      const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+    }
+  })
+
+  it('reports the genuinely invalid-period 422 honestly, never as a success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'invalid_profit_period' } }))
+    const result = await createCanonicalClient({ fetchImpl }).projectProfitCenter(SCOPE)
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('invalid_profit_period')
+  })
+})
+
 describe('project today read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

@@ -1625,8 +1625,12 @@ describe('profit center', () => {
   })
 
   it('states the mixed-currency uncertainty', () => {
+    // Scoped: the new canonical Profit Center card's own fixture also
+    // carries this real uncertainty code (its own StateBlock banner and its
+    // profit block both surface it), so a page-wide text search now matches
+    // more than one element -- both are real, neither is wrong.
     renderApp({}, {}, 'profit')
-    expect(screen.getByText('mixed_currency_requires_exchange_rate')).toBeTruthy()
+    expect(screen.getAllByText('mixed_currency_requires_exchange_rate').length).toBeGreaterThan(0)
   })
 
   it('shows attribution coverage beside the money', () => {
@@ -1638,6 +1642,127 @@ describe('profit center', () => {
   it('reports what rounding discarded', () => {
     renderApp({}, {}, 'profit')
     expect(screen.getByText('rounded_down_by_33/100_minor_units')).toBeTruthy()
+  })
+})
+
+describe('project profit center canonical read model (PR #169)', () => {
+  it('keeps revenue/payouts/costs/contentCosts/profit as distinct rows, never merged into one figure', () => {
+    const { container } = renderApp({}, {}, 'profit')
+    const rows = [...container.querySelectorAll('[data-block-status]')]
+    const labels = rows.map(row => row.querySelector('.v4-row__title').textContent)
+    expect(labels).toEqual(['Выручка', 'Выплаты', 'Затраты', 'Затраты на контент', 'Прибыль'])
+  })
+
+  it('renders each currency separately within a block, per-currency in minor units with exact scale, never summed', () => {
+    const { container } = renderApp({}, {}, 'profit')
+    // Locate the payouts row specifically (second money row) by its title.
+    const row = [...container.querySelectorAll('[data-block-status]')].find(
+      candidate => candidate.querySelector('.v4-row__title').textContent === 'Выплаты',
+    )
+    expect(row.textContent).toContain('5.000000 USD')
+    expect(row.textContent).toContain('500.000000 RUB')
+    expect(row.textContent).not.toContain('505.000000')
+  })
+
+  it('states the real per-currency mixed-currency and unsettled-value uncertainty from the server, never invents its own', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getAllByText(/conversion_value_not_settled_payout/).length).toBeGreaterThan(0)
+  })
+
+  it('hides ROI/ROAS behind an honest unavailable when the server has not confirmed them, never fabricating a ratio', () => {
+    const { container } = renderApp({}, {}, 'profit')
+    const roiRow = container.querySelector('[data-ratio-status="unavailable"]')
+    expect(roiRow).toBeTruthy()
+    expect(roiRow.textContent).toContain('Недоступно')
+    expect(container.querySelector('[data-ratio-status="available"]')).toBeNull()
+  })
+
+  it('shows ROI/ROAS as a real number only when the server marks the ratio available', () => {
+    const { container } = renderApp(
+      {
+        projectProfitCenter: envelope(DataState.READY, {
+          data: {
+            ...testOnlyDashboard().projectProfitCenter.data,
+            roi: {
+              status: 'available',
+              numerator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 },
+              denominator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 },
+              value: 1,
+              uncertainty: [],
+            },
+          },
+        }),
+      },
+      {},
+      'profit',
+    )
+    const available = container.querySelector('[data-ratio-status="available"]')
+    expect(available).toBeTruthy()
+    expect(available.textContent).toContain('1.000')
+  })
+
+  it('shows provenance with freshness and completeness exactly as the server reported them', () => {
+    const { container } = renderApp({}, {}, 'profit')
+    const provenanceTable = [...container.querySelectorAll('.v4-table')].find(table => table.textContent.includes('Свежесть'))
+    expect(provenanceTable.textContent).toContain('payout_events')
+    expect(provenanceTable.textContent).toContain('exchange_rates')
+    expect(provenanceTable.textContent).toContain('Свежее')
+    expect(provenanceTable.textContent).toContain('Недоступны')
+  })
+
+  it('shows per-source availability from the real response', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.getAllByText('payout_events').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Доступен').length).toBeGreaterThan(0)
+  })
+
+  it('shows a loading state, not a false empty, before the canonical read has resolved at all', () => {
+    renderApp({ projectProfitCenter: undefined }, {}, 'profit')
+    expect(screen.getByText('Загружаем…')).toBeTruthy()
+  })
+
+  it('shows empty, partial and unavailable exactly as the server reported them', () => {
+    const { unmount: unmountEmpty } = renderApp({ projectProfitCenter: envelope(DataState.EMPTY, {}) }, {}, 'profit')
+    expect(screen.getAllByText('Данных нет').length).toBeGreaterThan(0)
+    unmountEmpty()
+
+    const { unmount: unmountUnavailable } = renderApp(
+      { projectProfitCenter: envelope(DataState.UNAVAILABLE, { reason: 'exchange_rate_source_unavailable' }) },
+      {},
+      'profit',
+    )
+    expect(screen.getByText('exchange_rate_source_unavailable')).toBeTruthy()
+    unmountUnavailable()
+
+    // The default fixture is already PARTIAL with real per-block statuses.
+    renderApp({}, {}, 'profit')
+    expect(document.querySelector('.v4-state--partial')).toBeTruthy()
+  })
+
+  it('offers a period form only when a handler is given, and sends real tz-aware instants on submit', () => {
+    const onSetPeriod = vi.fn()
+    renderApp({}, { onSetProfitCenterPeriod: onSetPeriod }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода'), { target: { value: '2026-06-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода'), { target: { value: '2026-06-30T00:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Показать за период' }))
+    expect(onSetPeriod).toHaveBeenCalledTimes(1)
+    const [start, end] = onSetPeriod.mock.calls[0]
+    expect(start).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(end).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  })
+
+  it('rejects a period where the end is not after the start, without calling the handler', () => {
+    const onSetPeriod = vi.fn()
+    renderApp({}, { onSetProfitCenterPeriod: onSetPeriod }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода'), { target: { value: '2026-06-30T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода'), { target: { value: '2026-06-01T00:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Показать за период' }))
+    expect(onSetPeriod).not.toHaveBeenCalled()
+  })
+
+  it('renders no period form at all when no handler was given', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.queryByLabelText('Начало периода')).toBeFalsy()
   })
 })
 

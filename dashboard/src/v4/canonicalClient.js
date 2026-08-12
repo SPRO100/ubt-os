@@ -69,6 +69,16 @@ const ROUTES = Object.freeze({
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
+  // Project Profit Center canonical read model (PR #169,
+  // `routers/profit_center.py`) -- a distinct route family from the legacy
+  // `control-surfaces/profit-center` `profitCenter()` above reads.
+  // `period_start`/`period_end` are mandatory, timezone-aware query params
+  // the real route enforces (422 `profit_period_timezone_required` for a
+  // naive value); this client only ever sends `Date#toISOString()` output,
+  // which is always UTC-suffixed.
+  profitCenterProject: (workspaceId, projectId, periodStart, periodEnd) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/profit-center` +
+    `?period_start=${encodeURIComponent(periodStart)}&period_end=${encodeURIComponent(periodEnd)}`,
   projectToday: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/today`,
   // Closed to exactly the three verbs the decision-only contract (PR #141/
@@ -374,6 +384,72 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         data: {
           profit_by_currency: result.data.profit_by_currency || [],
           attribution: result.data.attribution || null,
+        },
+      })
+    },
+
+    /**
+     * Read the real Project Profit Center canonical read model
+     * (`project_profit_center`, `/profit-center`, PR #169) -- a distinct,
+     * newly-added route family from `profitCenter()` above (the legacy
+     * `control-surfaces/profit-center` binding, untouched by this method or
+     * anything that calls it).
+     *
+     * The route is fronted by the same `require_workspace_role` +
+     * `require_project_scope` guard as the Account Fleet routes, gated
+     * additionally by `require_dashboard_v3_enabled`/
+     * `require_attribution_v7_enabled` (both surface as a 404 when their
+     * flag is off) -- every 404 this route can produce is therefore a
+     * scope/access/flag boundary, never a benign empty answer: a truly
+     * empty project is only ever the 200 body's own `status: "empty"`
+     * (`test_empty_project_is_honest_empty`). `asScopeGuardedAccessState`
+     * remaps all of them to `unavailable`, the same reasoning as
+     * `accountFleetList`/`publicationCalendar`.
+     *
+     * The response has no flat `unavailable_reason` field (unlike
+     * `accountFleetList`'s contract) -- when the overall read is
+     * `unavailable` (every source failed), the real signal is the
+     * response's own `uncertainty` list, carried through on the envelope
+     * exactly as returned; nothing here invents a single reason code the
+     * contract does not provide.
+     */
+    async projectProfitCenter({ workspaceId, projectId, periodStart, periodEnd, signal = null }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'project profit center requires a workspace and a project')
+      }
+      requireNonEmptyString(periodStart, 'invalid_request', 'project profit center requires a period start')
+      requireNonEmptyString(periodEnd, 'invalid_request', 'project profit center requires a period end')
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.profitCenterProject(workspaceId, projectId, periodStart, periodEnd), { signal, fetchImpl }),
+      )
+      if (result.state !== DataState.READY) return result
+      const body = result.data
+      const state =
+        body.status === 'partial'
+          ? DataState.PARTIAL
+          : body.status === 'empty'
+            ? DataState.EMPTY
+            : body.status === 'unavailable'
+              ? DataState.UNAVAILABLE
+              : DataState.READY
+      return envelope(state, {
+        traceId: result.traceId,
+        uncertainty: body.uncertainty || [],
+        reason: state === DataState.UNAVAILABLE ? (body.uncertainty && body.uncertainty[0]) || 'profit_center_unavailable' : null,
+        data: {
+          periodStart: body.period_start,
+          periodEnd: body.period_end,
+          revenue: body.revenue || null,
+          payouts: body.payouts || null,
+          costs: body.costs || null,
+          contentCosts: body.content_costs || null,
+          profit: body.profit || null,
+          conversions: body.conversions || null,
+          roi: body.roi || null,
+          roas: body.roas || null,
+          provenance: body.provenance || [],
+          availability: body.availability || {},
+          generatedAt: body.generated_at || null,
         },
       })
     },
