@@ -1998,6 +1998,229 @@ describe('project profit center canonical read model (PR #169)', () => {
   })
 })
 
+describe('manual economics input (Project Economics Input Core, PR #174)', () => {
+  const ALL_HANDLERS = {
+    onCreateManualConversion: vi.fn(),
+    onCreateManualPayout: vi.fn(),
+    onCreateManualCost: vi.fn(),
+    onCreateManualContentCost: vi.fn(),
+  }
+
+  it('renders no manual-input card at all when no create handler is supplied', () => {
+    renderApp({}, {}, 'profit')
+    expect(screen.queryByText('Ручной ввод экономики')).toBeFalsy()
+  })
+
+  it('owner sees all four forms', () => {
+    renderApp({ economicsInputRole: 'owner' }, ALL_HANDLERS, 'profit')
+    expect(screen.getByRole('button', { name: 'Записать конверсию' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Записать выплату' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Записать затрату' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Записать затрату на контент' })).toBeTruthy()
+  })
+
+  it('non-owner sees a read-only denial, no forms, and the ordinary Profit Center numbers are unaffected', () => {
+    renderApp({ economicsInputRole: 'admin' }, ALL_HANDLERS, 'profit')
+    expect(screen.getByText(/Недоступно для вашей роли \(admin\)/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Записать конверсию' })).toBeFalsy()
+    // The canonical Profit Center card above is untouched by the role gate.
+    expect(screen.getAllByText('Выручка').length).toBeGreaterThan(0)
+  })
+
+  it('unknown role (not yet confirmed by backend) also hides every form, distinct from an explicit denial', () => {
+    renderApp({}, ALL_HANDLERS, 'profit')
+    expect(screen.getByText(/роль в текущем воркспейсе ещё не подтверждена/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Записать конверсию' })).toBeFalsy()
+  })
+
+  it('submits a conversion with the operator-entered fields, snake_case-free at this layer (camelCase field object)', () => {
+    const onCreateManualConversion = vi.fn()
+    renderApp({ economicsInputRole: 'owner' }, { ...ALL_HANDLERS, onCreateManualConversion }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода (конверсия)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (конверсия)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID определения конверсии'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Ключ события (конверсия)'), { target: { value: 'PURCHASE' } })
+    fireEvent.change(screen.getByLabelText('Внешний ID события'), { target: { value: 'ext-1' } })
+    fireEvent.change(screen.getByLabelText('Источник (source_key)'), { target: { value: 'owner' } })
+    fireEvent.change(screen.getByLabelText('Дата и время события (конверсия)'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    expect(onCreateManualConversion).toHaveBeenCalledTimes(1)
+    const fields = onCreateManualConversion.mock.calls[0][0]
+    expect(fields.definitionId).toBe('11111111-1111-4111-8111-111111111111')
+    expect(fields.eventKey).toBe('PURCHASE')
+    expect(fields.externalEventId).toBe('ext-1')
+    expect(fields.sourceKey).toBe('owner')
+    expect(fields.status).toBe('approved')
+    expect(fields.valueAmount).toBeNull()
+    expect(fields.currency).toBeNull()
+    expect(fields.supersedesId).toBeNull()
+    expect(typeof fields.periodStart).toBe('string')
+    expect(typeof fields.occurredAt).toBe('string')
+  })
+
+  it('rejects submission client-side when a required conversion field is missing, without calling the handler', () => {
+    const onCreateManualConversion = vi.fn()
+    renderApp({ economicsInputRole: 'owner' }, { ...ALL_HANDLERS, onCreateManualConversion }, 'profit')
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    expect(onCreateManualConversion).not.toHaveBeenCalled()
+  })
+
+  it('correction/reversal on the conversion form requires a real predecessor id and a reason, and sends them alongside the original fields', () => {
+    const onCreateManualConversion = vi.fn()
+    renderApp({ economicsInputRole: 'owner' }, { ...ALL_HANDLERS, onCreateManualConversion }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода (конверсия)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (конверсия)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID определения конверсии'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Ключ события (конверсия)'), { target: { value: 'PURCHASE' } })
+    fireEvent.change(screen.getByLabelText('Внешний ID события'), { target: { value: 'ext-1' } })
+    fireEvent.change(screen.getByLabelText('Источник (source_key)'), { target: { value: 'owner' } })
+    fireEvent.change(screen.getByLabelText('Дата и время события (конверсия)'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.click(screen.getByLabelText(/Это исправление\/сторно существующей записи/))
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    expect(onCreateManualConversion).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('ID исправляемой записи (конверсия)'), { target: { value: '22222222-2222-4222-8222-222222222222' } })
+    fireEvent.change(screen.getByLabelText('Причина исправления (конверсия)'), { target: { value: 'duplicate' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    expect(onCreateManualConversion).toHaveBeenCalledTimes(1)
+    const fields = onCreateManualConversion.mock.calls[0][0]
+    expect(fields.supersedesId).toBe('22222222-2222-4222-8222-222222222222')
+    expect(fields.correctionReason).toBe('duplicate')
+  })
+
+  it('a payout reversal requires its predecessor id before the handler is called', () => {
+    const onCreateManualPayout = vi.fn()
+    renderApp({ economicsInputRole: 'owner' }, { ...ALL_HANDLERS, onCreateManualPayout }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода (выплата)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (выплата)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID конверсии (выплата)'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Дата и время выплаты'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.change(screen.getByLabelText('Сумма выплаты'), { target: { value: '10.00' } })
+    fireEvent.change(screen.getByLabelText('Валюта (выплата)'), { target: { value: 'USD' } })
+    fireEvent.change(screen.getByLabelText('Точность (scale, 0–6, выплата, обязательна)'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Тип события (выплата)'), { target: { value: 'reversal' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать выплату' }))
+    expect(onCreateManualPayout).not.toHaveBeenCalled()
+  })
+
+  it('a content-cost adjustment requires a predecessor and a reason; amount minor is sent as an integer, never a decimal string', () => {
+    const onCreateManualContentCost = vi.fn()
+    renderApp({ economicsInputRole: 'owner' }, { ...ALL_HANDLERS, onCreateManualContentCost }, 'profit')
+    fireEvent.change(screen.getByLabelText('Начало периода (контент)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (контент)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID сущности'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Сумма в минимальных единицах (целое число)'), { target: { value: '350' } })
+    fireEvent.change(screen.getByLabelText('Валюта (контент)'), { target: { value: 'USDT' } })
+    fireEvent.change(screen.getByLabelText('Дата и время затраты (контент)'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать затрату на контент' }))
+    expect(onCreateManualContentCost).toHaveBeenCalledTimes(1)
+    expect(onCreateManualContentCost.mock.calls[0][0].amountMinor).toBe(350)
+    expect(typeof onCreateManualContentCost.mock.calls[0][0].amountMinor).toBe('number')
+
+    onCreateManualContentCost.mockClear()
+    fireEvent.change(screen.getByLabelText('Тип события (контент)'), { target: { value: 'adjustment' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать затрату на контент' }))
+    expect(onCreateManualContentCost).not.toHaveBeenCalled()
+  })
+
+  it('shows the succeeded outcome from the real server response, including the input-period profitCenter reading, never an optimistic value', () => {
+    render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), economicsInputRole: 'owner' }}
+        handlers={ALL_HANDLERS}
+        createConversionOutcome={{
+          state: 'succeeded',
+          record: { id: 'conversion-real-1' },
+          profitCenter: envelope(DataState.READY, {
+            data: {
+              periodStart: '2026-08-01T00:00:00Z',
+              periodEnd: '2026-08-02T00:00:00Z',
+              revenue: { status: 'ready', amounts: [{ amount: 1000, scale: 2, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+              payouts: null,
+              costs: null,
+              contentCosts: null,
+              profit: null,
+              roi: null,
+              roas: null,
+            },
+          }),
+        }}
+        initialSection="profit"
+      />,
+    )
+    const banner = document.querySelector('[data-outcome="succeeded"]')
+    expect(banner).toBeTruthy()
+    expect(banner.textContent).toContain('conversion-real-1')
+    expect(banner.textContent).toContain('10.00 USD')
+  })
+
+  it('shows conflict/denied/failed outcomes honestly, never as a success', () => {
+    const conflict = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), economicsInputRole: 'owner' }}
+        handlers={ALL_HANDLERS}
+        createPayoutOutcome={{ state: 'conflict', reason: 'idempotency_conflict' }}
+        initialSection="profit"
+      />,
+    )
+    expect(conflict.container.querySelector('[data-outcome="conflict"]').textContent).toContain('idempotency_conflict')
+    conflict.unmount()
+
+    const denied = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), economicsInputRole: 'owner' }}
+        handlers={ALL_HANDLERS}
+        createCostOutcome={{ state: 'denied', reason: 'owner_required' }}
+        initialSection="profit"
+      />,
+    )
+    expect(denied.container.querySelector('[data-outcome="denied"]').textContent).toContain('owner_required')
+    denied.unmount()
+
+    render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), economicsInputRole: 'owner' }}
+        handlers={ALL_HANDLERS}
+        createContentCostOutcome={{ state: 'failed', reason: 'economics_input_invalid_response' }}
+        initialSection="profit"
+      />,
+    )
+    expect(document.querySelector('[data-outcome="failed"]').textContent).toContain('economics_input_invalid_response')
+  })
+
+  it('never combines two different forms\' outcomes into one figure -- each outcome stays inside its own form, in its own currency', () => {
+    render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), economicsInputRole: 'owner' }}
+        handlers={ALL_HANDLERS}
+        createConversionOutcome={{
+          state: 'succeeded',
+          record: { id: 'conv-1' },
+          profitCenter: envelope(DataState.READY, {
+            data: { periodStart: 'p', periodEnd: 'p', revenue: { status: 'ready', amounts: [{ amount: 1000, scale: 2, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] }, payouts: null, costs: null, contentCosts: null, profit: null, roi: null, roas: null },
+          }),
+        }}
+        createCostOutcome={{
+          state: 'succeeded',
+          record: { id: 'cost-1' },
+          profitCenter: envelope(DataState.READY, {
+            data: { periodStart: 'p', periodEnd: 'p', revenue: null, payouts: null, costs: { status: 'ready', amounts: [{ amount: 500, scale: 2, currency: 'RUB', source_count: 1 }], provenance: [], uncertainty: [] }, contentCosts: null, profit: null, roi: null, roas: null },
+          }),
+        }}
+        initialSection="profit"
+      />,
+    )
+    const banners = [...document.querySelectorAll('[data-outcome="succeeded"]')]
+    expect(banners).toHaveLength(2)
+    expect(banners[0].textContent).toContain('10.00 USD')
+    expect(banners[1].textContent).toContain('5.00 RUB')
+    // 1000 minor USD + 500 minor RUB would misleadingly read "1500" or
+    // "15.00" if summed across currencies at the same scale -- neither
+    // figure may appear anywhere, in either banner or combined.
+    expect(document.body.textContent).not.toContain('15.00')
+    expect(document.body.textContent).not.toContain('1500')
+  })
+})
+
 describe('reports', () => {
   it('is concise by default and explains on request', () => {
     renderApp({}, {}, 'reports')

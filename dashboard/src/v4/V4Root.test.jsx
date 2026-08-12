@@ -1139,6 +1139,231 @@ describe('project profit center canonical read model wiring (project_profit_cent
   })
 })
 
+describe('manual economics input (Project Economics Input Core, PR #174)', () => {
+  function clientForEconomicsInput(overrides = {}) {
+    return {
+      ...clientWith({ session: SCOPED_SESSION }),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, {})),
+      createManualConversion: vi.fn(),
+      createManualPayout: vi.fn(),
+      createManualCost: vi.fn(),
+      createManualContentCost: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  function fillConversionForm() {
+    fireEvent.change(screen.getByLabelText('Начало периода (конверсия)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (конверсия)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID определения конверсии'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Ключ события (конверсия)'), { target: { value: 'PURCHASE' } })
+    fireEvent.change(screen.getByLabelText('Внешний ID события'), { target: { value: 'ext-1' } })
+    fireEvent.change(screen.getByLabelText('Источник (source_key)'), { target: { value: 'owner' } })
+    fireEvent.change(screen.getByLabelText('Дата и время события (конверсия)'), { target: { value: '2026-08-01T12:00' } })
+  }
+
+  it('non-owner sees no manual-input forms and cannot trigger a mutation', async () => {
+    const client = clientForEconomicsInput({
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'admin' } })),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByText(/Недоступно для вашей роли \(admin\)/)).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Записать конверсию' })).toBeFalsy()
+    expect(client.createManualConversion).not.toHaveBeenCalled()
+  })
+
+  it('owner submit reaches the client with the exact server-supplied workspace/project scope and a real idempotency key', async () => {
+    const client = clientForEconomicsInput({
+      createManualConversion: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'conversion', record: { id: 'conversion-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать конверсию' })).toBeTruthy())
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalled())
+    const call = client.createManualConversion.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(typeof call.idempotencyKey).toBe('string')
+    expect(call.idempotencyKey.length).toBeGreaterThanOrEqual(8)
+    expect(call.idempotencyKey.length).toBeLessThanOrEqual(200)
+  })
+
+  it('send-then-re-read: after a successful submit, the currently-selected Profit Center period is unconditionally re-read -- never patched from the response\'s own input-period profitCenter', async () => {
+    const client = clientForEconomicsInput({
+      createManualConversion: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'conversion', record: { id: 'conversion-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(1))
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalled())
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(2))
+    // The re-read uses the same currently-displayed period both times.
+    const [firstCall, secondCall] = client.projectProfitCenter.mock.calls.map(args => args[0])
+    expect(secondCall.periodStart).toBe(firstCall.periodStart)
+    expect(secondCall.periodEnd).toBe(firstCall.periodEnd)
+  })
+
+  it('send-then-re-read also happens after a failed submit -- the dashboard always shows the current real state, not a guess', async () => {
+    const client = clientForEconomicsInput({
+      createManualConversion: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'owner_required' })),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(1))
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalled())
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(2))
+  })
+
+  it('idempotent repeat click: submitting again reaches the network again with a different idempotency key, never assumed as a duplicate client-side', async () => {
+    const client = clientForEconomicsInput({
+      createManualConversion: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'conversion', record: { id: 'conversion-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать конверсию' })).toBeTruthy())
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalledTimes(2))
+    const [firstKey, secondKey] = client.createManualConversion.mock.calls.map(args => args[0].idempotencyKey)
+    expect(firstKey).not.toBe(secondKey)
+  })
+
+  it.each([
+    ['401 (no session)', envelope(DataState.UNAVAILABLE, { reason: 'session_required' }), 'denied'],
+    ['403 (owner_required)', envelope(DataState.UNAVAILABLE, { reason: 'owner_required' }), 'denied'],
+    ['404 (project-scope guard)', envelope(DataState.UNAVAILABLE, { reason: 'project_scope_not_found' }), 'denied'],
+    ['409 (idempotency conflict)', envelope(DataState.PARTIAL, { reason: 'idempotency_conflict' }), 'conflict'],
+    ['422 (rejected mutation)', envelope(DataState.ERROR, { reason: 'dashboard_data_mutation_rejected' }), 'failed'],
+  ])('shows %s honestly as the real outcome, never an optimistic success', async (_label, result, expectedOutcome) => {
+    const client = clientForEconomicsInput({ createManualConversion: vi.fn().mockResolvedValue(result) })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать конверсию' })).toBeTruthy())
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(document.querySelector(`[data-outcome="${expectedOutcome}"]`)).toBeTruthy())
+    expect(document.querySelector(`[data-outcome="${expectedOutcome}"]`).textContent).toContain(result.reason)
+  })
+
+  it('never calls the legacy control-surfaces mutate() transport for any of the four create operations', async () => {
+    const client = clientForEconomicsInput({
+      mutate: vi.fn(),
+      createManualConversion: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'conversion', record: { id: 'conversion-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать конверсию' })).toBeTruthy())
+    fillConversionForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Записать конверсию' }))
+    await waitFor(() => expect(client.createManualConversion).toHaveBeenCalled())
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('does not offer any manual-input form and never calls a create method when there is no project scope', async () => {
+    const client = {
+      ...clientWith({ session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }) }),
+      createManualConversion: vi.fn(),
+      createManualPayout: vi.fn(),
+      createManualCost: vi.fn(),
+      createManualContentCost: vi.fn(),
+    }
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(screen.queryByText('Ручной ввод экономики')).toBeFalsy()
+    expect(client.createManualConversion).not.toHaveBeenCalled()
+  })
+
+  it('owner payout submit reaches the client with real scope, using its own route', async () => {
+    const client = clientForEconomicsInput({
+      createManualPayout: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'payout', record: { id: 'payout-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать выплату' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Начало периода (выплата)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (выплата)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID конверсии (выплата)'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Дата и время выплаты'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.change(screen.getByLabelText('Сумма выплаты'), { target: { value: '10.00' } })
+    fireEvent.change(screen.getByLabelText('Валюта (выплата)'), { target: { value: 'USD' } })
+    fireEvent.change(screen.getByLabelText('Точность (scale, 0–6, выплата, обязательна)'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать выплату' }))
+    await waitFor(() => expect(client.createManualPayout).toHaveBeenCalled())
+    expect(client.createManualPayout.mock.calls[0][0].workspaceId).toBe('w-1')
+    expect(client.createManualPayout.mock.calls[0][0].projectId).toBe('p-1')
+    expect(client.createManualCost).not.toHaveBeenCalled()
+    expect(client.createManualContentCost).not.toHaveBeenCalled()
+  })
+
+  it('owner regular-cost submit reaches the client with real scope, using its own route', async () => {
+    const client = clientForEconomicsInput({
+      createManualCost: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'cost', record: { id: 'cost-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать затрату' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Начало периода (затрата)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (затрата)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('Операция'), { target: { value: 'ads' } })
+    fireEvent.change(screen.getByLabelText('Единица измерения (затрата)'), { target: { value: 'click' } })
+    fireEvent.change(screen.getByLabelText('Количество единиц'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Сумма затраты'), { target: { value: '2.50' } })
+    fireEvent.change(screen.getByLabelText('Валюта (затрата)'), { target: { value: 'RUB' } })
+    fireEvent.change(screen.getByLabelText('Дата и время затраты (регулярная)'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать затрату' }))
+    await waitFor(() => expect(client.createManualCost).toHaveBeenCalled())
+    expect(client.createManualCost.mock.calls[0][0].workspaceId).toBe('w-1')
+    expect(client.createManualCost.mock.calls[0][0].projectId).toBe('p-1')
+  })
+
+  it('owner content-cost submit reaches the client with real scope, using its own route', async () => {
+    const client = clientForEconomicsInput({
+      createManualContentCost: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: { operation: 'content_cost', record: { id: 'content-cost-1' }, profitCenter: envelope(DataState.EMPTY, {}) },
+        }),
+      ),
+    })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Записать затрату на контент' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Начало периода (контент)'), { target: { value: '2026-08-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода (контент)'), { target: { value: '2026-08-02T00:00' } })
+    fireEvent.change(screen.getByLabelText('ID сущности'), { target: { value: '11111111-1111-4111-8111-111111111111' } })
+    fireEvent.change(screen.getByLabelText('Сумма в минимальных единицах (целое число)'), { target: { value: '350' } })
+    fireEvent.change(screen.getByLabelText('Валюта (контент)'), { target: { value: 'USDT' } })
+    fireEvent.change(screen.getByLabelText('Дата и время затраты (контент)'), { target: { value: '2026-08-01T12:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Записать затрату на контент' }))
+    await waitFor(() => expect(client.createManualContentCost).toHaveBeenCalled())
+    expect(client.createManualContentCost.mock.calls[0][0].workspaceId).toBe('w-1')
+    expect(client.createManualContentCost.mock.calls[0][0].projectId).toBe('p-1')
+    expect(client.createManualContentCost.mock.calls[0][0].amountMinor).toBe(350)
+  })
+})
+
 describe('system health capabilities binding', () => {
   function clientWithCapabilities(capabilitiesResult) {
     return {

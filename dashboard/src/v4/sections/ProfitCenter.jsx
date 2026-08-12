@@ -19,11 +19,54 @@
  * server's own confirmation, and full provenance/freshness/completeness/
  * availability. Nothing here computes a cross-currency total, a trend, or a
  * conversion rate the response did not already provide.
+ *
+ * `inputRole`/`onCreate*`/`create*Outcome` below are the Project Economics
+ * Input Core (PR #174, `docs/design/project-economics-input-v4-binding-
+ * plan.md`) -- four owner-only, append-only manual-entry forms (conversion/
+ * payout/regular cost/content cost). There is no read/list/history route for
+ * any of them, so this file never shows one: only the most recent
+ * submission's own server-confirmed record and its input-period-scoped
+ * Profit Center reading are ever displayed, and both disappear the moment a
+ * new submission of that same form replaces them -- never persisted, never
+ * called "history". Correction/reversal is the same form as the original
+ * operation with its own `event_kind`/`supersedes_id` (or `source_event_id`)
+ * + reason fields revealed, never a fifth screen.
  */
 import { useEffect, useState } from 'react'
 import { DataState, formatMoney } from '../contracts'
 import { Envelope } from '../states'
 import { Card, Empty, Field, MoneyRow, Stat } from '../ui'
+
+const CONVERSION_STATUSES = ['pending', 'qualified', 'approved', 'paid', 'rejected', 'cancelled', 'reversed']
+const PAYOUT_EVENT_KINDS = ['payment', 'reversal', 'adjustment']
+const PAYOUT_DIRECTIONS = ['credit', 'debit']
+const PAYOUT_STATUSES = ['pending', 'confirmed', 'reversed']
+const COST_STATUSES = ['estimated', 'committed', 'incurred', 'credited', 'voided']
+const COST_EVENT_KINDS = ['source', 'adjustment']
+const CONTENT_COST_EVENT_KINDS = ['incurred', 'adjustment']
+const CONTENT_COST_ENTITY_TYPES = ['blueprint', 'master', 'revision', 'platform_variant', 'account_edition', 'experiment']
+const CONTENT_COST_COMPONENTS = [
+  'research', 'copy_generation', 'image_generation', 'video_generation', 'tts', 'rendering', 'adaptation', 'human_review', 'other',
+]
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The real backend currency pattern (`money_contracts.py::_CURRENCY_PATTERN`) -- wider than `formatMoney()`'s own three known currencies, see the design plan §4.1. */
+const CURRENCY_PATTERN = /^[A-Z0-9]{3,12}$/
+const DECIMAL_PATTERN = /^\d+(\.\d+)?$/
+
+function SelectField({ label, value, onChange, options, disabled }) {
+  return (
+    <Field label={label}>
+      <select className="v4-switcher" value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
+        {options.map(option => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </Field>
+  )
+}
 
 const BLOCK_STATUS_LABELS = Object.freeze({
   ready: 'Данные полные',
@@ -242,12 +285,631 @@ function AvailabilityList({ availability }) {
   )
 }
 
+/**
+ * Shared 4-outcome (+ sending) result for all four manual-input forms. A
+ * `succeeded` outcome shows exactly the server's own returned `record` and
+ * the input's own period-scoped `profitCenter` reading -- reusing
+ * `MoneyBlockRow`/`RatioRow` from above, so the same "never summed, ROI/ROAS
+ * only when the server itself marked it available" discipline applies here
+ * too, not a second copy of it. This is also the *only* place a just-
+ * submitted record is ever shown -- it is replaced, not appended to, by the
+ * next submission of the same form, and never persisted (design plan §8).
+ */
+function EconomicsOutcomeBanner({ outcome }) {
+  if (!outcome) return null
+  if (outcome.state === 'sending') {
+    return (
+      <p className="v4-row__meta" role="status" aria-live="polite">
+        Отправка…
+      </p>
+    )
+  }
+  if (outcome.state === 'succeeded') {
+    const profitData = outcome.profitCenter
+    return (
+      <div data-outcome="succeeded">
+        <p className="v4-row__meta" role="status" aria-live="polite">
+          Событие сохранено: {(outcome.record && outcome.record.id) || '—'}.
+        </p>
+        {profitData ? (
+          <div style={{ marginTop: '0.4rem' }}>
+            <p className="v4-row__meta">Профит-центр за период этой записи:</p>
+            <Envelope value={profitData}>
+              {data => {
+                if (!data) return null
+                return (
+                  <>
+                    <ul className="v4-list">
+                      <MoneyBlockRow label="Выручка" block={data.revenue} />
+                      <MoneyBlockRow label="Выплаты" block={data.payouts} />
+                      <MoneyBlockRow label="Затраты" block={data.costs} />
+                      <MoneyBlockRow label="Затраты на контент" block={data.contentCosts} />
+                      <MoneyBlockRow label="Прибыль" block={data.profit} />
+                    </ul>
+                    <ul className="v4-list">
+                      <RatioRow label="ROI" ratio={data.roi} />
+                      <RatioRow label="ROAS" ratio={data.roas} />
+                    </ul>
+                  </>
+                )
+              }}
+            </Envelope>
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+  if (outcome.state === 'conflict') {
+    return (
+      <p className="v4-row__meta" role="alert" data-outcome="conflict">
+        Конфликт идемпотентности: <code>{outcome.reason}</code>
+      </p>
+    )
+  }
+  if (outcome.state === 'denied') {
+    return (
+      <p className="v4-row__meta" role="alert" data-outcome="denied">
+        Backend отклонил операцию: <code>{outcome.reason}</code>
+      </p>
+    )
+  }
+  return (
+    <p className="v4-row__meta" role="alert" data-outcome="failed">
+      Не удалось сохранить: <code>{outcome.reason}</code>
+    </p>
+  )
+}
+
+/**
+ * Manual conversion entry (`createManualConversion`, PR #174). Correction/
+ * reversal is this same form: checking "Это исправление" reveals
+ * `supersedes_id` + `correction_reason`, targeting a real, already-existing
+ * record the operator supplies the id of -- there is no lookup, the same
+ * free-typed-id convention as every other id field in this dashboard with
+ * no list route to pick from.
+ */
+function ManualConversionForm({ onCreate, outcome }) {
+  const [periodStart, setPeriodStart] = useState('')
+  const [periodEnd, setPeriodEnd] = useState('')
+  const [definitionId, setDefinitionId] = useState('')
+  const [eventKey, setEventKey] = useState('')
+  const [externalEventId, setExternalEventId] = useState('')
+  const [sourceKey, setSourceKey] = useState('')
+  const [status, setStatus] = useState('approved')
+  const [hasValue, setHasValue] = useState(false)
+  const [valueAmount, setValueAmount] = useState('')
+  const [currency, setCurrency] = useState('')
+  const [amountScale, setAmountScale] = useState('6')
+  const [occurredAt, setOccurredAt] = useState('')
+  const [isCorrection, setIsCorrection] = useState(false)
+  const [supersedesId, setSupersedesId] = useState('')
+  const [correctionReason, setCorrectionReason] = useState('')
+  const [sourceReference, setSourceReference] = useState('')
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false)
+
+  if (!onCreate) return null
+  const busy = Boolean(outcome && outcome.state === 'sending')
+
+  const startIso = toIsoInstant(periodStart)
+  const endIso = toIsoInstant(periodEnd)
+  const occurredIso = toIsoInstant(occurredAt)
+  const scaleNum = Number(amountScale)
+
+  const problems = []
+  if (!startIso || !endIso || startIso >= endIso) problems.push('Период (конец должен быть позже начала)')
+  if (!UUID_PATTERN.test(definitionId.trim())) problems.push('ID определения конверсии')
+  if (!/^[A-Z][A-Z0-9_]{1,99}$/.test(eventKey.trim())) problems.push('Ключ события (заглавные буквы/цифры/_)')
+  if (!externalEventId.trim()) problems.push('Внешний ID события')
+  if (!/^[a-z][a-z0-9_.-]{1,79}$/.test(sourceKey.trim())) problems.push('Источник (строчные буквы/цифры/точка/дефис/_)')
+  if (!occurredIso) problems.push('Дата и время события')
+  if (hasValue && !DECIMAL_PATTERN.test(valueAmount.trim())) problems.push('Сумма конверсии')
+  if (hasValue && !CURRENCY_PATTERN.test(currency.trim())) problems.push('Валюта')
+  if (!Number.isInteger(scaleNum) || scaleNum < 0 || scaleNum > 6) problems.push('Точность (scale, 0–6)')
+  if (isCorrection && !UUID_PATTERN.test(supersedesId.trim())) problems.push('ID исправляемой записи')
+  if (isCorrection && !correctionReason.trim()) problems.push('Причина исправления')
+
+  return (
+    <form
+      aria-busy={busy ? 'true' : 'false'}
+      onSubmit={event => {
+        event.preventDefault()
+        setAttemptedSubmit(true)
+        if (busy || problems.length) return
+        onCreate({
+          periodStart: startIso,
+          periodEnd: endIso,
+          definitionId: definitionId.trim(),
+          eventKey: eventKey.trim(),
+          externalEventId: externalEventId.trim(),
+          sourceKey: sourceKey.trim(),
+          status,
+          valueAmount: hasValue ? valueAmount.trim() : null,
+          currency: hasValue ? currency.trim().toUpperCase() : null,
+          amountScale: scaleNum,
+          occurredAt: occurredIso,
+          supersedesId: isCorrection ? supersedesId.trim() : null,
+          correctionReason: isCorrection ? correctionReason.trim() : null,
+          sourceReference: sourceReference.trim() || null,
+          eventData: {},
+        })
+      }}
+    >
+      <div className="v4-thread__composer">
+        <Field label="Начало периода (конверсия)"><input className="v4-thread__input" type="datetime-local" value={periodStart} onChange={e => setPeriodStart(e.target.value)} disabled={busy} /></Field>
+        <Field label="Конец периода (конверсия)"><input className="v4-thread__input" type="datetime-local" value={periodEnd} onChange={e => setPeriodEnd(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="ID определения конверсии"><input className="v4-thread__input" type="text" value={definitionId} onChange={e => setDefinitionId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+        <Field label="Ключ события (конверсия)"><input className="v4-thread__input" type="text" value={eventKey} onChange={e => setEventKey(e.target.value)} placeholder="PURCHASE" disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Внешний ID события"><input className="v4-thread__input" type="text" value={externalEventId} onChange={e => setExternalEventId(e.target.value)} disabled={busy} /></Field>
+        <Field label="Источник (source_key)"><input className="v4-thread__input" type="text" value={sourceKey} onChange={e => setSourceKey(e.target.value)} placeholder="owner" disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Статус конверсии" value={status} onChange={setStatus} options={CONVERSION_STATUSES} disabled={busy} />
+        <Field label="Дата и время события (конверсия)"><input className="v4-thread__input" type="datetime-local" value={occurredAt} onChange={e => setOccurredAt(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <label className="v4-row__meta">
+          <input type="checkbox" checked={hasValue} onChange={e => setHasValue(e.target.checked)} disabled={busy} /> Указать сумму конверсии
+        </label>
+      </div>
+      {hasValue ? (
+        <div className="v4-thread__composer">
+          <Field label="Сумма конверсии"><input className="v4-thread__input" type="text" inputMode="decimal" value={valueAmount} onChange={e => setValueAmount(e.target.value)} placeholder="10.50" disabled={busy} /></Field>
+          <Field label="Валюта (конверсия)"><input className="v4-thread__input" type="text" value={currency} onChange={e => setCurrency(e.target.value)} placeholder="USD" disabled={busy} /></Field>
+        </div>
+      ) : null}
+      <div className="v4-thread__composer">
+        <Field label="Точность (scale, 0–6, конверсия)"><input className="v4-thread__input" type="number" min="0" max="6" step="1" value={amountScale} onChange={e => setAmountScale(e.target.value)} disabled={busy} /></Field>
+        <Field label="Внутренняя ссылка (конверсия, необязательно)"><input className="v4-thread__input" type="text" value={sourceReference} onChange={e => setSourceReference(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <label className="v4-row__meta">
+          <input type="checkbox" checked={isCorrection} onChange={e => setIsCorrection(e.target.checked)} disabled={busy} /> Это исправление/сторно существующей записи (конверсия)
+        </label>
+      </div>
+      {isCorrection ? (
+        <div className="v4-thread__composer">
+          <Field label="ID исправляемой записи (конверсия)"><input className="v4-thread__input" type="text" value={supersedesId} onChange={e => setSupersedesId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+          <Field label="Причина исправления (конверсия)"><input className="v4-thread__input" type="text" value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} disabled={busy} /></Field>
+        </div>
+      ) : null}
+      <div className="v4-thread__composer">
+        <button type="submit" className="v4-thread__send" disabled={busy || problems.length > 0} aria-busy={busy ? 'true' : 'false'}>
+          Записать конверсию
+        </button>
+      </div>
+      {attemptedSubmit && problems.length > 0 ? (
+        <p className="v4-row__meta" role="alert">Заполните или исправьте: {problems.join(', ')}.</p>
+      ) : null}
+      <EconomicsOutcomeBanner outcome={outcome} />
+    </form>
+  )
+}
+
+/**
+ * Manual payout entry (`createManualPayout`, PR #174). Unlike the other
+ * three operations, `amount_scale` has no server-side default -- the field
+ * starts empty here and is required, never silently defaulted to 6. A
+ * reversal requires a real predecessor id (`supersedes_id`); the operator
+ * supplies it directly, the same free-typed-id convention as everywhere
+ * else in this dashboard.
+ */
+function ManualPayoutForm({ onCreate, outcome }) {
+  const [periodStart, setPeriodStart] = useState('')
+  const [periodEnd, setPeriodEnd] = useState('')
+  const [conversionEventId, setConversionEventId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [currency, setCurrency] = useState('')
+  const [amountScale, setAmountScale] = useState('')
+  const [eventKind, setEventKind] = useState('payment')
+  const [direction, setDirection] = useState('credit')
+  const [status, setStatus] = useState('confirmed')
+  const [occurredAt, setOccurredAt] = useState('')
+  const [supersedesId, setSupersedesId] = useState('')
+  const [correctionReason, setCorrectionReason] = useState('')
+  const [sourceReference, setSourceReference] = useState('')
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false)
+
+  if (!onCreate) return null
+  const busy = Boolean(outcome && outcome.state === 'sending')
+  const isCorrection = eventKind !== 'payment'
+
+  const startIso = toIsoInstant(periodStart)
+  const endIso = toIsoInstant(periodEnd)
+  const occurredIso = toIsoInstant(occurredAt)
+  const scaleNum = Number(amountScale)
+
+  const problems = []
+  if (!startIso || !endIso || startIso >= endIso) problems.push('Период (конец должен быть позже начала)')
+  if (!UUID_PATTERN.test(conversionEventId.trim())) problems.push('ID конверсии')
+  if (!DECIMAL_PATTERN.test(amount.trim())) problems.push('Сумма выплаты')
+  if (!CURRENCY_PATTERN.test(currency.trim())) problems.push('Валюта')
+  if (amountScale.trim() === '' || !Number.isInteger(scaleNum) || scaleNum < 0 || scaleNum > 6) problems.push('Точность (scale, 0–6, обязательна)')
+  if (!occurredIso) problems.push('Дата и время выплаты')
+  if (eventKind === 'reversal' && !UUID_PATTERN.test(supersedesId.trim())) problems.push('ID исправляемой/сторнируемой записи')
+  if (isCorrection && !correctionReason.trim()) problems.push('Причина исправления/сторно')
+
+  return (
+    <form
+      aria-busy={busy ? 'true' : 'false'}
+      onSubmit={event => {
+        event.preventDefault()
+        setAttemptedSubmit(true)
+        if (busy || problems.length) return
+        onCreate({
+          periodStart: startIso,
+          periodEnd: endIso,
+          conversionEventId: conversionEventId.trim(),
+          amount: amount.trim(),
+          currency: currency.trim().toUpperCase(),
+          amountScale: scaleNum,
+          eventKind,
+          direction,
+          status,
+          occurredAt: occurredIso,
+          supersedesId: isCorrection && supersedesId.trim() ? supersedesId.trim() : null,
+          correctionReason: isCorrection ? correctionReason.trim() : null,
+          sourceReference: sourceReference.trim() || null,
+        })
+      }}
+    >
+      <div className="v4-thread__composer">
+        <Field label="Начало периода (выплата)"><input className="v4-thread__input" type="datetime-local" value={periodStart} onChange={e => setPeriodStart(e.target.value)} disabled={busy} /></Field>
+        <Field label="Конец периода (выплата)"><input className="v4-thread__input" type="datetime-local" value={periodEnd} onChange={e => setPeriodEnd(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="ID конверсии (выплата)"><input className="v4-thread__input" type="text" value={conversionEventId} onChange={e => setConversionEventId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+        <Field label="Дата и время выплаты"><input className="v4-thread__input" type="datetime-local" value={occurredAt} onChange={e => setOccurredAt(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Сумма выплаты"><input className="v4-thread__input" type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="10.00" disabled={busy} /></Field>
+        <Field label="Валюта (выплата)"><input className="v4-thread__input" type="text" value={currency} onChange={e => setCurrency(e.target.value)} placeholder="USD" disabled={busy} /></Field>
+        <Field label="Точность (scale, 0–6, выплата, обязательна)"><input className="v4-thread__input" type="number" min="0" max="6" step="1" value={amountScale} onChange={e => setAmountScale(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Тип события (выплата)" value={eventKind} onChange={setEventKind} options={PAYOUT_EVENT_KINDS} disabled={busy} />
+        <SelectField label="Направление" value={direction} onChange={setDirection} options={PAYOUT_DIRECTIONS} disabled={busy} />
+        <SelectField label="Статус выплаты" value={status} onChange={setStatus} options={PAYOUT_STATUSES} disabled={busy} />
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Внутренняя ссылка (выплата, необязательно)"><input className="v4-thread__input" type="text" value={sourceReference} onChange={e => setSourceReference(e.target.value)} disabled={busy} /></Field>
+      </div>
+      {isCorrection ? (
+        <div className="v4-thread__composer">
+          <Field label={eventKind === 'reversal' ? 'ID сторнируемой записи' : 'ID исправляемой записи (выплата, необязательно)'}>
+            <input className="v4-thread__input" type="text" value={supersedesId} onChange={e => setSupersedesId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} />
+          </Field>
+          <Field label="Причина (выплата)"><input className="v4-thread__input" type="text" value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} disabled={busy} /></Field>
+        </div>
+      ) : null}
+      <div className="v4-thread__composer">
+        <button type="submit" className="v4-thread__send" disabled={busy || problems.length > 0} aria-busy={busy ? 'true' : 'false'}>
+          Записать выплату
+        </button>
+      </div>
+      {attemptedSubmit && problems.length > 0 ? (
+        <p className="v4-row__meta" role="alert">Заполните или исправьте: {problems.join(', ')}.</p>
+      ) : null}
+      <EconomicsOutcomeBanner outcome={outcome} />
+    </form>
+  )
+}
+
+/**
+ * Manual regular cost entry (`createManualCost`, PR #174). No FX field is
+ * offered here: the router hard-codes `exchange_rate_snapshot`/
+ * `base_amount`/`base_currency` server-side regardless of what this form
+ * would send (design plan §7), so there is nothing honest to collect.
+ */
+function ManualCostForm({ onCreate, outcome }) {
+  const [periodStart, setPeriodStart] = useState('')
+  const [periodEnd, setPeriodEnd] = useState('')
+  const [operation, setOperation] = useState('')
+  const [units, setUnits] = useState('')
+  const [unit, setUnit] = useState('')
+  const [amount, setAmount] = useState('')
+  const [currency, setCurrency] = useState('')
+  const [amountScale, setAmountScale] = useState('6')
+  const [status, setStatus] = useState('incurred')
+  const [eventKind, setEventKind] = useState('source')
+  const [sourceEventId, setSourceEventId] = useState('')
+  const [occurredAt, setOccurredAt] = useState('')
+  const [correctionReason, setCorrectionReason] = useState('')
+  const [sourceReference, setSourceReference] = useState('')
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false)
+
+  if (!onCreate) return null
+  const busy = Boolean(outcome && outcome.state === 'sending')
+  const isAdjustment = eventKind === 'adjustment'
+
+  const startIso = toIsoInstant(periodStart)
+  const endIso = toIsoInstant(periodEnd)
+  const occurredIso = toIsoInstant(occurredAt)
+  const scaleNum = Number(amountScale)
+
+  const problems = []
+  if (!startIso || !endIso || startIso >= endIso) problems.push('Период (конец должен быть позже начала)')
+  if (!/^[a-z][a-z0-9_.-]{1,79}$/.test(operation.trim())) problems.push('Операция (строчные буквы/цифры/точка/дефис/_)')
+  if (!DECIMAL_PATTERN.test(units.trim()) || Number(units.trim()) <= 0) problems.push('Количество единиц (units, > 0)')
+  if (!/^[a-z][a-z0-9_.-]{1,39}$/.test(unit.trim())) problems.push('Единица измерения')
+  if (!DECIMAL_PATTERN.test(amount.trim())) problems.push('Сумма')
+  if (!CURRENCY_PATTERN.test(currency.trim())) problems.push('Валюта')
+  if (!Number.isInteger(scaleNum) || scaleNum < 0 || scaleNum > 6) problems.push('Точность (scale, 0–6)')
+  if (!occurredIso) problems.push('Дата и время затраты')
+  if (isAdjustment && !UUID_PATTERN.test(sourceEventId.trim())) problems.push('ID исходной записи')
+  if (isAdjustment && !correctionReason.trim()) problems.push('Причина корректировки')
+
+  return (
+    <form
+      aria-busy={busy ? 'true' : 'false'}
+      onSubmit={event => {
+        event.preventDefault()
+        setAttemptedSubmit(true)
+        if (busy || problems.length) return
+        onCreate({
+          periodStart: startIso,
+          periodEnd: endIso,
+          operation: operation.trim(),
+          units: units.trim(),
+          unit: unit.trim(),
+          amount: amount.trim(),
+          currency: currency.trim().toUpperCase(),
+          amountScale: scaleNum,
+          status,
+          eventKind,
+          sourceEventId: isAdjustment ? sourceEventId.trim() : null,
+          occurredAt: occurredIso,
+          sourceReference: sourceReference.trim() || null,
+          correctionReason: isAdjustment ? correctionReason.trim() : null,
+          metadata: {},
+        })
+      }}
+    >
+      <div className="v4-thread__composer">
+        <Field label="Начало периода (затрата)"><input className="v4-thread__input" type="datetime-local" value={periodStart} onChange={e => setPeriodStart(e.target.value)} disabled={busy} /></Field>
+        <Field label="Конец периода (затрата)"><input className="v4-thread__input" type="datetime-local" value={periodEnd} onChange={e => setPeriodEnd(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Операция"><input className="v4-thread__input" type="text" value={operation} onChange={e => setOperation(e.target.value)} placeholder="ads" disabled={busy} /></Field>
+        <Field label="Единица измерения (затрата)"><input className="v4-thread__input" type="text" value={unit} onChange={e => setUnit(e.target.value)} placeholder="click" disabled={busy} /></Field>
+        <Field label="Количество единиц"><input className="v4-thread__input" type="text" inputMode="decimal" value={units} onChange={e => setUnits(e.target.value)} placeholder="1" disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Сумма затраты"><input className="v4-thread__input" type="text" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="2.50" disabled={busy} /></Field>
+        <Field label="Валюта (затрата)"><input className="v4-thread__input" type="text" value={currency} onChange={e => setCurrency(e.target.value)} placeholder="RUB" disabled={busy} /></Field>
+        <Field label="Точность (scale, 0–6, затрата)"><input className="v4-thread__input" type="number" min="0" max="6" step="1" value={amountScale} onChange={e => setAmountScale(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Статус затраты" value={status} onChange={setStatus} options={COST_STATUSES} disabled={busy} />
+        <Field label="Дата и время затраты (регулярная)"><input className="v4-thread__input" type="datetime-local" value={occurredAt} onChange={e => setOccurredAt(e.target.value)} disabled={busy} /></Field>
+        <Field label="Внутренняя ссылка (затрата, необязательно)"><input className="v4-thread__input" type="text" value={sourceReference} onChange={e => setSourceReference(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Тип события (затрата)" value={eventKind} onChange={setEventKind} options={COST_EVENT_KINDS} disabled={busy} />
+      </div>
+      {isAdjustment ? (
+        <div className="v4-thread__composer">
+          <Field label="ID исходной записи (затрата)"><input className="v4-thread__input" type="text" value={sourceEventId} onChange={e => setSourceEventId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+          <Field label="Причина корректировки (затрата)"><input className="v4-thread__input" type="text" value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} disabled={busy} /></Field>
+        </div>
+      ) : null}
+      <div className="v4-thread__composer">
+        <button type="submit" className="v4-thread__send" disabled={busy || problems.length > 0} aria-busy={busy ? 'true' : 'false'}>
+          Записать затрату
+        </button>
+      </div>
+      {attemptedSubmit && problems.length > 0 ? (
+        <p className="v4-row__meta" role="alert">Заполните или исправьте: {problems.join(', ')}.</p>
+      ) : null}
+      <EconomicsOutcomeBanner outcome={outcome} />
+    </form>
+  )
+}
+
+/**
+ * Manual content cost entry (`createManualContentCost`, PR #174). Unlike the
+ * other three operations, the amount here is `amountMinor` -- a plain
+ * integer, never a decimal string -- with `amountScale` bounded `0..18`
+ * rather than `0..6` (design plan §2.4): the operator enters the integer and
+ * the scale directly, this form never guesses a power of ten to convert a
+ * decimal amount for them.
+ */
+function ManualContentCostForm({ onCreate, outcome }) {
+  const [periodStart, setPeriodStart] = useState('')
+  const [periodEnd, setPeriodEnd] = useState('')
+  const [entityType, setEntityType] = useState('master')
+  const [entityId, setEntityId] = useState('')
+  const [eventKind, setEventKind] = useState('incurred')
+  const [component, setComponent] = useState('tts')
+  const [provider, setProvider] = useState('')
+  const [model, setModel] = useState('')
+  const [quantity, setQuantity] = useState('1')
+  const [unit, setUnit] = useState('operation')
+  const [amountMinor, setAmountMinor] = useState('')
+  const [currency, setCurrency] = useState('')
+  const [amountScale, setAmountScale] = useState('0')
+  const [occurredAt, setOccurredAt] = useState('')
+  const [sourceEventId, setSourceEventId] = useState('')
+  const [correctionReason, setCorrectionReason] = useState('')
+  const [sourceReference, setSourceReference] = useState('')
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false)
+
+  if (!onCreate) return null
+  const busy = Boolean(outcome && outcome.state === 'sending')
+  const isAdjustment = eventKind === 'adjustment'
+
+  const startIso = toIsoInstant(periodStart)
+  const endIso = toIsoInstant(periodEnd)
+  const occurredIso = toIsoInstant(occurredAt)
+  const scaleNum = Number(amountScale)
+  const quantityNum = Number(quantity)
+  const amountMinorNum = Number(amountMinor)
+
+  const problems = []
+  if (!startIso || !endIso || startIso >= endIso) problems.push('Период (конец должен быть позже начала)')
+  if (!UUID_PATTERN.test(entityId.trim())) problems.push('ID сущности контента')
+  if (!/^[a-z][a-z0-9_.-]{1,39}$/.test(unit.trim())) problems.push('Единица измерения')
+  if (!Number.isFinite(quantityNum) || quantityNum <= 0) problems.push('Количество (quantity, > 0)')
+  if (amountMinor.trim() === '' || !Number.isInteger(amountMinorNum) || amountMinorNum < 0) problems.push('Сумма в минимальных единицах (целое число, ≥ 0)')
+  if (!CURRENCY_PATTERN.test(currency.trim())) problems.push('Валюта')
+  if (!Number.isInteger(scaleNum) || scaleNum < 0 || scaleNum > 18) problems.push('Точность (scale, 0–18)')
+  if (!occurredIso) problems.push('Дата и время затраты')
+  if (isAdjustment && !UUID_PATTERN.test(sourceEventId.trim())) problems.push('ID исходной записи')
+  if (isAdjustment && !correctionReason.trim()) problems.push('Причина корректировки')
+
+  return (
+    <form
+      aria-busy={busy ? 'true' : 'false'}
+      onSubmit={event => {
+        event.preventDefault()
+        setAttemptedSubmit(true)
+        if (busy || problems.length) return
+        onCreate({
+          periodStart: startIso,
+          periodEnd: endIso,
+          entityType,
+          entityId: entityId.trim(),
+          eventKind,
+          component,
+          provider: provider.trim() || null,
+          model: model.trim() || null,
+          quantity: quantityNum,
+          unit: unit.trim(),
+          amountMinor: amountMinorNum,
+          currency: currency.trim().toUpperCase(),
+          amountScale: scaleNum,
+          occurredAt: occurredIso,
+          sourceEventId: isAdjustment ? sourceEventId.trim() : null,
+          sourceReference: sourceReference.trim() || null,
+          correctionReason: isAdjustment ? correctionReason.trim() : null,
+          metadata: {},
+        })
+      }}
+    >
+      <div className="v4-thread__composer">
+        <Field label="Начало периода (контент)"><input className="v4-thread__input" type="datetime-local" value={periodStart} onChange={e => setPeriodStart(e.target.value)} disabled={busy} /></Field>
+        <Field label="Конец периода (контент)"><input className="v4-thread__input" type="datetime-local" value={periodEnd} onChange={e => setPeriodEnd(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Тип сущности" value={entityType} onChange={setEntityType} options={CONTENT_COST_ENTITY_TYPES} disabled={busy} />
+        <Field label="ID сущности"><input className="v4-thread__input" type="text" value={entityId} onChange={e => setEntityId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+        <SelectField label="Компонент" value={component} onChange={setComponent} options={CONTENT_COST_COMPONENTS} disabled={busy} />
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Провайдер (контент, необязательно)"><input className="v4-thread__input" type="text" value={provider} onChange={e => setProvider(e.target.value)} disabled={busy} /></Field>
+        <Field label="Модель (контент, необязательно)"><input className="v4-thread__input" type="text" value={model} onChange={e => setModel(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Количество (quantity)"><input className="v4-thread__input" type="text" inputMode="decimal" value={quantity} onChange={e => setQuantity(e.target.value)} disabled={busy} /></Field>
+        <Field label="Единица измерения (контент)"><input className="v4-thread__input" type="text" value={unit} onChange={e => setUnit(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Сумма в минимальных единицах (целое число)"><input className="v4-thread__input" type="number" step="1" min="0" value={amountMinor} onChange={e => setAmountMinor(e.target.value)} placeholder="350" disabled={busy} /></Field>
+        <Field label="Валюта (контент)"><input className="v4-thread__input" type="text" value={currency} onChange={e => setCurrency(e.target.value)} placeholder="USDT" disabled={busy} /></Field>
+        <Field label="Точность (scale, 0–18, контент)"><input className="v4-thread__input" type="number" min="0" max="18" step="1" value={amountScale} onChange={e => setAmountScale(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <Field label="Дата и время затраты (контент)"><input className="v4-thread__input" type="datetime-local" value={occurredAt} onChange={e => setOccurredAt(e.target.value)} disabled={busy} /></Field>
+        <Field label="Внутренняя ссылка (контент, необязательно)"><input className="v4-thread__input" type="text" value={sourceReference} onChange={e => setSourceReference(e.target.value)} disabled={busy} /></Field>
+      </div>
+      <div className="v4-thread__composer">
+        <SelectField label="Тип события (контент)" value={eventKind} onChange={setEventKind} options={CONTENT_COST_EVENT_KINDS} disabled={busy} />
+      </div>
+      {isAdjustment ? (
+        <div className="v4-thread__composer">
+          <Field label="ID исходной записи (контент)"><input className="v4-thread__input" type="text" value={sourceEventId} onChange={e => setSourceEventId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" disabled={busy} /></Field>
+          <Field label="Причина корректировки (контент)"><input className="v4-thread__input" type="text" value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} disabled={busy} /></Field>
+        </div>
+      ) : null}
+      <div className="v4-thread__composer">
+        <button type="submit" className="v4-thread__send" disabled={busy || problems.length > 0} aria-busy={busy ? 'true' : 'false'}>
+          Записать затрату на контент
+        </button>
+      </div>
+      {attemptedSubmit && problems.length > 0 ? (
+        <p className="v4-row__meta" role="alert">Заполните или исправьте: {problems.join(', ')}.</p>
+      ) : null}
+      <EconomicsOutcomeBanner outcome={outcome} />
+    </form>
+  )
+}
+
+/**
+ * Owner-only manual economics input (PR #174) -- four independent forms.
+ * Only ever rendered when at least one create handler is present (i.e. a
+ * project scope resolved); within that, only the already-fetched real
+ * workspace role gates whether the forms themselves show, matching the
+ * exact discipline already used for Account Edition binding and Project
+ * Brain's lesson promotion this session. Non-owner sees neither a form nor
+ * a read-only list of past entries -- there is no read/list route for any
+ * of these four operations (design plan §8/§9), so "read-only" here can
+ * only ever mean "sees the same Profit Center numbers everyone already
+ * sees", never a fabricated history table.
+ */
+function EconomicsManualInputCard({
+  inputRole,
+  onCreateConversion,
+  onCreatePayout,
+  onCreateCost,
+  onCreateContentCost,
+  createConversionOutcome,
+  createPayoutOutcome,
+  createCostOutcome,
+  createContentCostOutcome,
+}) {
+  if (!onCreateConversion && !onCreatePayout && !onCreateCost && !onCreateContentCost) return null
+  const canEnter = inputRole === 'owner'
+
+  return (
+    <Card
+      title="Ручной ввод экономики"
+      wide
+      hint="conversion / payout / regular cost / content cost -- только владелец воркспейса; после сохранения показывается реальный ответ сервера, без оптимистичного успеха"
+    >
+      {canEnter ? (
+        <div className="v4-grid">
+          <Card title="Конверсия">
+            <ManualConversionForm onCreate={onCreateConversion} outcome={createConversionOutcome} />
+          </Card>
+          <Card title="Выплата">
+            <ManualPayoutForm onCreate={onCreatePayout} outcome={createPayoutOutcome} />
+          </Card>
+          <Card title="Обычная затрата">
+            <ManualCostForm onCreate={onCreateCost} outcome={createCostOutcome} />
+          </Card>
+          <Card title="Затрата на контент">
+            <ManualContentCostForm onCreate={onCreateContentCost} outcome={createContentCostOutcome} />
+          </Card>
+        </div>
+      ) : (
+        <p className="v4-row__meta" role="status">
+          {inputRole
+            ? `Недоступно для вашей роли (${inputRole}): ввод финансовых событий вручную разрешён только владельцу воркспейса. Профит-центр выше по-прежнему показывает реальные данные проекта.`
+            : 'Недоступно: роль в текущем воркспейсе ещё не подтверждена backend — формы скрыты, пока роль не известна.'}
+        </p>
+      )}
+    </Card>
+  )
+}
+
 export default function ProfitCenter({
   economics = null,
   attribution = null,
   rounding = null,
   projectProfitCenter = null,
   onSetPeriod = null,
+  inputRole = null,
+  onCreateConversion = null,
+  onCreatePayout = null,
+  onCreateCost = null,
+  onCreateContentCost = null,
+  createConversionOutcome = null,
+  createPayoutOutcome = null,
+  createCostOutcome = null,
+  createContentCostOutcome = null,
 }) {
   const currentPeriod =
     projectProfitCenter && projectProfitCenter.data
@@ -349,6 +1011,18 @@ export default function ProfitCenter({
           }}
         </Envelope>
       </Card>
+
+      <EconomicsManualInputCard
+        inputRole={inputRole}
+        onCreateConversion={onCreateConversion}
+        onCreatePayout={onCreatePayout}
+        onCreateCost={onCreateCost}
+        onCreateContentCost={onCreateContentCost}
+        createConversionOutcome={createConversionOutcome}
+        createPayoutOutcome={createPayoutOutcome}
+        createCostOutcome={createCostOutcome}
+        createContentCostOutcome={createContentCostOutcome}
+      />
     </div>
   )
 }
