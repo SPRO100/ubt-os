@@ -421,6 +421,213 @@ describe('knowledge search', () => {
   })
 })
 
+describe('knowledge context (PR #162 reconciliation -- the only route with language/GEO filters)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+
+  it('escapes both identifiers and the query, and sends the requested limit', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', items: [] }))
+    await createCanonicalClient({ fetchImpl }).knowledgeContext({ ...SCOPE, query: 'a b&c', limit: 5 })
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/api/v1/workspaces/workspace-1/projects/project-1/knowledge/context?query=a%20b%26c&limit=5',
+    )
+  })
+
+  it('omits language/geo from the route when neither is supplied, and includes both, escaped, when they are', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', items: [] }))
+    const client = createCanonicalClient({ fetchImpl })
+
+    await client.knowledgeContext({ ...SCOPE, query: 'term' })
+    expect(fetchImpl.mock.calls[0][0]).not.toContain('language=')
+    expect(fetchImpl.mock.calls[0][0]).not.toContain('geo=')
+
+    await client.knowledgeContext({ ...SCOPE, query: 'term', language: 'en-US', geo: 'US' })
+    expect(fetchImpl.mock.calls[1][0]).toContain('language=en-US')
+    expect(fetchImpl.mock.calls[1][0]).toContain('geo=US')
+  })
+
+  it('trims the query before sending it', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', items: [] }))
+    await createCanonicalClient({ fetchImpl }).knowledgeContext({ ...SCOPE, query: '  term  ' })
+    expect(fetchImpl.mock.calls[0][0]).toContain('query=term')
+  })
+
+  it('rejects a query shorter than two characters without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.knowledgeContext({ ...SCOPE, query: 'a' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a full scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.knowledgeContext({ workspaceId: 'w', query: 'term' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it("honours the response's own domain status (ready/empty/partial/unavailable), never collapsing it to a bare ready", async () => {
+    const cases = [
+      ['ready', DataState.READY],
+      ['empty', DataState.EMPTY],
+      ['partial', DataState.PARTIAL],
+      ['unavailable', DataState.UNAVAILABLE],
+    ]
+    for (const [status, expected] of cases) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(200, { status, items: [] }))
+      const result = await createCanonicalClient({ fetchImpl }).knowledgeContext({ ...SCOPE, query: 'term' })
+      expect(result.state).toBe(expected)
+    }
+  })
+
+  it('carries the uncertainty list through to the envelope', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'partial', items: [], uncertainty: ['no_cross_market_fallback_applied'] }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).knowledgeContext({ ...SCOPE, query: 'term' })
+    expect(result.uncertainty).toEqual(['no_cross_market_fallback_applied'])
+  })
+
+  it('reports a denied read (403, workspace role) as unavailable via the generic error path', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_role_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).knowledgeContext({ ...SCOPE, query: 'term' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_role_denied')
+  })
+})
+
+describe('workspace read (role source for the owner-gated lesson promotion form)', () => {
+  it('escapes the workspace id in the route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'w-1', slug: 'w', name: 'W', status: 'active', role: 'owner' }))
+    await createCanonicalClient({ fetchImpl }).workspace({ workspaceId: 'a/../b' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb')
+  })
+
+  it('passes the real role straight through, never defaulting it', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'w-1', slug: 'w', name: 'W', status: 'active', role: 'viewer' }))
+    const result = await createCanonicalClient({ fetchImpl }).workspace({ workspaceId: 'w-1' })
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.role).toBe('viewer')
+  })
+
+  it('reports a denied read (403, non-member) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_membership_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).workspace({ workspaceId: 'w-1' })
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_membership_denied')
+  })
+
+  it('requires a workspace id', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.workspace({})).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+})
+
+describe('promote knowledge lesson (owner-only NICHE/GLOBAL promotion, migration 35)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    sourceProjectId: 'project-1',
+    sourceItemId: 'item-1',
+    targetScope: 'NICHE',
+    title: 'Title',
+    generalizedContent: 'Content',
+    confidence: 0.6,
+    reason: 'Reason',
+    idempotencyKey: 'promote-key-1234',
+  }
+
+  it('builds the exact workspace-scoped promotion route and sends the typed snake_case body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'promotion-1', status: 'approved' }))
+    await createCanonicalClient({ fetchImpl }).promoteKnowledgeLesson({ ...BASE, workspaceId: 'a/../b' })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/knowledge/lessons/promote')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('promote-key-1234')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      source_project_id: 'project-1',
+      source_item_id: 'item-1',
+      target_scope: 'NICHE',
+      language: 'und',
+      geo: null,
+      title: 'Title',
+      generalized_content: 'Content',
+      confidence: 0.6,
+      reason: 'Reason',
+      expires_at: null,
+    })
+  })
+
+  it('sends language/geo/expiresAt when supplied', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'promotion-1', status: 'approved' }))
+    await createCanonicalClient({ fetchImpl }).promoteKnowledgeLesson({
+      ...BASE,
+      language: 'ru',
+      geo: 'RU',
+      expiresAt: '2027-01-01T00:00',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.language).toBe('ru')
+    expect(body.geo).toBe('RU')
+    expect(body.expires_at).toBe('2027-01-01T00:00')
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of [
+      'workspaceId', 'sourceProjectId', 'sourceItemId', 'title', 'generalizedContent', 'reason', 'idempotencyKey',
+    ]) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.promoteKnowledgeLesson(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('accepts NICHE/GLOBAL but rejects any other target scope without a request', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'promotion-1', status: 'approved' }))
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.promoteKnowledgeLesson({ ...BASE, targetScope: 'GLOBAL' })).resolves.toBeTruthy()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    await expect(client.promoteKnowledgeLesson({ ...BASE, targetScope: 'PROJECT' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a confidence outside 0-1 without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.promoteKnowledgeLesson({ ...BASE, confidence: 1.5 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.promoteKnowledgeLesson({ ...BASE, confidence: -0.1 })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.promoteKnowledgeLesson({ ...BASE, idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('reports a denied promotion (403, non-owner) as unavailable, distinguishable by reason from any other 403', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'knowledge_lesson_promotion_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).promoteKnowledgeLesson(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('knowledge_lesson_promotion_denied')
+  })
+
+  it('reports an idempotency-key replay conflict (409) as PARTIAL, the same shared 409 mapping as every other route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'dashboard_data_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).promoteKnowledgeLesson(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('dashboard_data_conflict')
+  })
+
+  it('returns the server-approved promotion, including its status, on success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { id: 'promotion-1', status: 'approved' }))
+    const result = await createCanonicalClient({ fetchImpl }).promoteKnowledgeLesson(BASE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data).toEqual({ id: 'promotion-1', status: 'approved' })
+  })
+})
+
 describe('profit center read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

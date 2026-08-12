@@ -481,6 +481,39 @@ export function testOnlyBrainRuns() {
   })
 }
 
+/** `/knowledge/context`'s own shape -- distinct from `testOnlyKnowledge()` above, which fixtures `/knowledge/search`. */
+export function testOnlyKnowledgeContext() {
+  return testOnlyEnvelope(DataState.READY, {
+    data: {
+      items: [
+        {
+          // A real `KnowledgeContextItem.id` is a UUID (`project_brain_
+          // contracts.py`) -- this fixture uses one so it exercises the
+          // same UUID-shape validation the promotion form applies to a real
+          // response, unlike `account_id` fixtures elsewhere (`accounts.id`
+          // really is human-readable TEXT in this codebase).
+          id: '5b1e6b0a-2f3d-4a7a-9c1a-0f2b6b0e8f31',
+          role: 'lesson',
+          scope: 'PROJECT',
+          project_id: 'project-test-1',
+          title: 'Тестовый урок для продвижения',
+          content: 'Обобщённое содержание тестового урока.',
+          confidence: 0.7,
+          status: 'active',
+          language: 'ru',
+          geo: 'RU',
+          captured_at: '2026-01-01T00:00:00Z',
+          freshness: 'fresh',
+          provenance_source: 'test-only://context/1',
+          provenance_timestamp: '2026-01-01T00:00:00Z',
+          source_project_id: 'project-test-1',
+          owner_approved: false,
+        },
+      ],
+    },
+  })
+}
+
 export function testOnlyEconomics() {
   return testOnlyEnvelope(DataState.PARTIAL, {
     uncertainty: ['mixed_currency_requires_exchange_rate'],
@@ -586,6 +619,8 @@ export function testOnlyDashboard() {
     fleet: testOnlyFleet(),
     fleetSummary: testOnlyFleetSummary(),
     knowledge: testOnlyKnowledge(),
+    knowledgeContext: testOnlyKnowledgeContext(),
+    knowledgeRole: 'owner',
     gaps: testOnlyGaps(),
     conflicts: testOnlyConflicts(),
     brainRuns: testOnlyBrainRuns(),

@@ -35,6 +35,7 @@ export default function CanonicalV4App({
   createCalendarMasterOutcome = null,
   createCalendarOverrideOutcome = null,
   createCalendarTransitionOutcome = null,
+  promoteLessonOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -144,10 +145,15 @@ export default function CanonicalV4App({
           {section === 'brain' ? (
             <ProjectBrain
               knowledge={pick('knowledge')}
+              context={pick('knowledgeContext')}
+              role={data.knowledgeRole || null}
               gaps={pick('gaps')}
               conflicts={pick('conflicts')}
               runs={pick('brainRuns')}
               onSearchKnowledge={handlers.onSearchKnowledge || null}
+              onSearchContext={handlers.onSearchKnowledgeContext || null}
+              onPromoteLesson={handlers.onPromoteKnowledgeLesson || null}
+              promoteOutcome={promoteLessonOutcome}
             />
           ) : null}
 
