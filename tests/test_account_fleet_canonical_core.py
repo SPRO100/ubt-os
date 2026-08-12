@@ -155,6 +155,27 @@ async def test_read_scope_fails_closed_for_cross_project_access() -> None:
 
 
 @pytest.mark.asyncio
+async def test_read_scope_fails_closed_for_cross_workspace_access() -> None:
+    class Domain:
+        async def require_workspace_role(self, **kwargs: object) -> str:
+            if kwargs["workspace_id"] != WORKSPACE:
+                raise ApiProblem(404, "workspace_not_found", "Workspace is not available")
+            return "owner"
+
+        async def require_project_scope(self, **_: object) -> None:
+            return None
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(domain_store=Domain())),
+        state=SimpleNamespace(trace_id="trace-5b"),
+    )
+    user = AuthenticatedUser(id="owner-1", email="owner@example.com")
+    with pytest.raises(ApiProblem) as exc_info:
+        await _read_scope(request, user, UUID("99999999-9999-4999-8999-999999999999"), PROJECT)
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_route_returns_structured_unavailable_when_registry_source_is_down() -> None:
     class Domain:
         async def require_workspace_role(self, **_: object) -> str:
@@ -181,6 +202,24 @@ async def test_route_returns_structured_unavailable_when_registry_source_is_down
     assert response.status == "unavailable"
     assert response.items == []
     assert response.unavailable_reason == "dashboard_data_not_configured"
+
+
+def test_account_edition_binding_is_unavailable_without_a_real_identifier() -> None:
+    # The current account_editions table stores account_reference only and has
+    # no FK/canonical fleet-account identifier.  A reference-shaped value must
+    # not be guessed into a binding, while a true absence remains explicit.
+    row = _account_row(account_reference="legacy-account-reference")
+    item = PublicationStore._account_item(
+        row,
+        None,
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+    )
+    assert item["edition_binding"] == {
+        "status": "unavailable",
+        "edition_ids": [],
+        "reason": "account_edition_identifier_not_persisted",
+    }
 
 
 def test_existing_fleet_migration_is_the_only_source_and_has_guarded_rollback() -> None:
