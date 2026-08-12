@@ -29,6 +29,8 @@ function clientWith({
     thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
     reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+    accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+    accountFleetDetail: vi.fn(),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
     mediaOperations: vi.fn().mockResolvedValue(
@@ -194,6 +196,8 @@ describe('sending a decision', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -263,6 +267,8 @@ describe('sending a decision', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -292,6 +298,43 @@ describe('account fleet binding', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(fleetResult),
+      // A non-empty default so this describe block's assertions about the
+      // legacy fleet card's own "Аккаунтов нет" text are never coincidentally
+      // satisfied by the separate, additive canonical card instead -- the two
+      // bindings are independent and neither test suite should leak into the
+      // other's text expectations.
+      accountFleetList: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, {
+          data: {
+            items: [
+              {
+                account_id: 'canonical-acc-1',
+                workspace_id: 'w-1',
+                project_id: 'p-1',
+                display_name: 'Canonical account',
+                platform: 'tiktok',
+                status: 'active',
+                risk_class: 'white',
+                health: 'healthy',
+                safety: 'normal',
+                health_score: 90,
+                publishable: true,
+                health_reasons: [],
+                version: 1,
+                created_at: '2026-08-01T00:00:00Z',
+                updated_at: '2026-08-01T00:00:00Z',
+                freshness: 'fresh',
+                provenance: 'mixed',
+                availability: 'ready',
+                edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+                audit: { actor_id: 'health-worker', occurred_at: '2026-08-01T00:00:00Z', source: 'account_health_events' },
+              },
+            ],
+            summary: { total: 1, ready: 1, partial: 0, unavailable: 0 },
+          },
+        }),
+      ),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -334,6 +377,167 @@ describe('account fleet binding', () => {
   })
 })
 
+describe('account fleet canonical read model wiring (list_accounts/get_account, PR #166)', () => {
+  const ACCOUNT_ITEM = {
+    account_id: 'canonical-acc-1',
+    workspace_id: 'w-1',
+    project_id: 'p-1',
+    display_name: 'Canonical account',
+    platform: 'tiktok',
+    status: 'active',
+    risk_class: 'white',
+    health: 'healthy',
+    safety: 'normal',
+    health_score: 90,
+    publishable: true,
+    health_reasons: [],
+    version: 1,
+    created_at: '2026-08-01T00:00:00Z',
+    updated_at: '2026-08-01T00:00:00Z',
+    freshness: 'fresh',
+    provenance: 'mixed',
+    availability: 'ready',
+    edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+    audit: { actor_id: 'health-worker', occurred_at: '2026-08-01T00:00:00Z', source: 'account_health_events' },
+  }
+
+  function clientForCanonicalFleet(overrides = {}) {
+    return {
+      ...clientWith({ session: SCOPED_SESSION }),
+      // Non-empty so this block's own assertions are never coincidentally
+      // satisfied by the separate, untouched legacy fleet card instead.
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [{ account_id: 'legacy-acc-1', project_id: 'p-1', health: 'healthy', safety: 'normal', publishable: true, reasons: [] }], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { items: [ACCOUNT_ITEM], summary: { total: 1, ready: 1, partial: 0, unavailable: 0 } } }),
+      ),
+      accountFleetDetail: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  it('reads with the exact server-supplied workspace and project scope, never a guessed or partial one', async () => {
+    const client = clientForCanonicalFleet()
+    render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    const call = client.accountFleetList.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+  })
+
+  it('eventually shows the real ready data once an in-flight read resolves, never a fabricated interim value', async () => {
+    let resolveFn
+    const client = clientForCanonicalFleet({
+      accountFleetList: vi.fn().mockReturnValue(new Promise(resolve => { resolveFn = resolve })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    expect(container.textContent).not.toContain('Canonical account')
+    resolveFn(envelope(DataState.READY, { data: { items: [ACCOUNT_ITEM], summary: { total: 1, ready: 1, partial: 0, unavailable: 0 } } }))
+    await waitFor(() => expect(container.textContent).toContain('Canonical account'))
+  })
+
+  it('shows the real empty project honestly, distinct from unavailable', async () => {
+    const client = clientForCanonicalFleet({
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, {})),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    await waitFor(() => expect(container.textContent).toContain('Данных нет'))
+  })
+
+  it('shows a partial answer (e.g. the health-events source failed) as partial, never a false ready', async () => {
+    const client = clientForCanonicalFleet({
+      accountFleetList: vi.fn().mockResolvedValue(
+        envelope(DataState.PARTIAL, { data: { items: [{ ...ACCOUNT_ITEM, availability: 'partial' }], summary: { total: 1, ready: 0, partial: 1, unavailable: 0 } } }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain('Canonical account'))
+    expect(container.querySelector('.v4-state--partial')).toBeTruthy()
+  })
+
+  it('shows a structured registry-down read as unavailable with its real reason', async () => {
+    const client = clientForCanonicalFleet({
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'dashboard_data_not_configured' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain('dashboard_data_not_configured'))
+  })
+
+  it.each([
+    ['401 (no session)', 'session_required'],
+    ['403 (workspace role denied)', 'workspace_role_denied'],
+    ['404 (project-scope guard)', 'project_scope_not_found'],
+  ])('shows %s as unavailable, never as an empty fleet', async (_label, reason) => {
+    const client = clientForCanonicalFleet({
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain(reason))
+    expect(container.textContent).not.toContain('Аккаунтов нет.')
+  })
+
+  it('opens the real detail endpoint with full workspace/project/account scope when a row is selected', async () => {
+    const client = clientForCanonicalFleet({
+      accountFleetDetail: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { item: ACCOUNT_ITEM } })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    await waitFor(() => expect(client.accountFleetDetail).toHaveBeenCalled())
+    const call = client.accountFleetDetail.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.accountId).toBe('canonical-acc-1')
+    await waitFor(() => expect(container.textContent).toContain('Детали аккаунта'))
+  })
+
+  it('shows a cross-project/missing account detail as an honest not-found, never leaking data from another scope', async () => {
+    const client = clientForCanonicalFleet({
+      accountFleetDetail: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'account_not_found' })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    await waitFor(() => expect(container.textContent).toContain('account_not_found'))
+    expect(container.textContent).not.toContain('Версия:')
+  })
+
+  it("marks the Account Edition binding honestly unavailable, with the backend's real reason -- no relationship is guessed", async () => {
+    const client = clientForCanonicalFleet()
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(container.textContent).toContain('account_edition_identifier_not_persisted'))
+  })
+
+  it('never calls the legacy control-surfaces mutate() transport for any of this read-only binding\'s requests', async () => {
+    const client = clientForCanonicalFleet({ mutate: vi.fn() })
+    render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    await waitFor(() => expect(client.accountFleetDetail).toHaveBeenCalled())
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('does not read the legacy control-surfaces/fleet route through this binding -- fleet() and accountFleetList() are called independently', async () => {
+    const client = clientForCanonicalFleet()
+    render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalledTimes(1))
+    expect(client.fleet).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no detail action and never reads account detail when there is no project scope', async () => {
+    const client = {
+      ...clientWith({ session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }) }),
+      accountFleetList: vi.fn(),
+      accountFleetDetail: vi.fn(),
+    }
+    const { container } = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.accountFleetList).not.toHaveBeenCalled()
+    expect(container.querySelector('.v4-decision')).toBeFalsy()
+  })
+})
+
 describe('content pipeline binding', () => {
   function clientWithPipeline(pipelineResult, calendarResult = envelope(DataState.READY, { data: { slots: [] } })) {
     return {
@@ -346,6 +550,8 @@ describe('content pipeline binding', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(pipelineResult),
       calendar: vi.fn().mockResolvedValue(calendarResult),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -423,6 +629,8 @@ describe('profit center binding', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -490,6 +698,8 @@ describe('system health capabilities binding', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -531,6 +741,8 @@ describe('strategy lab thread binding', () => {
       capabilities: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, { reason: 'nothing_declared' })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -605,6 +817,8 @@ describe('requesting an on-demand report', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -663,6 +877,8 @@ describe('requesting an on-demand report', () => {
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -720,6 +936,8 @@ describe('Today/Orchestrator real-data wiring', () => {
       ),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
@@ -1084,6 +1302,8 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
       thread: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { messages: [] } })),
       reports: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [] } })),
       fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
+      accountFleetDetail: vi.fn(),
       pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
       calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),

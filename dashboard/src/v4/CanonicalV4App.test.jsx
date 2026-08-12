@@ -1192,6 +1192,181 @@ describe('account fleet', () => {
   })
 })
 
+describe('account fleet canonical read model (list_accounts/get_account, PR #166)', () => {
+  it('renders the real health/safety/risk/status/freshness/provenance/availability fields, distinct from the legacy fleet card', () => {
+    const { container } = renderApp({}, {}, 'accounts')
+    expect(screen.getByText('Тестовый аккаунт (canonical)')).toBeTruthy()
+    expect(screen.getByText('White')).toBeTruthy()
+    expect(screen.getByText('Свежее')).toBeTruthy()
+    expect(screen.getByText('fleet_accounts + account_health_events')).toBeTruthy()
+    // Scoped to the canonical row itself: Shell.jsx's own context-bar pill
+    // also renders the literal text "Активен" for an unpaused workspace,
+    // and the canonical summary card's own stat label is also "Полные
+    // данные" -- both real, both simultaneously on screen, so the item
+    // row's own availability cell is checked directly rather than by a
+    // page-wide text search.
+    const row = container.querySelector('tr[data-health="healthy"][data-safety="normal"]')
+    expect(row.textContent).toContain('Активен')
+    expect(row.textContent).toContain('Полные данные')
+  })
+
+  it('shows the Account Edition binding honestly as unavailable, with its real reason, when the backend reports it absent', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.getByText(/account_edition_identifier_not_persisted/)).toBeTruthy()
+  })
+
+  it('shows the Account Edition binding as available with real edition ids when the backend reports it present', () => {
+    renderApp(
+      {
+        accountFleetAccounts: envelope(DataState.READY, {
+          data: {
+            items: [
+              {
+                account_id: 'acc-bound-1',
+                display_name: 'Bound account',
+                platform: 'tiktok',
+                status: 'active',
+                risk_class: 'general',
+                health: 'healthy',
+                safety: 'normal',
+                health_score: 88,
+                publishable: true,
+                health_reasons: [],
+                freshness: 'fresh',
+                provenance: 'fleet_accounts',
+                availability: 'ready',
+                edition_binding: { status: 'available', edition_ids: ['edition-1', 'edition-2'], reason: null },
+                audit: { actor_id: null, occurred_at: null, source: 'fleet_accounts' },
+              },
+            ],
+          },
+        }),
+      },
+      {},
+      'accounts',
+    )
+    expect(screen.getByText(/edition-1, edition-2/)).toBeTruthy()
+  })
+
+  it('offers no detail action and no detail card when no selection handler was given', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.queryByRole('button', { name: 'Подробнее' })).toBeFalsy()
+    expect(screen.queryByText('Детали аккаунта')).toBeFalsy()
+  })
+
+  it('opens the real detail endpoint for the exact row clicked, never a value derived from the list row itself', () => {
+    const onSelectAccount = vi.fn()
+    renderApp({}, { onSelectAccount }, 'accounts')
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(onSelectAccount).toHaveBeenCalledWith('canonical-account-test-1')
+  })
+
+  it('shows no detail card at all before any row is selected, even with a selection handler present', () => {
+    renderApp({}, { onSelectAccount: vi.fn() }, 'accounts')
+    expect(screen.queryByText('Детали аккаунта')).toBeFalsy()
+  })
+
+  it('renders the detail card only after a selection, showing exactly the server-returned detail item', () => {
+    const onSelectAccount = vi.fn()
+    const { rerender } = render(
+      <CanonicalV4App data={testOnlyDashboard()} handlers={{ onSelectAccount }} initialSection="accounts" />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    rerender(
+      <CanonicalV4App
+        data={{
+          ...testOnlyDashboard(),
+          accountFleetDetail: envelope(DataState.READY, {
+            data: {
+              item: {
+                account_id: 'canonical-account-test-1',
+                display_name: 'Тестовый аккаунт (canonical)',
+                platform: 'tiktok',
+                status: 'active',
+                risk_class: 'white',
+                health: 'healthy',
+                safety: 'normal',
+                health_score: 95,
+                publishable: true,
+                version: 2,
+                created_at: '2026-08-01T00:00:00Z',
+                updated_at: '2026-08-12T08:00:00Z',
+                freshness: 'fresh',
+                provenance: 'mixed',
+                edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+                audit: { actor_id: 'health-worker', occurred_at: '2026-08-12T08:00:00Z', source: 'account_health_events' },
+              },
+            },
+          }),
+        }}
+        handlers={{ onSelectAccount }}
+        initialSection="accounts"
+      />,
+    )
+    expect(screen.getByText('Детали аккаунта')).toBeTruthy()
+    expect(screen.getByText('Версия: 2')).toBeTruthy()
+    expect(screen.getByText(/health-worker/)).toBeTruthy()
+  })
+
+  it('shows a genuinely missing/cross-project account detail as an honest not-found, never fabricated data', () => {
+    const onSelectAccount = vi.fn()
+    const { rerender } = render(
+      <CanonicalV4App data={testOnlyDashboard()} handlers={{ onSelectAccount }} initialSection="accounts" />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    rerender(
+      <CanonicalV4App
+        data={{
+          ...testOnlyDashboard(),
+          accountFleetDetail: envelope(DataState.EMPTY, { reason: 'account_not_found' }),
+        }}
+        handlers={{ onSelectAccount }}
+        initialSection="accounts"
+      />,
+    )
+    // EMPTY is a generic-label StateBlock state; the detail card renders no
+    // detail-only field (version, health score, audit) -- the account name
+    // still legitimately appears elsewhere on screen, in the unrelated list
+    // table row, so this checks the detail card's own content instead of
+    // the whole page. A 404 for a cross-project id must never leak data.
+    expect(screen.getByText('account_not_found')).toBeTruthy()
+    expect(screen.queryByText(/^Версия:/)).toBeFalsy()
+    expect(screen.queryByText(/^Health score:/)).toBeFalsy()
+  })
+
+  it('shows a loading state, not a false empty, before the canonical read has resolved at all', () => {
+    renderApp({ accountFleetAccounts: undefined }, {}, 'accounts')
+    expect(screen.getByText('Загружаем…')).toBeTruthy()
+  })
+
+  it('shows the canonical list as empty, partial or unavailable exactly as reported, distinct from the legacy fleet card', () => {
+    const { unmount: unmountEmpty } = renderApp({ accountFleetAccounts: envelope(DataState.EMPTY, {}) }, {}, 'accounts')
+    expect(screen.getAllByText('Данных нет').length).toBeGreaterThan(0)
+    unmountEmpty()
+
+    const { unmount: unmountPartial } = renderApp(
+      { accountFleetAccounts: envelope(DataState.PARTIAL, { data: { items: [] } }) },
+      {},
+      'accounts',
+    )
+    expect(screen.getByText('Аккаунтов нет.')).toBeTruthy()
+    unmountPartial()
+
+    renderApp(
+      { accountFleetAccounts: envelope(DataState.UNAVAILABLE, { reason: 'dashboard_data_not_configured' }) },
+      {},
+      'accounts',
+    )
+    expect(screen.getByText('dashboard_data_not_configured')).toBeTruthy()
+  })
+
+  it('never touches the legacy fleet/summary cards -- both keep rendering their own real data untouched', () => {
+    renderApp({}, {}, 'accounts')
+    expect(screen.getByText('account-test-1')).toBeTruthy()
+    expect(screen.getByText('Могут публиковать')).toBeTruthy()
+  })
+})
+
 describe('project brain', () => {
   it('gives knowledge gaps their own panel', () => {
     renderApp({}, {}, 'brain')

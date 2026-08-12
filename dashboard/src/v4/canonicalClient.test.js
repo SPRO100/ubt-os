@@ -520,6 +520,192 @@ describe('workspace read (role source for the owner-gated lesson promotion form)
   })
 })
 
+describe('account fleet list (canonical read model, PR #166)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
+  const ITEM = {
+    account_id: 'account-1',
+    workspace_id: 'workspace-1',
+    project_id: 'project-1',
+    display_name: 'Private account',
+    platform: 'test-platform',
+    status: 'active',
+    risk_class: 'white',
+    health: 'healthy',
+    safety: 'normal',
+    health_score: 98,
+    publishable: true,
+    health_reasons: [],
+    version: 3,
+    created_at: '2026-08-01T00:00:00Z',
+    updated_at: '2026-08-01T01:00:00Z',
+    freshness: 'fresh',
+    provenance: 'mixed',
+    availability: 'ready',
+    edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+    audit: { actor_id: 'health-worker', occurred_at: '2026-08-12T08:00:00Z', source: 'account_health_events' },
+  }
+
+  it('escapes both identifiers and sends the requested limit', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', items: [] }))
+    await createCanonicalClient({ fetchImpl }).accountFleetList({ workspaceId: 'a/../b', projectId: 'p&x', limit: 50 })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/accounts?limit=50')
+  })
+
+  it('requires a full scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.accountFleetList({ workspaceId: 'w' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('rejects a limit outside the server-declared 1-1000 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.accountFleetList({ ...SCOPE, limit: 0 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.accountFleetList({ ...SCOPE, limit: 1001 })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it("honours the response's own domain status (ready/empty/partial), returning the real typed items and summary", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'ready', items: [ITEM], summary: { total: 1, ready: 1, partial: 0, unavailable: 0 } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.items).toEqual([ITEM])
+    expect(result.data.summary).toEqual({ total: 1, ready: 1, partial: 0, unavailable: 0 })
+  })
+
+  it('reports the empty project honestly as empty, distinct from partial or unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'empty', items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+  })
+
+  it('reports a partial answer (e.g. the health-events source failed) as partial, not a false ready', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'partial', items: [{ ...ITEM, availability: 'partial' }], summary: { total: 1, ready: 0, partial: 1, unavailable: 0 } }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.data.items[0].availability).toBe('partial')
+  })
+
+  it('reports a structured registry-down 200 body (status: "unavailable") as unavailable, with its own reason -- never as an empty fleet', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'unavailable', items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 }, unavailable_reason: 'dashboard_data_not_configured' }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('dashboard_data_not_configured')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable, never to an empty fleet', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('reports a denied read (403, workspace role) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_role_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_role_denied')
+  })
+
+  it('reports a 401 (no session) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(401, { error: { code: 'session_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetList(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+})
+
+describe('account fleet detail (canonical read model, PR #166)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', accountId: 'account-1' }
+  const ITEM = {
+    account_id: 'account-1',
+    workspace_id: 'workspace-1',
+    project_id: 'project-1',
+    display_name: 'Private account',
+    platform: 'test-platform',
+    status: 'active',
+    risk_class: 'white',
+    health: 'healthy',
+    safety: 'normal',
+    health_score: 98,
+    publishable: true,
+    health_reasons: [],
+    version: 3,
+    created_at: '2026-08-01T00:00:00Z',
+    updated_at: '2026-08-01T01:00:00Z',
+    freshness: 'fresh',
+    provenance: 'mixed',
+    availability: 'ready',
+    edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+    audit: { actor_id: 'health-worker', occurred_at: '2026-08-12T08:00:00Z', source: 'account_health_events' },
+  }
+
+  it('escapes all three identifiers in the route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', item: ITEM }))
+    await createCanonicalClient({ fetchImpl }).accountFleetDetail({
+      workspaceId: 'a/../b', projectId: 'p&x', accountId: 'c/d',
+    })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/accounts/c%2Fd')
+  })
+
+  it('requires workspace, project and account scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.accountFleetDetail({ workspaceId: 'w', projectId: 'p' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('returns the real typed item on success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'ready', item: ITEM }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.item).toEqual(ITEM)
+  })
+
+  it('reports a partial detail (no health event yet) as partial', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'partial', item: { ...ITEM, availability: 'partial' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.PARTIAL)
+  })
+
+  it('remaps the project-scope guard 404 to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('remaps a cross-workspace access-scope 404 (workspace_not_found -- the merged core\'s own isolation test) to unavailable too, not just the project-scope one', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'workspace_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_not_found')
+  })
+
+  it('keeps a genuinely missing / cross-project account as an honest empty with its own distinct reason, never unavailable and never leaking data', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'account_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.reason).toBe('account_not_found')
+    expect(result.data).toBeNull()
+  })
+
+  it('reports a structured registry-down body as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'unavailable', unavailable_reason: 'dashboard_data_not_configured' }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('dashboard_data_not_configured')
+  })
+
+  it('reports a denied read (403) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_role_denied' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+})
+
 describe('promote knowledge lesson (owner-only NICHE/GLOBAL promotion, migration 35)', () => {
   const BASE = {
     workspaceId: 'workspace-1',
