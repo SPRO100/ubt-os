@@ -36,6 +36,8 @@ export default function CanonicalV4App({
   createCalendarOverrideOutcome = null,
   createCalendarTransitionOutcome = null,
   promoteLessonOutcome = null,
+  bindAccountEditionOutcome = null,
+  unbindAccountEditionOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -146,6 +148,12 @@ export default function CanonicalV4App({
               accountsSummary={pick('accountFleetSummary')}
               accountDetail={data.accountFleetDetail || null}
               onSelectAccount={handlers.onSelectAccount || null}
+              editionBinding={data.accountEditionBinding || null}
+              editionRole={data.accountEditionRole || null}
+              onBindEdition={handlers.onBindAccountEdition || null}
+              onUnbindEdition={handlers.onUnbindAccountEdition || null}
+              bindEditionOutcome={bindAccountEditionOutcome}
+              unbindEditionOutcome={unbindAccountEditionOutcome}
             />
           ) : null}
 

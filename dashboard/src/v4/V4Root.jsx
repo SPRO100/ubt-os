@@ -304,6 +304,18 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // family from the legacy `control-surfaces/fleet` `fleet` reads.
   const [accountFleet, setAccountFleet] = useState(null)
   const [accountFleetDetail, setAccountFleetDetail] = useState(null)
+  // Account Edition canonical identity binding (PR #172) -- fetched
+  // alongside the detail above whenever a row is selected, since both are
+  // about the same one account. Distinct state because the two reads can
+  // independently be loading/ready/failed.
+  const [accountEditionBindingState, setAccountEditionBindingState] = useState(null)
+  const [bindAccountEditionOutcome, setBindAccountEditionOutcome] = useState(null)
+  const [unbindAccountEditionOutcome, setUnbindAccountEditionOutcome] = useState(null)
+  // The account a bind/unbind targets and the binding re-read refreshes --
+  // `AccountFleet.jsx`'s own `selectedAccountId` is local component state,
+  // so this file needs its own copy to know which account a mutation or a
+  // re-read is about.
+  const selectedAccountIdRef = useRef(null)
   const [pipeline, setPipeline] = useState(null)
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
@@ -970,15 +982,129 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (!scope) return null
     return async accountId => {
       if (!accountId) return
+      selectedAccountIdRef.current = accountId
       setAccountFleetDetail(envelope(DataState.LOADING))
+      setAccountEditionBindingState(envelope(DataState.LOADING))
       try {
         const result = await canonical.accountFleetDetail({ ...scope, accountId })
         setAccountFleetDetail(result)
       } catch (error) {
         setAccountFleetDetail(envelope(DataState.ERROR, { reason: (error && error.code) || 'account_fleet_detail_failed' }))
       }
+      try {
+        const bindingResult = await canonical.accountEditionBinding({ ...scope, accountId })
+        setAccountEditionBindingState(bindingResult)
+      } catch (error) {
+        setAccountEditionBindingState(
+          envelope(DataState.ERROR, { reason: (error && error.code) || 'account_edition_binding_failed' }),
+        )
+      }
     }
   }, [canonical, scope])
+
+  /**
+   * Re-read the Account Edition binding for whichever account is currently
+   * selected -- the one read both `bindAccountEdition`/`unbindAccountEdition`
+   * below use for their own send-then-re-read, and the same read
+   * `selectAccount` above already performs on first selection.
+   */
+  const rereadAccountEditionBinding = useMemo(() => {
+    if (!scope) return null
+    return async () => {
+      const accountId = selectedAccountIdRef.current
+      if (!accountId) return
+      try {
+        const result = await canonical.accountEditionBinding({ ...scope, accountId })
+        setAccountEditionBindingState(result)
+      } catch (error) {
+        setAccountEditionBindingState(
+          envelope(DataState.ERROR, { reason: (error && error.code) || 'account_edition_binding_failed' }),
+        )
+      }
+    }
+  }, [canonical, scope])
+
+  /**
+   * Bind an Account Edition to the currently-selected fleet account
+   * (`bind`, PR #172). Owner-only server-side -- the actual gate is the
+   * server's own 403, this form is only ever rendered when the real
+   * workspace role already says owner (same discipline as the Project
+   * Brain lesson-promotion form). Send-then-re-read: the mutation's own
+   * response is shown as the outcome, and the binding is re-read
+   * afterward regardless of outcome, never patched locally.
+   */
+  const bindAccountEdition = useMemo(() => {
+    if (!scope) return null
+    return async (accountEditionId, expectedVersion = null) => {
+      const accountId = selectedAccountIdRef.current
+      if (!accountId || !accountEditionId) return
+      setBindAccountEditionOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.bindAccountEdition({
+          ...scope,
+          accountId,
+          accountEditionId,
+          expectedVersion,
+          idempotencyKey: `account-edition-bind-${accountId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setBindAccountEditionOutcome({ state: 'succeeded', item: result.data && result.data.item })
+        } else if (result.state === DataState.PARTIAL) {
+          setBindAccountEditionOutcome({ state: 'conflict', reason: result.reason || 'account_edition_bind_conflict' })
+        } else if (result.state === DataState.UNAVAILABLE) {
+          setBindAccountEditionOutcome({ state: 'denied', reason: result.reason || 'account_edition_bind_denied' })
+        } else {
+          setBindAccountEditionOutcome({ state: 'failed', reason: result.reason || 'account_edition_bind_failed' })
+        }
+      } catch (error) {
+        setBindAccountEditionOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'account_edition_bind_failed',
+        })
+      }
+      if (rereadAccountEditionBinding) await rereadAccountEditionBinding()
+    }
+  }, [canonical, scope, rereadAccountEditionBinding])
+
+  /**
+   * Unbind the currently-selected account's Account Edition (`unbind`, PR
+   * #172). Same owner-only gate and send-then-re-read discipline as
+   * `bindAccountEdition` above. `accountEditionId`/`expectedVersion` are
+   * always the caller's own last-read values (`AccountFleet.jsx` reads them
+   * off the current binding item), never guessed here.
+   */
+  const unbindAccountEdition = useMemo(() => {
+    if (!scope) return null
+    return async (accountEditionId, expectedVersion = null) => {
+      const accountId = selectedAccountIdRef.current
+      if (!accountId || !accountEditionId) return
+      setUnbindAccountEditionOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.unbindAccountEdition({
+          ...scope,
+          accountId,
+          accountEditionId,
+          expectedVersion,
+          idempotencyKey: `account-edition-unbind-${accountId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY || result.state === DataState.EMPTY) {
+          setUnbindAccountEditionOutcome({ state: 'succeeded' })
+        } else if (result.state === DataState.PARTIAL) {
+          setUnbindAccountEditionOutcome({ state: 'conflict', reason: result.reason || 'account_edition_unbind_conflict' })
+        } else if (result.state === DataState.UNAVAILABLE) {
+          setUnbindAccountEditionOutcome({ state: 'denied', reason: result.reason || 'account_edition_unbind_denied' })
+        } else {
+          setUnbindAccountEditionOutcome({ state: 'failed', reason: result.reason || 'account_edition_unbind_failed' })
+        }
+      } catch (error) {
+        setUnbindAccountEditionOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'account_edition_unbind_failed',
+        })
+      }
+      if (rereadAccountEditionBinding) await rereadAccountEditionBinding()
+    }
+  }, [canonical, scope, rereadAccountEditionBinding])
 
   /**
    * Re-read the Project Profit Center canonical model for an operator-
@@ -1183,6 +1309,15 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       // Plain value, not `pick()`-defaulted to a pending envelope: `null`
       // honestly means "no account selected yet", not "still loading".
       accountFleetDetail,
+      // Same reasoning: `null` means "no account selected yet", not
+      // "loading" or "unavailable" -- both real states of their own once a
+      // selection exists.
+      accountEditionBinding: accountEditionBindingState,
+      // Plain value, not an envelope -- the real workspace role, reused
+      // from the same read `knowledgeRole` below already performs. Only a
+      // UI hint: the server's own 403 `owner_required` on bind/unbind is
+      // still the actual gate.
+      accountEditionRole: workspaceInfo && workspaceInfo.state === DataState.READY ? workspaceInfo.data.role || null : null,
       pipeline: pipeline || NOT_YET_SERVED,
       calendar: calendar || NOT_YET_SERVED,
       thread: thread || NOT_YET_SERVED,
@@ -1265,6 +1400,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     fleet,
     accountFleet,
     accountFleetDetail,
+    accountEditionBindingState,
     pipeline,
     calendar,
     profitCenter,
@@ -1284,6 +1420,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (searchKnowledgeContext) base = { ...base, onSearchKnowledgeContext: searchKnowledgeContext }
     if (promoteKnowledgeLesson) base = { ...base, onPromoteKnowledgeLesson: promoteKnowledgeLesson }
     if (selectAccount) base = { ...base, onSelectAccount: selectAccount }
+    if (bindAccountEdition) base = { ...base, onBindAccountEdition: bindAccountEdition }
+    if (unbindAccountEdition) base = { ...base, onUnbindAccountEdition: unbindAccountEdition }
     if (setProjectProfitCenterPeriod) base = { ...base, onSetProfitCenterPeriod: setProjectProfitCenterPeriod }
     if (sendMessage) base = { ...base, onSend: sendMessage }
     if (decideRecommendation) {
@@ -1320,6 +1458,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     searchKnowledgeContext,
     promoteKnowledgeLesson,
     selectAccount,
+    bindAccountEdition,
+    unbindAccountEdition,
     setProjectProfitCenterPeriod,
     sendMessage,
   ])
@@ -1335,6 +1475,8 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       createCalendarOverrideOutcome={createCalendarOverrideOutcome}
       createCalendarTransitionOutcome={createCalendarTransitionOutcome}
       promoteLessonOutcome={promoteLessonOutcome}
+      bindAccountEditionOutcome={bindAccountEditionOutcome}
+      unbindAccountEditionOutcome={unbindAccountEditionOutcome}
       initialSection={initialSection}
     />
   )

@@ -706,6 +706,235 @@ describe('account fleet detail (canonical read model, PR #166)', () => {
   })
 })
 
+describe('account edition binding read (canonical identity, PR #172)', () => {
+  const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', accountId: 'account-1' }
+  const ITEM = {
+    binding_id: 'binding-1',
+    workspace_id: 'workspace-1',
+    project_id: 'project-1',
+    account_id: 'account-1',
+    account_edition_id: 'edition-1',
+    state: 'active',
+    version: 2,
+    created_at: '2026-08-12T00:00:00Z',
+    updated_at: '2026-08-12T00:00:00Z',
+    provenance: 'account_edition_bindings',
+  }
+
+  it('escapes all three identifiers in the route', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'empty', item: null }))
+    await createCanonicalClient({ fetchImpl }).accountEditionBinding({ workspaceId: 'a/../b', projectId: 'p&x', accountId: 'c/d' })
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/accounts/c%2Fd/account-edition-binding')
+  })
+
+  it('requires workspace, project and account scope', async () => {
+    const client = createCanonicalClient({ fetchImpl: vi.fn() })
+    await expect(client.accountEditionBinding({ workspaceId: 'w', projectId: 'p' })).rejects.toBeInstanceOf(CanonicalClientError)
+  })
+
+  it('returns the real typed item when a binding is available', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'available', item: ITEM }))
+    const result = await createCanonicalClient({ fetchImpl }).accountEditionBinding(SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.item).toEqual(ITEM)
+  })
+
+  it('reports a genuinely unbound account as empty (200), never a 404 or a fabricated item', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'empty', item: null }))
+    const result = await createCanonicalClient({ fetchImpl }).accountEditionBinding(SCOPE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.data.item).toBeNull()
+  })
+
+  it('reports a registry-down body as unavailable with the real reason', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'unavailable', item: null, reason: 'dashboard_data_not_configured' }))
+    const result = await createCanonicalClient({ fetchImpl }).accountEditionBinding(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('dashboard_data_not_configured')
+  })
+
+  it('remaps every scope-guard 404 to unavailable, never an empty binding', async () => {
+    for (const code of ['project_scope_not_found', 'workspace_not_found']) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code } }))
+      const result = await createCanonicalClient({ fetchImpl }).accountEditionBinding(SCOPE)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+      expect(result.reason).toBe(code)
+    }
+  })
+
+  it('reports a denied read (401/403) as unavailable', async () => {
+    for (const status of [401, 403]) {
+      const fetchImpl = vi.fn().mockResolvedValue(response(status, { error: { code: 'workspace_role_denied' } }))
+      const result = await createCanonicalClient({ fetchImpl }).accountEditionBinding(SCOPE)
+      expect(result.state).toBe(DataState.UNAVAILABLE)
+    }
+  })
+})
+
+describe('bind account edition (owner-only, migration 36)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    accountId: 'account-1',
+    accountEditionId: 'edition-1',
+    idempotencyKey: 'bind-key-1234',
+  }
+  const ITEM = {
+    binding_id: 'binding-1',
+    workspace_id: 'workspace-1',
+    project_id: 'project-1',
+    account_id: 'account-1',
+    account_edition_id: 'edition-1',
+    state: 'active',
+    version: 1,
+    created_at: '2026-08-12T00:00:00Z',
+    updated_at: '2026-08-12T00:00:00Z',
+    provenance: 'account_edition_bindings',
+  }
+
+  it('builds the exact route, POSTs with the Idempotency-Key header and the typed snake_case body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'available', item: ITEM }))
+    await createCanonicalClient({ fetchImpl }).bindAccountEdition({ ...BASE, workspaceId: 'a/../b', expectedVersion: 2 })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/project-1/accounts/account-1/account-edition-binding')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('bind-key-1234')
+    expect(JSON.parse(init.body)).toEqual({ account_edition_id: 'edition-1', expected_version: 2 })
+  })
+
+  it('sends expected_version as null when omitted, never a guessed value', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'available', item: ITEM }))
+    await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).expected_version).toBeNull()
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of ['workspaceId', 'projectId', 'accountId', 'accountEditionId', 'idempotencyKey']) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.bindAccountEdition(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-positive expected version without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.bindAccountEdition({ ...BASE, expectedVersion: 0 })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.bindAccountEdition({ ...BASE, idempotencyKey: 'short' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('returns the real bound item on success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'available', item: ITEM }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.item).toEqual(ITEM)
+  })
+
+  it('reports a denied bind (403, non-owner) as unavailable, distinguishable by reason', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('owner_required')
+  })
+
+  it('reports the RPC\'s generic mutation-rejected 422 honestly -- covers unknown scope and stale version alike, never a fabricated specific code', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('dashboard_data_mutation_rejected')
+  })
+
+  it('reports an idempotency-key-reuse conflict (409) as partial', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('idempotency_conflict')
+  })
+
+  it('reports a request-in-progress conflict (409) as partial too', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'request_in_progress' } }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('request_in_progress')
+  })
+
+  it('remaps a scope-guard 404 to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).bindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+})
+
+describe('unbind account edition (owner-only, migration 36)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    accountId: 'account-1',
+    accountEditionId: 'edition-1',
+    expectedVersion: 2,
+    idempotencyKey: 'unbind-key-1234',
+  }
+
+  it('builds the exact route, sends DELETE with the Idempotency-Key header and the typed body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { status: 'available', item: { ...BASE, state: 'unbound' } }))
+    await createCanonicalClient({ fetchImpl }).unbindAccountEdition(BASE)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/workspace-1/projects/project-1/accounts/account-1/account-edition-binding')
+    expect(init.method).toBe('DELETE')
+    expect(init.headers['Idempotency-Key']).toBe('unbind-key-1234')
+    expect(JSON.parse(init.body)).toEqual({ account_edition_id: 'edition-1', expected_version: 2 })
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of ['workspaceId', 'projectId', 'accountId', 'accountEditionId', 'idempotencyKey']) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.unbindAccountEdition(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('returns the real server state on success -- never a locally-guessed "unbound"', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, { status: 'empty', item: null }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).unbindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.EMPTY)
+    expect(result.data.item).toBeNull()
+  })
+
+  it('reports a denied unbind (403, non-owner) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).unbindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('owner_required')
+  })
+
+  it('reports a stale-version rejection (422) honestly, never as a silent success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } }))
+    const result = await createCanonicalClient({ fetchImpl }).unbindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.ERROR)
+  })
+
+  it('reports an idempotency-key-reuse conflict (409) as partial', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).unbindAccountEdition(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+  })
+})
+
 describe('promote knowledge lesson (owner-only NICHE/GLOBAL promotion, migration 35)', () => {
   const BASE = {
     workspaceId: 'workspace-1',

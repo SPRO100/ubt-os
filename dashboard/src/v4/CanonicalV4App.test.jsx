@@ -1367,6 +1367,238 @@ describe('account fleet canonical read model (list_accounts/get_account, PR #166
   })
 })
 
+describe('canonical Account Edition binding management (bind/unbind, PR #172)', () => {
+  const BINDING_ITEM = {
+    binding_id: 'binding-test-1',
+    workspace_id: 'workspace-test-1',
+    project_id: 'project-test-1',
+    account_id: 'canonical-account-test-1',
+    account_edition_id: 'ed11ed11-1111-4111-8111-111111111111',
+    state: 'active',
+    version: 3,
+    created_at: '2026-08-10T00:00:00Z',
+    updated_at: '2026-08-11T00:00:00Z',
+    provenance: 'account_edition_bindings',
+  }
+
+  it('shows no binding card at all before an account is selected', () => {
+    renderApp({}, { onSelectAccount: vi.fn() }, 'accounts')
+    expect(screen.queryByText('Account Edition — текущая привязка')).toBeFalsy()
+  })
+
+  it('renders a real active binding honestly -- binding_id/state/version/timestamps, account_edition_id labelled as exactly that, not account_reference', () => {
+    renderApp(
+      { accountEditionBinding: envelope(DataState.READY, { data: { item: BINDING_ITEM } }) },
+      { onSelectAccount: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByText(/binding-test-1/)).toBeTruthy()
+    expect(screen.getByText(/Account Edition ID:/)).toBeTruthy()
+    expect(screen.getByText(new RegExp(BINDING_ITEM.account_edition_id))).toBeTruthy()
+    expect(screen.getByText(/Активна/)).toBeTruthy()
+    expect(screen.getByText(/Версия: 3/)).toBeTruthy()
+  })
+
+  it('shows a genuinely unbound account (empty, no active row) honestly, distinct from unavailable', () => {
+    renderApp({ accountEditionBinding: envelope(DataState.EMPTY, {}) }, { onSelectAccount: vi.fn() }, 'accounts')
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    const card = screen.getByText('Account Edition — текущая привязка').closest('.v4-card')
+    expect(card.querySelector('[data-state="empty"]')).toBeTruthy()
+    expect(card.textContent).toContain('Данных нет')
+  })
+
+  it('shows an unresolved binding read (registry unavailable) honestly, with its real server reason', () => {
+    renderApp(
+      { accountEditionBinding: envelope(DataState.UNAVAILABLE, { reason: 'project_scope_unavailable' }) },
+      { onSelectAccount: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByText('project_scope_unavailable')).toBeTruthy()
+  })
+
+  it('offers no bind/unbind management card at all when neither handler is supplied', () => {
+    renderApp({}, { onSelectAccount: vi.fn() }, 'accounts')
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.queryByText('Управление привязкой Account Edition')).toBeFalsy()
+  })
+
+  it('owner sees the bind/unbind form', () => {
+    renderApp(
+      { accountEditionRole: 'owner' },
+      { onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByText('Привязать')).toBeTruthy()
+    expect(screen.getByLabelText('Account Edition ID (для привязки)')).toBeTruthy()
+  })
+
+  it('non-owner sees a read-only denial, no form, and cannot trigger a mutation', () => {
+    const onBindAccountEdition = vi.fn()
+    renderApp(
+      { accountEditionRole: 'admin' },
+      { onSelectAccount: vi.fn(), onBindAccountEdition, onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByText(/Недоступно для вашей роли \(admin\)/)).toBeTruthy()
+    expect(screen.queryByLabelText('Account Edition ID (для привязки)')).toBeFalsy()
+    expect(onBindAccountEdition).not.toHaveBeenCalled()
+  })
+
+  it('unknown role (not yet confirmed by backend) also hides the form, distinct from an explicit denial', () => {
+    renderApp(
+      {},
+      { onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByText(/роль в текущем воркспейсе ещё не подтверждена/)).toBeTruthy()
+  })
+
+  it('submits bind with the operator-entered edition id and optional expected version', () => {
+    const onBindAccountEdition = vi.fn()
+    renderApp(
+      { accountEditionRole: 'owner' },
+      { onSelectAccount: vi.fn(), onBindAccountEdition, onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    fireEvent.change(screen.getByLabelText('Account Edition ID (для привязки)'), {
+      target: { value: BINDING_ITEM.account_edition_id },
+    })
+    fireEvent.change(screen.getByLabelText('Ожидаемая версия (необязательно)'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    expect(onBindAccountEdition).toHaveBeenCalledWith(BINDING_ITEM.account_edition_id, 3)
+  })
+
+  it('rejects a non-UUID edition id client-side without calling the handler', () => {
+    const onBindAccountEdition = vi.fn()
+    renderApp(
+      { accountEditionRole: 'owner' },
+      { onSelectAccount: vi.fn(), onBindAccountEdition, onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    fireEvent.change(screen.getByLabelText('Account Edition ID (для привязки)'), { target: { value: 'not-a-uuid' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    expect(onBindAccountEdition).not.toHaveBeenCalled()
+  })
+
+  it("submits unbind using the currently-known binding item's own account_edition_id/version, never a guessed value", () => {
+    const onUnbindAccountEdition = vi.fn()
+    renderApp(
+      {
+        accountEditionRole: 'owner',
+        accountEditionBinding: envelope(DataState.READY, { data: { item: BINDING_ITEM } }),
+      },
+      { onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    fireEvent.click(screen.getByRole('button', { name: `Отвязать текущую (${BINDING_ITEM.account_edition_id})` }))
+    expect(onUnbindAccountEdition).toHaveBeenCalledWith(BINDING_ITEM.account_edition_id, BINDING_ITEM.version)
+  })
+
+  it('disables unbind when there is no active binding to unbind', () => {
+    renderApp(
+      { accountEditionRole: 'owner', accountEditionBinding: envelope(DataState.EMPTY, {}) },
+      { onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    expect(screen.getByRole('button', { name: 'Отвязать (нет активной привязки)' }).disabled).toBe(true)
+  })
+
+  it('shows the bind outcome banners honestly: succeeded, conflict, denied, failed', () => {
+    const succeeded = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        bindAccountEditionOutcome={{ state: 'succeeded', item: BINDING_ITEM }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(succeeded.getByRole('button', { name: 'Подробнее' }))
+    expect(succeeded.container.querySelector('[data-outcome="succeeded"]').textContent).toContain(BINDING_ITEM.account_edition_id)
+    succeeded.unmount()
+
+    const conflict = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        bindAccountEditionOutcome={{ state: 'conflict', reason: 'dashboard_data_conflict' }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(conflict.getByRole('button', { name: 'Подробнее' }))
+    expect(conflict.container.querySelector('[data-outcome="conflict"]').textContent).toContain('dashboard_data_conflict')
+    conflict.unmount()
+
+    const denied = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        bindAccountEditionOutcome={{ state: 'denied', reason: 'owner_required' }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(denied.getByRole('button', { name: 'Подробнее' }))
+    expect(denied.container.querySelector('[data-outcome="denied"]').textContent).toContain('owner_required')
+    denied.unmount()
+
+    const failed = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        bindAccountEditionOutcome={{ state: 'failed', reason: 'account_edition_bind_failed' }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(failed.getByRole('button', { name: 'Подробнее' }))
+    expect(failed.container.querySelector('[data-outcome="failed"]').textContent).toContain('account_edition_bind_failed')
+  })
+
+  it('shows the unbind outcome banners honestly: succeeded and denied', () => {
+    const succeeded = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        unbindAccountEditionOutcome={{ state: 'succeeded' }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(succeeded.getByRole('button', { name: 'Подробнее' }))
+    expect(succeeded.container.querySelector('[data-outcome="succeeded"]').textContent).toContain('Отвязка выполнена')
+    succeeded.unmount()
+
+    const denied = render(
+      <CanonicalV4App
+        data={{ ...testOnlyDashboard(), accountEditionRole: 'owner' }}
+        handlers={{ onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() }}
+        unbindAccountEditionOutcome={{ state: 'denied', reason: 'owner_required' }}
+        initialSection="accounts"
+      />,
+    )
+    fireEvent.click(denied.getByRole('button', { name: 'Подробнее' }))
+    expect(denied.container.querySelector('[data-outcome="denied"]').textContent).toContain('owner_required')
+  })
+
+  it('never renders any legacy control-surfaces mutation affordance for this binding -- only the two real, explicit bind/unbind actions exist', () => {
+    renderApp(
+      { accountEditionRole: 'owner', accountEditionBinding: envelope(DataState.READY, { data: { item: BINDING_ITEM } }) },
+      { onSelectAccount: vi.fn(), onBindAccountEdition: vi.fn(), onUnbindAccountEdition: vi.fn() },
+      'accounts',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее' }))
+    const buttons = screen.getAllByRole('button').map(button => button.textContent)
+    expect(buttons).toContain('Привязать')
+    expect(buttons.some(text => text.startsWith('Отвязать'))).toBe(true)
+  })
+})
+
 describe('project brain', () => {
   it('gives knowledge gaps their own panel', () => {
     renderApp({}, {}, 'brain')

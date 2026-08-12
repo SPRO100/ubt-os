@@ -66,6 +66,16 @@ const ROUTES = Object.freeze({
   fleetAccountDetail: (workspaceId, projectId, accountId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
     `/accounts/${encodeURIComponent(accountId)}`,
+  // Account Edition canonical identity binding (PR #172,
+  // `routers/account_edition_identity.py`) -- one URL, three verbs
+  // (GET read / POST bind / DELETE unbind), matching the real route
+  // exactly. Distinct from `fleetAccountDetail`'s own `edition_binding`
+  // summary sub-object (same underlying `account_edition_bindings` table,
+  // but no binding_id/state/version/timestamps) -- this is the real
+  // management surface, not a replacement read.
+  accountEditionBinding: (workspaceId, projectId, accountId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/accounts/${encodeURIComponent(accountId)}/account-edition-binding`,
   profitCenter: (workspaceId, projectId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/control-surfaces/profit-center` +
     `?project_id=${encodeURIComponent(projectId)}`,
@@ -280,6 +290,31 @@ function requireNonEmptyString(value, code, message) {
   if (typeof value !== 'string' || !value.trim()) {
     throw new CanonicalClientError(code, message)
   }
+}
+
+/**
+ * Shared response-body mapping for `accountEditionBinding`/
+ * `bindAccountEdition`/`unbindAccountEdition` -- all three real routes
+ * return the identical `AccountEditionBindingResponse` shape. `available`
+ * is the only status carrying a real `item`; `empty` is an honest "no
+ * active binding" (not a failure); `unavailable` carries the server's own
+ * `reason`; `partial` is handled defensively even though today's route
+ * never emits it, the same discipline already applied to other typed
+ * enums in this client.
+ */
+function mapAccountEditionBindingResponse(result) {
+  const body = result.data
+  if (body.status === 'unavailable') {
+    return envelope(DataState.UNAVAILABLE, {
+      reason: body.reason || 'account_edition_binding_unavailable',
+      traceId: result.traceId,
+    })
+  }
+  const state = body.status === 'available' ? DataState.READY : body.status === 'partial' ? DataState.PARTIAL : DataState.EMPTY
+  return envelope(state, {
+    traceId: result.traceId,
+    data: { item: body.item || null },
+  })
 }
 
 export function createCanonicalClient({ fetchImpl = null } = {}) {
@@ -1323,6 +1358,97 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         traceId: result.traceId,
         data: { item: body.item || null },
       })
+    },
+
+    /**
+     * Read one account's real Account Edition canonical identity binding
+     * (`get_binding`, `/account-edition-binding`, PR #172). `status` on the
+     * real response is `available | unavailable | empty | partial` -- a
+     * genuinely unbound account is `empty` (200), never a 404; `unavailable`
+     * only ever means the registry read itself failed, with the server's
+     * own `reason`. The same `_scope` guard as every other project-scoped
+     * route fronts this route, so its 404 is remapped the same way
+     * (`asScopeGuardedAccessState`).
+     */
+    async accountEditionBinding({ workspaceId, projectId, accountId, signal = null }) {
+      if (!workspaceId || !projectId || !accountId) {
+        throw new CanonicalClientError('invalid_request', 'account edition binding requires workspace, project and account scope')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.accountEditionBinding(workspaceId, projectId, accountId), { signal, fetchImpl }),
+      )
+      if (result.state !== DataState.READY) return result
+      return mapAccountEditionBindingResponse(result)
+    },
+
+    /**
+     * Bind an Account Edition to a fleet account (`bind`, PR #172).
+     * Owner-only server-side (403 `owner_required`, checked before any
+     * store mutation) -- mapped to `unavailable` by the shared
+     * `stateFromStatus`, the same as every other 403 in this client. The
+     * RPC's own validation failures (unknown account/edition scope, or a
+     * stale `expected_version`) are indistinguishable from each other at
+     * the HTTP layer -- all three surface as the gateway's generic 422
+     * `dashboard_data_mutation_rejected` -- so this client does not invent
+     * a more specific code the real contract does not provide. A genuine
+     * concurrent-insert race is the one path that can produce a real 409,
+     * mapped to `PARTIAL` by the same shared 409 convention as every other
+     * route.
+     */
+    async bindAccountEdition({ workspaceId, projectId, accountId, accountEditionId, expectedVersion = null, idempotencyKey, signal = null }) {
+      if (!workspaceId || !projectId || !accountId) {
+        throw new CanonicalClientError('invalid_request', 'binding an account edition requires workspace, project and account scope')
+      }
+      requireNonEmptyString(accountEditionId, 'invalid_request', 'binding an account edition requires its id')
+      if (expectedVersion !== null && (!Number.isInteger(expectedVersion) || expectedVersion < 1)) {
+        throw new CanonicalClientError('invalid_request', 'expected version must be a positive integer or omitted')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.accountEditionBinding(workspaceId, projectId, accountId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: { account_edition_id: accountEditionId, expected_version: expectedVersion },
+        }),
+      )
+      if (result.state !== DataState.READY) return result
+      return mapAccountEditionBindingResponse(result)
+    },
+
+    /**
+     * Unbind an Account Edition from a fleet account (`unbind`, PR #172).
+     * Same owner gate, same idempotency discipline, same 422/409 mapping as
+     * `bindAccountEdition` above -- `account_edition_id` must be the exact
+     * one currently bound (the real RPC matches on it, not just the
+     * account), so the caller supplies the value from the last real read,
+     * never a guessed one.
+     */
+    async unbindAccountEdition({ workspaceId, projectId, accountId, accountEditionId, expectedVersion = null, idempotencyKey, signal = null }) {
+      if (!workspaceId || !projectId || !accountId) {
+        throw new CanonicalClientError('invalid_request', 'unbinding an account edition requires workspace, project and account scope')
+      }
+      requireNonEmptyString(accountEditionId, 'invalid_request', 'unbinding an account edition requires its id')
+      if (expectedVersion !== null && (!Number.isInteger(expectedVersion) || expectedVersion < 1)) {
+        throw new CanonicalClientError('invalid_request', 'expected version must be a positive integer or omitted')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.accountEditionBinding(workspaceId, projectId, accountId), {
+          method: 'DELETE',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: { account_edition_id: accountEditionId, expected_version: expectedVersion },
+        }),
+      )
+      if (result.state !== DataState.READY) return result
+      return mapAccountEditionBindingResponse(result)
     },
 
     /**
