@@ -74,6 +74,37 @@ function defaultProfitCenterPeriod() {
   return { periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() }
 }
 
+/** Same generation shape as the Account Edition bind/unbind idempotency keys -- unique per submit, never reused across a retry with different fields. */
+function economicsInputIdempotencyKey(prefix, projectId) {
+  return `economics-${prefix}-${projectId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200)
+}
+
+/**
+ * Shared 4-outcome mapping for all four economics-input create mutations
+ * (PR #174) -- `succeeded` carries the real server response (the raw
+ * `record` and the input's own period-scoped `profitCenter` envelope,
+ * PARTIAL/UNAVAILABLE/other map to `conflict`/`denied`/`failed` exactly like
+ * every other v4 mutation outcome this session (Account Edition bind/unbind,
+ * knowledge lesson promotion).
+ */
+function economicsInputOutcomeFromResult(result) {
+  if (result.state === DataState.READY) {
+    return {
+      state: 'succeeded',
+      operation: result.data.operation,
+      record: result.data.record,
+      profitCenter: result.data.profitCenter,
+    }
+  }
+  if (result.state === DataState.PARTIAL) {
+    return { state: 'conflict', reason: result.reason || 'economics_input_conflict' }
+  }
+  if (result.state === DataState.UNAVAILABLE) {
+    return { state: 'denied', reason: result.reason || 'economics_input_denied' }
+  }
+  return { state: 'failed', reason: result.reason || 'economics_input_failed' }
+}
+
 /**
  * Translate the project-scoped decision contract's `status` (a plain
  * string on `action_proposals`) into the dashboard's shared
@@ -328,6 +359,17 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // so a `reload` re-fetch and the on-demand period-change handler share
   // the same current window rather than silently reverting to "now".
   const lastProfitCenterPeriod = useRef(null)
+  // Project Economics Input Core (PR #174) -- four independent owner-only
+  // create mutations, four independent outcome states. Each is send-then-
+  // re-read: the mutation's own response is shown as the outcome, and the
+  // dashboard's currently-selected Profit Center period is unconditionally
+  // re-read afterward via `setProjectProfitCenterPeriod` below, never
+  // patched locally from the response's own embedded (input-period-scoped)
+  // `profit_center` block.
+  const [createConversionOutcome, setCreateConversionOutcome] = useState(null)
+  const [createPayoutOutcome, setCreatePayoutOutcome] = useState(null)
+  const [createCostOutcome, setCreateCostOutcome] = useState(null)
+  const [createContentCostOutcome, setCreateContentCostOutcome] = useState(null)
   const [projectToday, setProjectToday] = useState(null)
   const [mediaOperationsResult, setMediaOperationsResult] = useState(null)
   const [publicationCalendarResult, setPublicationCalendarResult] = useState(null)
@@ -1130,6 +1172,128 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Re-read whichever Profit Center period is currently on screen -- the
+   * operator's own last-chosen window if one exists, otherwise the same
+   * default the initial auto-fetch used. Every economics-input create
+   * handler below calls this unconditionally after its own mutation
+   * settles (succeeded or not): the input's own embedded `profit_center`
+   * block in the response is a separate, honestly-labelled reading for the
+   * *input's own* period (shown alongside the outcome, never instead of
+   * this), and this is the real second read that keeps the section's main
+   * Profit Center view live.
+   */
+  const rereadProjectProfitCenter = useMemo(() => {
+    if (!scope || !setProjectProfitCenterPeriod) return null
+    return async () => {
+      const period = lastProfitCenterPeriod.current || defaultProfitCenterPeriod()
+      await setProjectProfitCenterPeriod(period.periodStart, period.periodEnd)
+    }
+  }, [scope, setProjectProfitCenterPeriod])
+
+  /**
+   * Enter a manual conversion event (`createManualConversion`, PR #174).
+   * Owner-only server-side -- the form is only ever rendered when the real
+   * workspace role already says owner (same discipline as Account Edition
+   * bind/unbind); the server's own 403 `owner_required` remains the actual
+   * gate. Send-then-re-read: the mutation's own response drives the outcome
+   * banner, and the currently-selected Profit Center period is
+   * unconditionally re-read afterward, regardless of the outcome.
+   *
+   * `fields` (built entirely by the form component) is spread before
+   * `...scope` below, not after -- workspace/project scope always comes
+   * from the authenticated route, never from anything a form could supply,
+   * so it must be the one that wins if a key ever collided.
+   */
+  const createManualConversion = useMemo(() => {
+    if (!scope) return null
+    return async fields => {
+      setCreateConversionOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.createManualConversion({
+          ...fields,
+          ...scope,
+          idempotencyKey: economicsInputIdempotencyKey('conversion', scope.projectId),
+        })
+        setCreateConversionOutcome(economicsInputOutcomeFromResult(result))
+      } catch (error) {
+        setCreateConversionOutcome({ state: 'failed', reason: (error && error.code) || 'economics_input_failed' })
+      }
+      if (rereadProjectProfitCenter) await rereadProjectProfitCenter()
+    }
+  }, [canonical, scope, rereadProjectProfitCenter])
+
+  /**
+   * Enter a manual payout event (`createManualPayout`, PR #174). Same
+   * owner-only gate and send-then-re-read discipline as
+   * `createManualConversion` above. Correction/reversal is this same
+   * handler with `eventKind`/`supersedesId`/`correctionReason` set by the
+   * form -- there is no separate route to call.
+   */
+  const createManualPayout = useMemo(() => {
+    if (!scope) return null
+    return async fields => {
+      setCreatePayoutOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.createManualPayout({
+          ...fields,
+          ...scope,
+          idempotencyKey: economicsInputIdempotencyKey('payout', scope.projectId),
+        })
+        setCreatePayoutOutcome(economicsInputOutcomeFromResult(result))
+      } catch (error) {
+        setCreatePayoutOutcome({ state: 'failed', reason: (error && error.code) || 'economics_input_failed' })
+      }
+      if (rereadProjectProfitCenter) await rereadProjectProfitCenter()
+    }
+  }, [canonical, scope, rereadProjectProfitCenter])
+
+  /**
+   * Enter a manual regular cost event (`createManualCost`, PR #174). Same
+   * owner-only gate and send-then-re-read discipline as the two handlers
+   * above.
+   */
+  const createManualCost = useMemo(() => {
+    if (!scope) return null
+    return async fields => {
+      setCreateCostOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.createManualCost({
+          ...fields,
+          ...scope,
+          idempotencyKey: economicsInputIdempotencyKey('cost', scope.projectId),
+        })
+        setCreateCostOutcome(economicsInputOutcomeFromResult(result))
+      } catch (error) {
+        setCreateCostOutcome({ state: 'failed', reason: (error && error.code) || 'economics_input_failed' })
+      }
+      if (rereadProjectProfitCenter) await rereadProjectProfitCenter()
+    }
+  }, [canonical, scope, rereadProjectProfitCenter])
+
+  /**
+   * Enter a manual content cost event (`createManualContentCost`, PR #174).
+   * Same owner-only gate and send-then-re-read discipline as the three
+   * handlers above.
+   */
+  const createManualContentCost = useMemo(() => {
+    if (!scope) return null
+    return async fields => {
+      setCreateContentCostOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.createManualContentCost({
+          ...fields,
+          ...scope,
+          idempotencyKey: economicsInputIdempotencyKey('content-cost', scope.projectId),
+        })
+        setCreateContentCostOutcome(economicsInputOutcomeFromResult(result))
+      } catch (error) {
+        setCreateContentCostOutcome({ state: 'failed', reason: (error && error.code) || 'economics_input_failed' })
+      }
+      if (rereadProjectProfitCenter) await rereadProjectProfitCenter()
+    }
+  }, [canonical, scope, rereadProjectProfitCenter])
+
   // A Project Thread requires exactly one project (thread_id_for raises
   // without it); Strategy Lab requires none. This dashboard's session model
   // resolves at most one active project per user, so which kind applies is
@@ -1351,6 +1515,11 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       // (ready/empty/partial/unavailable already resolved there against the
       // real response's own `status` field) -- no further transform needed.
       projectProfitCenter: projectProfitCenter || NOT_YET_SERVED,
+      // Plain value, not an envelope -- same real workspace role as
+      // `accountEditionRole`/`knowledgeRole` above, reused rather than
+      // re-fetched. Only a UI hint: the server's own 403 `owner_required`
+      // on every economics-input create route is still the actual gate.
+      economicsInputRole: workspaceInfo && workspaceInfo.state === DataState.READY ? workspaceInfo.data.role || null : null,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
       capabilities: capabilities || NOT_YET_SERVED,
@@ -1436,6 +1605,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (createCalendarMaster) base = { ...base, onCreateCalendarMaster: createCalendarMaster }
     if (createCalendarOverride) base = { ...base, onCreateCalendarOverride: createCalendarOverride }
     if (createCalendarTransition) base = { ...base, onCreateCalendarTransition: createCalendarTransition }
+    if (createManualConversion) base = { ...base, onCreateManualConversion: createManualConversion }
+    if (createManualPayout) base = { ...base, onCreateManualPayout: createManualPayout }
+    if (createManualCost) base = { ...base, onCreateManualCost: createManualCost }
+    if (createManualContentCost) base = { ...base, onCreateManualContentCost: createManualContentCost }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -1460,6 +1633,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     selectAccount,
     bindAccountEdition,
     unbindAccountEdition,
+    createManualConversion,
+    createManualPayout,
+    createManualCost,
+    createManualContentCost,
     setProjectProfitCenterPeriod,
     sendMessage,
   ])
@@ -1477,6 +1654,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       promoteLessonOutcome={promoteLessonOutcome}
       bindAccountEditionOutcome={bindAccountEditionOutcome}
       unbindAccountEditionOutcome={unbindAccountEditionOutcome}
+      createConversionOutcome={createConversionOutcome}
+      createPayoutOutcome={createPayoutOutcome}
+      createCostOutcome={createCostOutcome}
+      createContentCostOutcome={createContentCostOutcome}
       initialSection={initialSection}
     />
   )

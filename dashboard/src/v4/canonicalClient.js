@@ -130,6 +130,26 @@ const ROUTES = Object.freeze({
   publicationCalendarTransition: (workspaceId, projectId, entryId) =>
     `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
     `/publication-calendar/${encodeURIComponent(entryId)}/transition`,
+  // Project Economics Input Core (PR #174, `routers/economics_inputs.py`) --
+  // four owner-only, project-scoped, append-only POST routes. There is no
+  // GET/list route for any of these: `docs/design/project-economics-input-
+  // v4-binding-plan.md` §1/§8 is explicit that no history/audit read exists
+  // yet, so this client never builds one. `conversions` routes to the
+  // pre-existing `ingest_conversion_v7` RPC; the other three route to new
+  // migration-37 RPCs -- both facts are cited in the design plan, not
+  // re-derived here.
+  economicsInputConversions: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/economics/inputs/conversions`,
+  economicsInputPayouts: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/economics/inputs/payouts`,
+  economicsInputCosts: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/economics/inputs/costs`,
+  economicsInputContentCosts: (workspaceId, projectId) =>
+    `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}` +
+    `/economics/inputs/content-costs`,
 })
 
 export class CanonicalClientError extends Error {
@@ -290,6 +310,148 @@ function requireNonEmptyString(value, code, message) {
   if (typeof value !== 'string' || !value.trim()) {
     throw new CanonicalClientError(code, message)
   }
+}
+
+/**
+ * The real backend currency pattern (`money_contracts.py::_CURRENCY_PATTERN`)
+ * -- deliberately wider than the three currencies (`USDT`/`USD`/`RUB`) the
+ * rest of this client's `CURRENCY_CODES` allowlist knows how to format or
+ * group (`docs/design/project-economics-input-v4-binding-plan.md` §4.1).
+ * This client validates against the real, wider pattern so a legal manual
+ * entry in a fourth settlement code is never rejected client-side; it is up
+ * to the rendering layer, not this validation, to keep an unrecognized code
+ * from being summed into anything.
+ */
+const ECONOMICS_CURRENCY_PATTERN = /^[A-Z0-9]{3,12}$/
+function requireCurrencyCode(value, code, message) {
+  if (typeof value !== 'string' || !ECONOMICS_CURRENCY_PATTERN.test(value)) {
+    throw new CanonicalClientError(code, message)
+  }
+}
+
+/** `amount_scale` is always a bounded integer (`0..max`); `max` differs by operation (6 for conversion/payout/cost, 18 for content cost) -- never a shared constant. */
+function requireAmountScale(value, max, code, message) {
+  if (!Number.isInteger(value) || value < 0 || value > max) {
+    throw new CanonicalClientError(code, message)
+  }
+}
+
+/**
+ * Every money-like input field (`amount`, `units`, `value_amount`) is a
+ * server-side `Decimal`, so this client accepts and forwards it as the
+ * operator's own typed string, never coerced through a JS float -- the same
+ * "no invented precision" discipline `formatMoney()`/`Money` already apply
+ * on the read side. `allowNull` covers `ManualConversionInput.value_amount`,
+ * the one optional amount in this surface.
+ */
+const ECONOMICS_DECIMAL_PATTERN = /^\d+(\.\d+)?$/
+function requireDecimalString(value, code, message, { allowNull = false, gt = null } = {}) {
+  if (value === null) {
+    if (allowNull) return
+    throw new CanonicalClientError(code, message)
+  }
+  if (typeof value !== 'string' || !ECONOMICS_DECIMAL_PATTERN.test(value)) {
+    throw new CanonicalClientError(code, message)
+  }
+  if (gt !== null && !(Number(value) > gt)) {
+    throw new CanonicalClientError(code, message)
+  }
+}
+
+function requireEnum(value, allowed, code, message) {
+  if (!allowed.has(value)) {
+    throw new CanonicalClientError(code, message)
+  }
+}
+
+const CONVERSION_STATUSES = new Set(['pending', 'qualified', 'approved', 'paid', 'rejected', 'cancelled', 'reversed'])
+const PAYOUT_EVENT_KINDS = new Set(['payment', 'reversal', 'adjustment'])
+const PAYOUT_DIRECTIONS = new Set(['credit', 'debit'])
+const PAYOUT_STATUSES = new Set(['pending', 'confirmed', 'reversed'])
+const COST_STATUSES = new Set(['estimated', 'committed', 'incurred', 'credited', 'voided'])
+const COST_EVENT_KINDS = new Set(['source', 'adjustment'])
+const CONTENT_COST_EVENT_KINDS = new Set(['incurred', 'adjustment'])
+const CONTENT_COST_ENTITY_TYPES = new Set([
+  'blueprint',
+  'master',
+  'revision',
+  'platform_variant',
+  'account_edition',
+  'experiment',
+])
+const CONTENT_COST_COMPONENTS = new Set([
+  'research',
+  'copy_generation',
+  'image_generation',
+  'video_generation',
+  'tts',
+  'rendering',
+  'adaptation',
+  'human_review',
+  'other',
+])
+
+/**
+ * Shared body mapping for the Project Profit Center canonical read
+ * (`project_profit_center`, PR #169) -- extracted so `projectProfitCenter()`
+ * below and every `create*` economics-input method's own embedded
+ * `profit_center` block (PR #174's `EconomicsInputResponse.profit_center`,
+ * same response shape) map through one function rather than two copies that
+ * could drift.
+ */
+function projectProfitCenterEnvelope(body, traceId) {
+  const state =
+    body.status === 'partial'
+      ? DataState.PARTIAL
+      : body.status === 'empty'
+        ? DataState.EMPTY
+        : body.status === 'unavailable'
+          ? DataState.UNAVAILABLE
+          : DataState.READY
+  return envelope(state, {
+    traceId,
+    uncertainty: body.uncertainty || [],
+    reason: state === DataState.UNAVAILABLE ? (body.uncertainty && body.uncertainty[0]) || 'profit_center_unavailable' : null,
+    data: {
+      periodStart: body.period_start,
+      periodEnd: body.period_end,
+      revenue: body.revenue || null,
+      payouts: body.payouts || null,
+      costs: body.costs || null,
+      contentCosts: body.content_costs || null,
+      profit: body.profit || null,
+      conversions: body.conversions || null,
+      roi: body.roi || null,
+      roas: body.roas || null,
+      provenance: body.provenance || [],
+      availability: body.availability || {},
+      generatedAt: body.generated_at || null,
+    },
+  })
+}
+
+/**
+ * Shared response mapping for all four `create*` economics-input methods --
+ * every route returns the identical `EconomicsInputResponse{operation,
+ * record, profit_center}` shape (PR #174). `record` is rendered defensively
+ * by the UI (untyped `dict[str, Any]` at the contract level, per the design
+ * plan §5.2); `profitCenter` is a full envelope of its own, scoped to the
+ * *input's own* `period_start`/`period_end` -- never the dashboard's
+ * currently-selected period, which is a separate, independent read
+ * (`V4Root.jsx` re-reads it after every mutation, this mapper never touches
+ * it).
+ */
+function mapEconomicsInputResult(result) {
+  if (result.state !== DataState.READY) return result
+  const body = result.data
+  return envelope(DataState.READY, {
+    traceId: result.traceId,
+    data: {
+      operation: body.operation,
+      record: body.record && typeof body.record === 'object' ? body.record : {},
+      profitCenter: projectProfitCenterEnvelope(body.profit_center || {}, result.traceId),
+    },
+  })
 }
 
 /**
@@ -458,35 +620,7 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         await request(ROUTES.profitCenterProject(workspaceId, projectId, periodStart, periodEnd), { signal, fetchImpl }),
       )
       if (result.state !== DataState.READY) return result
-      const body = result.data
-      const state =
-        body.status === 'partial'
-          ? DataState.PARTIAL
-          : body.status === 'empty'
-            ? DataState.EMPTY
-            : body.status === 'unavailable'
-              ? DataState.UNAVAILABLE
-              : DataState.READY
-      return envelope(state, {
-        traceId: result.traceId,
-        uncertainty: body.uncertainty || [],
-        reason: state === DataState.UNAVAILABLE ? (body.uncertainty && body.uncertainty[0]) || 'profit_center_unavailable' : null,
-        data: {
-          periodStart: body.period_start,
-          periodEnd: body.period_end,
-          revenue: body.revenue || null,
-          payouts: body.payouts || null,
-          costs: body.costs || null,
-          contentCosts: body.content_costs || null,
-          profit: body.profit || null,
-          conversions: body.conversions || null,
-          roi: body.roi || null,
-          roas: body.roas || null,
-          provenance: body.provenance || [],
-          availability: body.availability || {},
-          generatedAt: body.generated_at || null,
-        },
-      })
+      return projectProfitCenterEnvelope(result.data, result.traceId)
     },
 
     /**
@@ -1449,6 +1583,339 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       )
       if (result.state !== DataState.READY) return result
       return mapAccountEditionBindingResponse(result)
+    },
+
+    /**
+     * Manual conversion input (`create_conversion`, PR #174). Owner-only,
+     * project-scoped, append-only. This route calls the pre-existing
+     * `ingest_conversion_v7` RPC (`attribution_store.ingest_conversion`) --
+     * not a migration-37 function -- so its predecessor/lineage validation
+     * is not re-derived here; see the design plan §2.1 for that caveat.
+     * Correction/reversal is this same method with `supersedesId`/
+     * `correctionReason` set: there is no separate correction route
+     * (design plan §3). `valueAmount` is forwarded as the operator's own
+     * decimal string, never coerced through a float.
+     */
+    async createManualConversion({
+      workspaceId,
+      projectId,
+      periodStart,
+      periodEnd,
+      definitionId,
+      eventKey,
+      externalEventId,
+      sourceKey,
+      status,
+      valueAmount = null,
+      currency = null,
+      amountScale = 6,
+      occurredAt,
+      supersedesId = null,
+      sourceReference = null,
+      correctionReason = null,
+      eventData = {},
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a manual conversion requires workspace and project scope')
+      }
+      requireNonEmptyString(periodStart, 'invalid_request', 'a manual conversion requires a period start')
+      requireNonEmptyString(periodEnd, 'invalid_request', 'a manual conversion requires a period end')
+      requireNonEmptyString(definitionId, 'invalid_request', 'a manual conversion requires a definition id')
+      requireNonEmptyString(eventKey, 'invalid_request', 'a manual conversion requires an event key')
+      requireNonEmptyString(externalEventId, 'invalid_request', 'a manual conversion requires an external event id')
+      requireNonEmptyString(sourceKey, 'invalid_request', 'a manual conversion requires a source key')
+      requireEnum(status, CONVERSION_STATUSES, 'invalid_request', 'a manual conversion status is not recognized')
+      requireNonEmptyString(occurredAt, 'invalid_request', 'a manual conversion requires an occurred_at timestamp')
+      if ((valueAmount === null) !== (currency === null)) {
+        throw new CanonicalClientError('invalid_request', 'value amount and currency must be supplied together')
+      }
+      requireDecimalString(valueAmount, 'invalid_request', 'value amount must be a non-negative decimal string', {
+        allowNull: true,
+      })
+      if (currency !== null) requireCurrencyCode(currency, 'invalid_request', 'currency must be a valid currency code')
+      requireAmountScale(amountScale, 6, 'invalid_request', 'amount scale must be an integer between 0 and 6')
+      if (supersedesId !== null && !correctionReason) {
+        throw new CanonicalClientError('invalid_request', 'a correction requires a reason')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.economicsInputConversions(workspaceId, projectId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            period_start: periodStart,
+            period_end: periodEnd,
+            definition_id: definitionId,
+            event_key: eventKey,
+            external_event_id: externalEventId,
+            source_key: sourceKey,
+            status,
+            value_amount: valueAmount,
+            currency,
+            amount_scale: amountScale,
+            occurred_at: occurredAt,
+            supersedes_id: supersedesId,
+            source_reference: sourceReference,
+            correction_reason: correctionReason,
+            event_data: eventData,
+          },
+        }),
+      )
+      return mapEconomicsInputResult(result)
+    },
+
+    /**
+     * Manual payout input (`create_payout`, PR #174). Owner-only,
+     * project-scoped. `amountScale` has no default on the real contract --
+     * unlike the other three operations -- so this method requires it
+     * explicitly, never silently defaulting to 6. `event_kind: "reversal"`
+     * requires `supersedesId` (the RPC additionally requires the
+     * predecessor share the same `conversion_event_id`/`currency` and be
+     * `confirmed`, enforced server-side, not re-validated here).
+     */
+    async createManualPayout({
+      workspaceId,
+      projectId,
+      periodStart,
+      periodEnd,
+      conversionEventId,
+      amount,
+      currency,
+      amountScale,
+      eventKind = 'payment',
+      direction = 'credit',
+      status = 'confirmed',
+      occurredAt,
+      supersedesId = null,
+      sourceReference = null,
+      correctionReason = null,
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a manual payout requires workspace and project scope')
+      }
+      requireNonEmptyString(periodStart, 'invalid_request', 'a manual payout requires a period start')
+      requireNonEmptyString(periodEnd, 'invalid_request', 'a manual payout requires a period end')
+      requireNonEmptyString(conversionEventId, 'invalid_request', 'a manual payout requires a conversion event id')
+      requireDecimalString(amount, 'invalid_request', 'amount must be a non-negative decimal string')
+      requireCurrencyCode(currency, 'invalid_request', 'currency must be a valid currency code')
+      requireAmountScale(amountScale, 6, 'invalid_request', 'amount scale must be an integer between 0 and 6')
+      requireEnum(eventKind, PAYOUT_EVENT_KINDS, 'invalid_request', 'payout event kind is not recognized')
+      requireEnum(direction, PAYOUT_DIRECTIONS, 'invalid_request', 'payout direction is not recognized')
+      requireEnum(status, PAYOUT_STATUSES, 'invalid_request', 'payout status is not recognized')
+      requireNonEmptyString(occurredAt, 'invalid_request', 'a manual payout requires an occurred_at timestamp')
+      if (eventKind === 'reversal' && supersedesId === null) {
+        throw new CanonicalClientError('invalid_request', 'a reversal requires a predecessor')
+      }
+      if (supersedesId !== null && !correctionReason) {
+        throw new CanonicalClientError('invalid_request', 'a correction requires a reason')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.economicsInputPayouts(workspaceId, projectId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            period_start: periodStart,
+            period_end: periodEnd,
+            conversion_event_id: conversionEventId,
+            amount,
+            currency,
+            amount_scale: amountScale,
+            event_kind: eventKind,
+            direction,
+            status,
+            occurred_at: occurredAt,
+            supersedes_id: supersedesId,
+            source_reference: sourceReference,
+            correction_reason: correctionReason,
+          },
+        }),
+      )
+      return mapEconomicsInputResult(result)
+    },
+
+    /**
+     * Manual regular cost input (`create_cost`, PR #174). Owner-only,
+     * project-scoped. The router hard-codes `exchange_rate_snapshot`/
+     * `base_amount`/`base_currency` to empty/null server-side regardless of
+     * what this method sends -- no FX field exists here to set (design plan
+     * §7). `event_kind: "adjustment"` requires `sourceEventId` +
+     * `correctionReason`; `"source"` must never carry `sourceEventId`.
+     */
+    async createManualCost({
+      workspaceId,
+      projectId,
+      periodStart,
+      periodEnd,
+      operation,
+      units,
+      unit,
+      amount,
+      currency,
+      amountScale = 6,
+      status,
+      eventKind = 'source',
+      sourceEventId = null,
+      occurredAt,
+      sourceReference = null,
+      correctionReason = null,
+      metadata = {},
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a manual cost requires workspace and project scope')
+      }
+      requireNonEmptyString(periodStart, 'invalid_request', 'a manual cost requires a period start')
+      requireNonEmptyString(periodEnd, 'invalid_request', 'a manual cost requires a period end')
+      requireNonEmptyString(operation, 'invalid_request', 'a manual cost requires an operation')
+      requireDecimalString(units, 'invalid_request', 'units must be a positive decimal string', { gt: 0 })
+      requireNonEmptyString(unit, 'invalid_request', 'a manual cost requires a unit')
+      requireDecimalString(amount, 'invalid_request', 'amount must be a non-negative decimal string')
+      requireCurrencyCode(currency, 'invalid_request', 'currency must be a valid currency code')
+      requireAmountScale(amountScale, 6, 'invalid_request', 'amount scale must be an integer between 0 and 6')
+      requireEnum(status, COST_STATUSES, 'invalid_request', 'cost status is not recognized')
+      requireEnum(eventKind, COST_EVENT_KINDS, 'invalid_request', 'cost event kind is not recognized')
+      if (eventKind === 'source' && sourceEventId !== null) {
+        throw new CanonicalClientError('invalid_request', 'a source cost cannot reference a predecessor')
+      }
+      if (eventKind === 'adjustment' && (sourceEventId === null || !correctionReason)) {
+        throw new CanonicalClientError('invalid_request', 'an adjustment requires a predecessor and a reason')
+      }
+      requireNonEmptyString(occurredAt, 'invalid_request', 'a manual cost requires an occurred_at timestamp')
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.economicsInputCosts(workspaceId, projectId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            period_start: periodStart,
+            period_end: periodEnd,
+            operation,
+            units,
+            unit,
+            amount,
+            currency,
+            amount_scale: amountScale,
+            status,
+            event_kind: eventKind,
+            source_event_id: sourceEventId,
+            occurred_at: occurredAt,
+            source_reference: sourceReference,
+            correction_reason: correctionReason,
+            metadata,
+          },
+        }),
+      )
+      return mapEconomicsInputResult(result)
+    },
+
+    /**
+     * Manual content cost input (`create_content_cost`, PR #174).
+     * Owner-only, project-scoped. Unlike the other three operations, the
+     * amount here is `amountMinor` -- an **integer**, not a decimal string
+     * -- with `amountScale` bounded `0..18` rather than `0..6` (design plan
+     * §2.4); this client never coerces a decimal amount into minor units by
+     * guessing a power of ten, the caller supplies both directly. Same
+     * `event_kind`/`sourceEventId`/`correctionReason` lineage rule as cost.
+     */
+    async createManualContentCost({
+      workspaceId,
+      projectId,
+      periodStart,
+      periodEnd,
+      entityType,
+      entityId,
+      eventKind = 'incurred',
+      component,
+      provider = null,
+      model = null,
+      quantity = 1,
+      unit = 'operation',
+      amountMinor,
+      currency,
+      amountScale = 0,
+      occurredAt,
+      sourceEventId = null,
+      sourceReference = null,
+      correctionReason = null,
+      metadata = {},
+      idempotencyKey,
+      signal = null,
+    }) {
+      if (!workspaceId || !projectId) {
+        throw new CanonicalClientError('invalid_request', 'a manual content cost requires workspace and project scope')
+      }
+      requireNonEmptyString(periodStart, 'invalid_request', 'a manual content cost requires a period start')
+      requireNonEmptyString(periodEnd, 'invalid_request', 'a manual content cost requires a period end')
+      requireEnum(entityType, CONTENT_COST_ENTITY_TYPES, 'invalid_request', 'content cost entity type is not recognized')
+      requireNonEmptyString(entityId, 'invalid_request', 'a manual content cost requires an entity id')
+      requireEnum(eventKind, CONTENT_COST_EVENT_KINDS, 'invalid_request', 'content cost event kind is not recognized')
+      requireEnum(component, CONTENT_COST_COMPONENTS, 'invalid_request', 'content cost component is not recognized')
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        throw new CanonicalClientError('invalid_request', 'quantity must be a positive number')
+      }
+      requireNonEmptyString(unit, 'invalid_request', 'a manual content cost requires a unit')
+      if (!Number.isInteger(amountMinor) || amountMinor < 0) {
+        throw new CanonicalClientError('invalid_request', 'amount minor must be a non-negative integer')
+      }
+      requireCurrencyCode(currency, 'invalid_request', 'currency must be a valid currency code')
+      requireAmountScale(amountScale, 18, 'invalid_request', 'amount scale must be an integer between 0 and 18')
+      if (eventKind === 'incurred' && sourceEventId !== null) {
+        throw new CanonicalClientError('invalid_request', 'an incurred cost cannot reference a predecessor')
+      }
+      if (eventKind === 'adjustment' && (sourceEventId === null || !correctionReason)) {
+        throw new CanonicalClientError('invalid_request', 'an adjustment requires a predecessor and a reason')
+      }
+      requireNonEmptyString(occurredAt, 'invalid_request', 'a manual content cost requires an occurred_at timestamp')
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const result = asScopeGuardedAccessState(
+        await request(ROUTES.economicsInputContentCosts(workspaceId, projectId), {
+          method: 'POST',
+          signal,
+          fetchImpl,
+          extraHeaders: { 'Idempotency-Key': idempotencyKey },
+          body: {
+            period_start: periodStart,
+            period_end: periodEnd,
+            entity_type: entityType,
+            entity_id: entityId,
+            event_kind: eventKind,
+            component,
+            provider,
+            model,
+            quantity,
+            unit,
+            amount_minor: amountMinor,
+            currency,
+            amount_scale: amountScale,
+            occurred_at: occurredAt,
+            source_event_id: sourceEventId,
+            source_reference: sourceReference,
+            correction_reason: correctionReason,
+            metadata,
+          },
+        }),
+      )
+      return mapEconomicsInputResult(result)
     },
 
     /**

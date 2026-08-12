@@ -1177,6 +1177,595 @@ describe('project profit center read (canonical read model, PR #169)', () => {
   })
 })
 
+function emptyProfitCenterBody(periodStart, periodEnd, overrides = {}) {
+  return {
+    status: 'empty',
+    period_start: periodStart,
+    period_end: periodEnd,
+    revenue: null,
+    payouts: null,
+    costs: null,
+    content_costs: null,
+    profit: null,
+    conversions: null,
+    roi: null,
+    roas: null,
+    provenance: [],
+    uncertainty: [],
+    availability: {},
+    generated_at: null,
+    ...overrides,
+  }
+}
+
+describe('economics input: manual conversion (create_conversion, PR #174)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    periodStart: '2026-08-01T00:00:00.000Z',
+    periodEnd: '2026-08-02T00:00:00.000Z',
+    definitionId: 'definition-uuid-1',
+    eventKey: 'PURCHASE',
+    externalEventId: 'ext-1',
+    sourceKey: 'owner',
+    status: 'approved',
+    occurredAt: '2026-08-01T12:00:00.000Z',
+    idempotencyKey: 'conversion-key-1234',
+  }
+  const READY_BODY = {
+    operation: 'conversion',
+    record: { id: 'conversion-1', status: 'approved' },
+    profit_center: emptyProfitCenterBody(BASE.periodStart, BASE.periodEnd),
+  }
+
+  it('builds the exact route and snake_case body, optional fields defaulted to null', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, workspaceId: 'a/../b', projectId: 'p&x' })
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/a%2F..%2Fb/projects/p%26x/economics/inputs/conversions')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('conversion-key-1234')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      period_start: BASE.periodStart,
+      period_end: BASE.periodEnd,
+      definition_id: 'definition-uuid-1',
+      event_key: 'PURCHASE',
+      external_event_id: 'ext-1',
+      source_key: 'owner',
+      status: 'approved',
+      value_amount: null,
+      currency: null,
+      amount_scale: 6,
+      occurred_at: BASE.occurredAt,
+      supersedes_id: null,
+      source_reference: null,
+      correction_reason: null,
+      event_data: {},
+    })
+  })
+
+  it('sends value_amount/currency and correction fields when supplied', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualConversion({
+      ...BASE,
+      valueAmount: '10.50',
+      currency: 'USD',
+      supersedesId: 'prev-1',
+      correctionReason: 'duplicate',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.value_amount).toBe('10.50')
+    expect(body.currency).toBe('USD')
+    expect(body.supersedes_id).toBe('prev-1')
+    expect(body.correction_reason).toBe('duplicate')
+  })
+
+  it('requires every field the typed contract requires, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    for (const missing of [
+      'workspaceId', 'projectId', 'periodStart', 'periodEnd', 'definitionId',
+      'eventKey', 'externalEventId', 'sourceKey', 'status', 'occurredAt', 'idempotencyKey',
+    ]) {
+      const args = { ...BASE }
+      delete args[missing]
+      await expect(client.createManualConversion(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unrecognized status without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, status: 'not-a-status' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects value_amount without currency, or currency without value_amount, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualConversion({ ...BASE, valueAmount: '10' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualConversion({ ...BASE, currency: 'USD' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-decimal value_amount and an invalid currency code without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualConversion({ ...BASE, valueAmount: 'abc', currency: 'USD' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualConversion({ ...BASE, valueAmount: '10', currency: 'x' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('accepts a currency outside USDT/USD/RUB that still matches the real backend pattern -- never silently restricted to the three known codes', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, valueAmount: '5', currency: 'USDC' })
+    expect(fetchImpl).toHaveBeenCalled()
+  })
+
+  it('rejects an out-of-range amount_scale without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, amountScale: 7 }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a correction_reason when supersedes_id is set -- correction/reversal is this same form, never a separate one', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, supersedesId: 'prev-1' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualConversion({ ...BASE, idempotencyKey: 'short' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('maps a successful response into the real record plus a full profitCenter envelope scoped to the input period, never optimistic', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      response(200, {
+        operation: 'conversion',
+        record: { id: 'conversion-1', status: 'approved' },
+        profit_center: emptyProfitCenterBody(BASE.periodStart, BASE.periodEnd, {
+          status: 'ready',
+          revenue: { status: 'ready', amounts: [{ amount: 1000, scale: 2, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+          generated_at: '2026-08-01T12:05:00Z',
+        }),
+      }),
+    )
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.operation).toBe('conversion')
+    expect(result.data.record).toEqual({ id: 'conversion-1', status: 'approved' })
+    expect(result.data.profitCenter.state).toBe(DataState.READY)
+    expect(result.data.profitCenter.data.periodStart).toBe(BASE.periodStart)
+    expect(result.data.profitCenter.data.revenue.amounts[0].amount).toBe(1000)
+  })
+
+  it('reports the owner gate (403 owner_required) as unavailable, never an optimistic success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('owner_required')
+  })
+
+  it('reports 401 (no session) as unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(401, { error: { code: 'session_required' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('session_required')
+  })
+
+  it('remaps a 404 project-scope guard failure to unavailable', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('project_scope_not_found')
+  })
+
+  it('reports a genuine idempotency conflict (409) as PARTIAL', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.PARTIAL)
+    expect(result.reason).toBe('idempotency_conflict')
+  })
+
+  it('reports a rejected mutation (422) honestly, never as success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createManualConversion(BASE)
+    expect(result.state).toBe(DataState.ERROR)
+    expect(result.reason).toBe('dashboard_data_mutation_rejected')
+  })
+
+  it('replaying the exact same request (idempotent repeat click) reaches the network again -- idempotency is a server-side guarantee, this client never assumes it locally', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    const client = createCanonicalClient({ fetchImpl })
+    await client.createManualConversion(BASE)
+    await client.createManualConversion(BASE)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('economics input: manual payout (create_payout, PR #174)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    periodStart: '2026-08-01T00:00:00.000Z',
+    periodEnd: '2026-08-02T00:00:00.000Z',
+    conversionEventId: 'conversion-uuid-1',
+    amount: '10.00',
+    currency: 'USD',
+    amountScale: 2,
+    occurredAt: '2026-08-01T12:00:00.000Z',
+    idempotencyKey: 'payout-key-1234',
+  }
+  const READY_BODY = {
+    operation: 'payout',
+    record: { id: 'payout-1', status: 'confirmed' },
+    profit_center: emptyProfitCenterBody(BASE.periodStart, BASE.periodEnd),
+  }
+
+  it('builds the exact route and snake_case body with its own defaults', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualPayout(BASE)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/workspace-1/projects/project-1/economics/inputs/payouts')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      period_start: BASE.periodStart,
+      period_end: BASE.periodEnd,
+      conversion_event_id: 'conversion-uuid-1',
+      amount: '10.00',
+      currency: 'USD',
+      amount_scale: 2,
+      event_kind: 'payment',
+      direction: 'credit',
+      status: 'confirmed',
+      occurred_at: BASE.occurredAt,
+      supersedes_id: null,
+      source_reference: null,
+      correction_reason: null,
+    })
+  })
+
+  it('has no default amount_scale -- omitting it is a client-side rejection, not a silent default (unlike the other three operations)', async () => {
+    const fetchImpl = vi.fn()
+    const args = { ...BASE }
+    delete args.amountScale
+    await expect(createCanonicalClient({ fetchImpl }).createManualPayout(args)).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a predecessor for a reversal, without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualPayout({ ...BASE, eventKind: 'reversal' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sends a reversal with its predecessor and reason -- correction/reversal is this same form', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualPayout({
+      ...BASE, eventKind: 'reversal', supersedesId: 'payout-prev-1', correctionReason: 'chargeback',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.event_kind).toBe('reversal')
+    expect(body.supersedes_id).toBe('payout-prev-1')
+    expect(body.correction_reason).toBe('chargeback')
+  })
+
+  it('rejects an unrecognized event_kind, direction, or status without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualPayout({ ...BASE, eventKind: 'nope' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualPayout({ ...BASE, direction: 'nope' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualPayout({ ...BASE, status: 'nope' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects a negative amount or an invalid currency code without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualPayout({ ...BASE, amount: '-1' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualPayout({ ...BASE, currency: 'x' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('maps a successful response into record + profitCenter', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    const result = await createCanonicalClient({ fetchImpl }).createManualPayout(BASE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.operation).toBe('payout')
+    expect(result.data.profitCenter.state).toBe(DataState.EMPTY)
+  })
+
+  it('reports the standard 401/403/404/409/422 taxonomy exactly as the shared mapping does', async () => {
+    const denied = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } })),
+    }).createManualPayout(BASE)
+    expect(denied.state).toBe(DataState.UNAVAILABLE)
+
+    const noSession = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(401, { error: { code: 'session_required' } })),
+    }).createManualPayout(BASE)
+    expect(noSession.state).toBe(DataState.UNAVAILABLE)
+
+    const notFound = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } })),
+    }).createManualPayout(BASE)
+    expect(notFound.state).toBe(DataState.UNAVAILABLE)
+
+    const conflict = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } })),
+    }).createManualPayout(BASE)
+    expect(conflict.state).toBe(DataState.PARTIAL)
+
+    const rejected = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } })),
+    }).createManualPayout(BASE)
+    expect(rejected.state).toBe(DataState.ERROR)
+  })
+})
+
+describe('economics input: manual regular cost (create_cost, PR #174)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    periodStart: '2026-08-01T00:00:00.000Z',
+    periodEnd: '2026-08-02T00:00:00.000Z',
+    operation: 'ads',
+    units: '1',
+    unit: 'click',
+    amount: '2.50',
+    currency: 'RUB',
+    status: 'incurred',
+    occurredAt: '2026-08-01T12:00:00.000Z',
+    idempotencyKey: 'cost-key-1234',
+  }
+  const READY_BODY = {
+    operation: 'cost',
+    record: { id: 'cost-1', status: 'incurred' },
+    profit_center: emptyProfitCenterBody(BASE.periodStart, BASE.periodEnd),
+  }
+
+  it('builds the exact route and snake_case body with defaults -- never sending an FX field the router hard-codes server-side', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualCost(BASE)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/workspace-1/projects/project-1/economics/inputs/costs')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      period_start: BASE.periodStart,
+      period_end: BASE.periodEnd,
+      operation: 'ads',
+      units: '1',
+      unit: 'click',
+      amount: '2.50',
+      currency: 'RUB',
+      amount_scale: 6,
+      status: 'incurred',
+      event_kind: 'source',
+      source_event_id: null,
+      occurred_at: BASE.occurredAt,
+      source_reference: null,
+      correction_reason: null,
+      metadata: {},
+    })
+    expect(body).not.toHaveProperty('exchange_rate_snapshot')
+    expect(body).not.toHaveProperty('base_amount')
+    expect(body).not.toHaveProperty('base_currency')
+  })
+
+  it('rejects a source cost that carries a predecessor, without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualCost({ ...BASE, sourceEventId: 'prev-1' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a predecessor and a reason for an adjustment, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualCost({ ...BASE, eventKind: 'adjustment' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(
+      client.createManualCost({ ...BASE, eventKind: 'adjustment', sourceEventId: 'prev-1' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sends a correction/adjustment with its predecessor and reason -- correction/reversal is this same form', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualCost({
+      ...BASE, eventKind: 'adjustment', sourceEventId: 'prev-1', correctionReason: 'duplicate', status: 'credited',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.event_kind).toBe('adjustment')
+    expect(body.source_event_id).toBe('prev-1')
+    expect(body.correction_reason).toBe('duplicate')
+  })
+
+  it('rejects a non-positive units value, a negative amount, and an invalid currency, without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualCost({ ...BASE, units: '0' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualCost({ ...BASE, amount: '-1' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualCost({ ...BASE, currency: 'x' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an out-of-range amount_scale without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualCost({ ...BASE, amountScale: 7 }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('maps a successful response into record + profitCenter, and reports the standard 401/403/404/409/422 taxonomy', async () => {
+    const ready = await createCanonicalClient({ fetchImpl: vi.fn().mockResolvedValue(response(200, READY_BODY)) }).createManualCost(BASE)
+    expect(ready.state).toBe(DataState.READY)
+    expect(ready.data.operation).toBe('cost')
+
+    const denied = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } })),
+    }).createManualCost(BASE)
+    expect(denied.state).toBe(DataState.UNAVAILABLE)
+
+    const conflict = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } })),
+    }).createManualCost(BASE)
+    expect(conflict.state).toBe(DataState.PARTIAL)
+
+    const rejected = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(422, { error: { code: 'dashboard_data_mutation_rejected' } })),
+    }).createManualCost(BASE)
+    expect(rejected.state).toBe(DataState.ERROR)
+  })
+})
+
+describe('economics input: manual content cost (create_content_cost, PR #174)', () => {
+  const BASE = {
+    workspaceId: 'workspace-1',
+    projectId: 'project-1',
+    periodStart: '2026-08-01T00:00:00.000Z',
+    periodEnd: '2026-08-02T00:00:00.000Z',
+    entityType: 'master',
+    entityId: 'entity-uuid-1',
+    component: 'tts',
+    amountMinor: 350,
+    currency: 'USDT',
+    occurredAt: '2026-08-01T12:00:00.000Z',
+    idempotencyKey: 'content-cost-key-1234',
+  }
+  const READY_BODY = {
+    operation: 'content_cost',
+    record: { id: 'content-cost-1' },
+    profit_center: emptyProfitCenterBody(BASE.periodStart, BASE.periodEnd),
+  }
+
+  it('builds the exact route and snake_case body with defaults', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualContentCost(BASE)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/workspace-1/projects/project-1/economics/inputs/content-costs')
+    const body = JSON.parse(init.body)
+    expect(body).toEqual({
+      period_start: BASE.periodStart,
+      period_end: BASE.periodEnd,
+      entity_type: 'master',
+      entity_id: 'entity-uuid-1',
+      event_kind: 'incurred',
+      component: 'tts',
+      provider: null,
+      model: null,
+      quantity: 1,
+      unit: 'operation',
+      amount_minor: 350,
+      currency: 'USDT',
+      amount_scale: 0,
+      occurred_at: BASE.occurredAt,
+      source_event_id: null,
+      source_reference: null,
+      correction_reason: null,
+      metadata: {},
+    })
+  })
+
+  it('accepts amount_scale up to 18 -- wider than the 0-6 range every other operation uses -- and rejects 19', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualContentCost({ ...BASE, amountScale: 18 })
+    expect(fetchImpl).toHaveBeenCalled()
+    const rejectFetch = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl: rejectFetch }).createManualContentCost({ ...BASE, amountScale: 19 }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(rejectFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-integer, negative, or string amount_minor without a request -- this is an integer field, never a decimal string', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualContentCost({ ...BASE, amountMinor: 1.5 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualContentCost({ ...BASE, amountMinor: -1 })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualContentCost({ ...BASE, amountMinor: '350' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an incurred cost that carries a predecessor, without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualContentCost({ ...BASE, sourceEventId: 'prev-1' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires a predecessor and a reason for an adjustment, without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createManualContentCost({ ...BASE, eventKind: 'adjustment' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sends a correction/adjustment, provider/model, and a non-default quantity/unit when supplied', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, READY_BODY))
+    await createCanonicalClient({ fetchImpl }).createManualContentCost({
+      ...BASE,
+      eventKind: 'adjustment',
+      sourceEventId: 'prev-1',
+      correctionReason: 'wrong provider',
+      provider: 'elevenlabs',
+      model: 'v3',
+      quantity: 2.5,
+      unit: 'second',
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.event_kind).toBe('adjustment')
+    expect(body.source_event_id).toBe('prev-1')
+    expect(body.correction_reason).toBe('wrong provider')
+    expect(body.provider).toBe('elevenlabs')
+    expect(body.model).toBe('v3')
+    expect(body.quantity).toBe(2.5)
+    expect(body.unit).toBe('second')
+  })
+
+  it('rejects an unrecognized entity_type or component without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createManualContentCost({ ...BASE, entityType: 'nope' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createManualContentCost({ ...BASE, component: 'nope' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('maps a successful response into record + profitCenter, and reports the standard 401/403/404 taxonomy', async () => {
+    const ready = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(200, READY_BODY)),
+    }).createManualContentCost(BASE)
+    expect(ready.state).toBe(DataState.READY)
+    expect(ready.data.operation).toBe('content_cost')
+
+    const denied = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(403, { error: { code: 'owner_required' } })),
+    }).createManualContentCost(BASE)
+    expect(denied.state).toBe(DataState.UNAVAILABLE)
+
+    const notFound = await createCanonicalClient({
+      fetchImpl: vi.fn().mockResolvedValue(response(404, { error: { code: 'project_scope_not_found' } })),
+    }).createManualContentCost(BASE)
+    expect(notFound.state).toBe(DataState.UNAVAILABLE)
+  })
+})
+
 describe('project today read', () => {
   const SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1' }
 

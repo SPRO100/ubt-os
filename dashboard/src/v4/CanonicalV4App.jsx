@@ -38,6 +38,10 @@ export default function CanonicalV4App({
   promoteLessonOutcome = null,
   bindAccountEditionOutcome = null,
   unbindAccountEditionOutcome = null,
+  createConversionOutcome = null,
+  createPayoutOutcome = null,
+  createCostOutcome = null,
+  createContentCostOutcome = null,
   initialSection = 'today',
 }) {
   const pending = useMemo(() => envelope(DataState.LOADING), [])
@@ -179,6 +183,15 @@ export default function CanonicalV4App({
               rounding={pick('rounding')}
               projectProfitCenter={pick('projectProfitCenter')}
               onSetPeriod={handlers.onSetProfitCenterPeriod || null}
+              inputRole={data.economicsInputRole || null}
+              onCreateConversion={handlers.onCreateManualConversion || null}
+              onCreatePayout={handlers.onCreateManualPayout || null}
+              onCreateCost={handlers.onCreateManualCost || null}
+              onCreateContentCost={handlers.onCreateManualContentCost || null}
+              createConversionOutcome={createConversionOutcome}
+              createPayoutOutcome={createPayoutOutcome}
+              createCostOutcome={createCostOutcome}
+              createContentCostOutcome={createContentCostOutcome}
             />
           ) : null}
 
