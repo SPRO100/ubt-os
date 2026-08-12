@@ -73,6 +73,8 @@ CREATE POLICY project_brain_lesson_promotions_write
     USING (is_active_workspace_member(workspace_id))
     WITH CHECK (is_active_workspace_member(workspace_id));
 
+REVOKE ALL ON TABLE project_brain_lesson_promotions FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION promote_project_brain_lesson_v1(
     p_promotion_id UUID,
     p_workspace_id UUID,
