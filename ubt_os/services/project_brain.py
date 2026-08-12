@@ -13,6 +13,23 @@ _TOKEN = re.compile(r"[a-zа-яё0-9]{2,}", re.IGNORECASE)
 _ACTIVE_STATUSES = frozenset({"active", "verified"})
 
 
+def _knowledge_role(item: dict[str, Any]) -> str:
+    kind = str(item.get("knowledge_type", "")).upper()
+    if kind == "HYPOTHESIS":
+        return "hypothesis"
+    if kind in {"PLAYBOOK", "PATTERN", "RULE"}:
+        return "lesson"
+    return "finding"
+
+
+def _context_freshness(item: dict[str, Any]) -> str:
+    if item.get("is_stale") is True:
+        return "stale"
+    if item.get("expires_at") is None and item.get("review_at") is None:
+        return "unknown"
+    return "fresh"
+
+
 @dataclass(frozen=True, slots=True)
 class LearningBudget:
     max_seconds: int
@@ -238,6 +255,166 @@ class ProjectBrainStore:
             rows,
             limit=limit,
             include_stale=include_stale,
+        )
+
+    async def retrieve_context(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        auth_user_id: str,
+        query: str,
+        language: str | None,
+        geo: str | None,
+        limit: int,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        """Build typed Strategy Lab context from durable Core sources only."""
+        try:
+            knowledge = await self.search(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                auth_user_id=auth_user_id,
+                query=query,
+                include_stale=False,
+                limit=limit,
+                trace_id=trace_id,
+            )
+        except ApiProblem:
+            return {
+                "status": "unavailable",
+                "workspace_id": workspace_id,
+                "project_id": project_id,
+                "query": query,
+                "language": language,
+                "geo": geo,
+                "items": [],
+                "uncertainty": ["knowledge_source_unavailable"],
+            }
+
+        uncertainty: list[str] = []
+        items: list[dict[str, Any]] = []
+        for row in knowledge:
+            if language and row.get("language") not in {language, "und"}:
+                continue
+            if geo and row.get("geo") not in {geo, None}:
+                continue
+            items.append(
+                {
+                    "id": row["id"],
+                    "role": _knowledge_role(row),
+                    "scope": row["scope"],
+                    "project_id": row.get("project_id"),
+                    "title": row["title"],
+                    "content": row["normalized_content"],
+                    "confidence": row["confidence"],
+                    "status": row["status"],
+                    "language": row["language"],
+                    "geo": row.get("geo"),
+                    "captured_at": row["captured_at"],
+                    "freshness": _context_freshness(row),
+                    "provenance_source": row.get("source_reference"),
+                    "provenance_timestamp": row["captured_at"],
+                    "owner_approved": bool(row.get("approved_by_auth_user_id")),
+                }
+            )
+
+        try:
+            promotions = await self._data_client.rows(
+                "project_brain_lesson_promotions",
+                [
+                    ("select", "id,workspace_id,source_project_id,target_scope,language,geo,title,generalized_content,confidence,status,approved_at,expires_at,invalidated_at"),
+                    ("workspace_id", f"eq.{workspace_id}"),
+                    ("status", "eq.approved"),
+                    ("order", "approved_at.desc"),
+                    ("limit", str(limit * 2)),
+                ],
+                trace_id=trace_id,
+            )
+            terms = set(_TOKEN.findall(query.lower()))
+            for row in promotions:
+                if language and row.get("language") not in {language, "und"}:
+                    continue
+                if geo and row.get("geo") not in {geo, None}:
+                    continue
+                expires_at = _timestamp(row.get("expires_at"))
+                if expires_at is not None and expires_at <= datetime.now(UTC):
+                    continue
+                haystack = f"{row.get('title', '')} {row.get('generalized_content', '')}".lower()
+                if terms and not terms.intersection(set(_TOKEN.findall(haystack))):
+                    continue
+                items.append(
+                    {
+                        "id": row["id"],
+                        "role": "lesson",
+                        "scope": row["target_scope"],
+                        # Do not disclose another project's identity through a reusable lesson.
+                        "project_id": None,
+                        "title": row["title"],
+                        "content": row["generalized_content"],
+                        "confidence": row["confidence"],
+                        "status": row["status"],
+                        "language": row["language"],
+                        "geo": row.get("geo"),
+                        "captured_at": row["approved_at"],
+                        "freshness": "fresh",
+                        "provenance_source": "owner_approved_project_brain_promotion",
+                        "provenance_timestamp": row["approved_at"],
+                        "owner_approved": True,
+                    }
+                )
+        except ApiProblem:
+            uncertainty.append("reusable_lessons_unavailable")
+
+        items.sort(
+            key=lambda item: (float(item.get("confidence", 0)), str(item.get("captured_at", ""))),
+            reverse=True,
+        )
+        items = items[:limit]
+        if not items:
+            status = "partial" if uncertainty else "empty"
+        else:
+            status = "partial" if uncertainty else "ready"
+        return {
+            "status": status,
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "query": query,
+            "language": language,
+            "geo": geo,
+            "items": items,
+            "uncertainty": uncertainty,
+        }
+
+    async def promote_lesson(
+        self,
+        *,
+        promotion_id: UUID,
+        workspace_id: UUID,
+        auth_user_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        return await self._one(
+            "promote_project_brain_lesson_v1",
+            {
+                "p_promotion_id": str(promotion_id),
+                "p_workspace_id": str(workspace_id),
+                "p_source_project_id": str(payload["source_project_id"]),
+                "p_source_item_id": str(payload["source_item_id"]),
+                "p_auth_user_id": auth_user_id,
+                "p_target_scope": payload["target_scope"],
+                "p_language": payload["language"],
+                "p_geo": payload.get("geo"),
+                "p_title": payload["title"],
+                "p_generalized_content": payload["generalized_content"],
+                "p_confidence": payload["confidence"],
+                "p_idempotency_key": idempotency_key,
+                "p_reason": payload["reason"],
+                "p_expires_at": payload.get("expires_at"),
+            },
+            trace_id=trace_id,
         )
 
     async def bootstrap(
