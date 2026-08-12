@@ -164,6 +164,7 @@ class PublicationStore:
         cls,
         row: dict[str, Any],
         health_event: dict[str, Any] | None,
+        binding: dict[str, Any] | None = None,
         *,
         workspace_id: UUID,
         project_id: UUID,
@@ -222,11 +223,13 @@ class PublicationStore:
             "freshness": freshness,
             "provenance": "mixed" if health_event else "fleet_accounts",
             "availability": availability,
-            "edition_binding": {
-                "status": "unavailable",
-                "edition_ids": [],
-                "reason": "account_edition_identifier_not_persisted",
-            },
+            "edition_binding": (
+                {"status": "available", "edition_ids": [binding["account_edition_id"]], "reason": None}
+                if binding else {
+                    "status": "unavailable", "edition_ids": [],
+                    "reason": "account_edition_identifier_not_persisted",
+                }
+            ),
             "audit": {
                 "actor_id": str(actor) if actor else None,
                 "occurred_at": cls._parse_datetime(
@@ -279,10 +282,27 @@ class PublicationStore:
             account_key = str(event.get("account_id") or "")
             if account_key and account_key not in latest:
                 latest[account_key] = event
+        bindings: dict[str, dict[str, Any]] = {}
+        try:
+            binding_rows = await self._data_client.rows(
+                "account_edition_bindings",
+                [("select", "account_id,account_edition_id,state"),
+                 ("workspace_id", f"eq.{workspace_id}"), ("project_id", f"eq.{project_id}"),
+                 ("state", "eq.active"), ("limit", "10000")],
+                trace_id=trace_id,
+            )
+            bindings = {
+                str(item["account_id"]): item
+                for item in binding_rows
+                if item.get("account_edition_id")
+            }
+        except ApiProblem:
+            pass
         items = [
             self._account_item(
                 row,
                 latest.get(str(row.get("id"))),
+                bindings.get(str(row.get("id"))),
                 workspace_id=workspace_id,
                 project_id=project_id,
             )
@@ -346,9 +366,22 @@ class PublicationStore:
             )
         except ApiProblem:
             health_rows = []
+        binding = None
+        try:
+            binding_rows = await self._data_client.rows(
+                "account_edition_bindings",
+                [("select", "account_id,account_edition_id,state"),
+                 ("workspace_id", f"eq.{workspace_id}"), ("project_id", f"eq.{project_id}"),
+                 ("account_id", f"eq.{account_id}"), ("state", "eq.active"), ("limit", "1")],
+                trace_id=trace_id,
+            )
+            binding = next((item for item in binding_rows if item.get("account_edition_id")), None)
+        except ApiProblem:
+            pass
         item = self._account_item(
             rows[0],
             health_rows[0] if health_rows else None,
+            binding,
             workspace_id=workspace_id,
             project_id=project_id,
         )

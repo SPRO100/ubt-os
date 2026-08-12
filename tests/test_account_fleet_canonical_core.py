@@ -85,7 +85,7 @@ async def test_list_is_project_scoped_and_maps_health_audit_and_provenance() -> 
     assert item["audit"]["actor_id"] == "health-worker"
     assert item["edition_binding"]["status"] == "unavailable"
     for table, params in data.calls:
-        assert table in {"fleet_accounts", "account_health_events"}
+        assert table in {"fleet_accounts", "account_health_events", "account_edition_bindings"}
         assert ("workspace_id", f"eq.{WORKSPACE}") in params
         assert ("project_id", f"eq.{PROJECT}") in params
 
@@ -98,7 +98,7 @@ async def test_missing_health_is_honest_partial_and_no_legacy_registry_read() ->
     )
     assert result["status"] == "partial"
     assert result["items"][0]["availability"] == "partial"
-    assert {table for table, _ in data.calls} == {"fleet_accounts", "account_health_events"}
+    assert {table for table, _ in data.calls} == {"fleet_accounts", "account_health_events", "account_edition_bindings"}
 
 
 @pytest.mark.asyncio

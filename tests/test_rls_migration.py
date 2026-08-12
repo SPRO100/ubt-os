@@ -31,7 +31,10 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     views = _schema_object_names("VIEW")
 
     # R1 adds isolated subprojects; R2 adds the Project Brain Core ledger.
-    assert len(tables) == 138
+    # Migration 36 adds the canonical Account Edition binding table and its
+    # guarded identity objects; the inventory therefore grows with the
+    # additive schema rather than silently hiding it.
+    assert len(tables) == 145
     assert {
         "accounts",
         "vertical_configs",
