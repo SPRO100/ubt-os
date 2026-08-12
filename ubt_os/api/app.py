@@ -32,6 +32,7 @@ from ubt_os.api.routers import (
     media,
     control_surfaces,
     domain,
+    economics_inputs,
     health,
     orchestrator,
     orchestrator_control,
@@ -63,6 +64,7 @@ from ubt_os.services.profit_center import ProfitCenterStore
 from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.publication import PublicationStore
 from ubt_os.services.account_edition_identity import AccountEditionIdentityStore
+from ubt_os.services.economics_inputs import EconomicsInputStore
 from ubt_os.services.publication_calendar import PublicationCalendarStore
 from ubt_os.services.security_audit import (
     LoggingSecurityAuditWriter,
@@ -205,6 +207,7 @@ def create_app(
     )
     app.state.phase8_store = canonical_phase8_store
     app.state.profit_center_store = profit_center_store or ProfitCenterStore(data_client)
+    app.state.economics_input_store = EconomicsInputStore(data_client)
     app.state.telegram_bot_service = telegram_bot_service or TelegramBotService(
         identity_store=identity_store,
         phase8_store=canonical_phase8_store,
@@ -367,6 +370,11 @@ def create_app(
         profit_center.router,
         prefix="/api/v1",
         tags=["profit-center"],
+    )
+    app.include_router(
+        economics_inputs.router,
+        prefix="/api/v1",
+        tags=["economics-inputs"],
     )
     app.include_router(
         phase8.mutation_router,
