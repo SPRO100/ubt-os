@@ -265,7 +265,7 @@ BEGIN
     INSERT INTO content_cost_events (
         id, workspace_id, project_id, entity_type, entity_id, event_kind,
         component, provider, model, quantity, unit, amount_minor, currency,
-        source_event_id, idempotency_key, metadata, created_by_type, created_by_id
+        source_event_id, idempotency_key, metadata, created_by_type, created_by_id, amount_scale
     ) VALUES (
         p_event_id, p_workspace_id, p_project_id, lower(p_payload->>'entity_type'),
         (p_payload->>'entity_id')::UUID, event_kind_value,
@@ -273,7 +273,8 @@ BEGIN
         NULLIF(btrim(p_payload->>'model'), ''), COALESCE((p_payload->>'quantity')::NUMERIC, 1),
         COALESCE(NULLIF(p_payload->>'unit', ''), 'operation'), amount_value,
         currency_value, source_value, p_payload->>'idempotency_key',
-        p_payload->'metadata', 'user', p_auth_user_id::TEXT
+        p_payload->'metadata', 'user', p_auth_user_id::TEXT,
+        (p_payload->>'amount_scale')::INTEGER
     ) RETURNING * INTO existing;
     RETURN NEXT existing;
 END

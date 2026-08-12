@@ -101,6 +101,69 @@ def test_corrections_are_append_only_contracts() -> None:
     assert item.event_kind == "adjustment"
 
 
+def test_all_correction_and_reversal_variants_require_append_only_lineage() -> None:
+    with pytest.raises(ValidationError):
+        ManualConversionInput(
+            **period(),
+            definition_id=uuid4(),
+            event_key="PURCHASE",
+            external_event_id="conversion-1",
+            source_key="manual",
+            status="approved",
+            supersedes_id=uuid4(),
+            occurred_at=NOW,
+        )
+    conversion = ManualConversionInput(
+        **period(),
+        definition_id=uuid4(),
+        event_key="PURCHASE",
+        external_event_id="conversion-2",
+        source_key="manual",
+        status="approved",
+        supersedes_id=uuid4(),
+        correction_reason="corrected amount",
+        occurred_at=NOW,
+    )
+    assert conversion.supersedes_id is not None
+
+    with pytest.raises(ValidationError):
+        ManualPayoutInput(
+            **period(),
+            conversion_event_id=uuid4(),
+            amount=Decimal("1"),
+            currency="USD",
+            amount_scale=2,
+            event_kind="reversal",
+            occurred_at=NOW,
+        )
+    payout = ManualPayoutInput(
+        **period(),
+        conversion_event_id=uuid4(),
+        amount=Decimal("1"),
+        currency="USD",
+        amount_scale=2,
+        event_kind="reversal",
+        supersedes_id=uuid4(),
+        correction_reason="reversed",
+        occurred_at=NOW,
+    )
+    assert payout.event_kind == "reversal"
+
+    content = ManualContentCostInput(
+        **period(),
+        entity_type="master",
+        entity_id=uuid4(),
+        event_kind="adjustment",
+        component="tts",
+        amount_minor=5,
+        currency="USDT",
+        source_event_id=uuid4(),
+        correction_reason="corrected",
+        occurred_at=NOW,
+    )
+    assert content.source_event_id is not None
+
+
 def test_content_correction_requires_predecessor() -> None:
     with pytest.raises(ValidationError):
         ManualContentCostInput(
@@ -187,6 +250,37 @@ async def test_idempotent_audit_write_and_read_after_write() -> None:
     )
     assert result == {"id": "record"}
     assert events.count("audit") >= 2
+
+
+@pytest.mark.asyncio
+async def test_idempotency_replay_does_not_execute_write_twice() -> None:
+    writes = 0
+    cached: dict[str, object] = {}
+
+    class Audit:
+        async def record(self, _: object) -> None:
+            return None
+
+    class Idempotency:
+        async def execute(self, **kwargs: object) -> dict[str, object]:
+            nonlocal writes
+            key = str(kwargs["key"])
+            if key in cached:
+                return cached[key]  # type: ignore[return-value]
+            writes += 1
+            result = await kwargs["operation"]()  # type: ignore[misc]
+            cached[key] = result
+            return result
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(security_audit_writer=Audit(), idempotency_store=Idempotency())),
+        state=SimpleNamespace(trace_id="t"),
+    )
+    args = (request, SimpleNamespace(id="owner"), uuid4(), uuid4(), "replay-1", "cost", uuid4(), {}, _ok)
+    first = await _write(*args)
+    second = await _write(*args)
+    assert first == second == {"id": "record"}
+    assert writes == 1
 
 
 async def _ok() -> dict[str, str]:
@@ -392,6 +486,33 @@ def test_migration_is_additive_and_rollback_guarded() -> None:
     assert "content_cost_events_currency_code_v1" in rollback
     assert "RAISE EXCEPTION" in rollback
     assert "DROP TABLE" not in rollback
+    assert migration.count("amount_scale") >= 8
+    assert "created_by_type, created_by_id, amount_scale" in migration
+    assert "p_payload->>'amount_scale'" in migration
+
+
+@pytest.mark.asyncio
+async def test_cross_workspace_or_project_scope_fails_closed() -> None:
+    allowed_workspace, allowed_project = uuid4(), uuid4()
+
+    class Domain:
+        async def require_workspace_role(self, **_: object) -> str:
+            return "owner"
+
+        async def require_project_scope(self, **kwargs: object) -> None:
+            if kwargs["workspace_id"] != allowed_workspace or kwargs["project_id"] != allowed_project:
+                raise ApiProblem(404, "project_not_found", "Project is unavailable")
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(domain_store=Domain())),
+        state=SimpleNamespace(trace_id="t"),
+    )
+    with pytest.raises(ApiProblem) as exc:
+        await _owner_scope(request, SimpleNamespace(id="owner"), uuid4(), allowed_project)
+    assert exc.value.status_code == 404
+    with pytest.raises(ApiProblem) as exc:
+        await _owner_scope(request, SimpleNamespace(id="owner"), allowed_workspace, uuid4())
+    assert exc.value.status_code == 404
 
 
 def test_no_fx_or_fabricated_profit_is_created_by_input_routes() -> None:
