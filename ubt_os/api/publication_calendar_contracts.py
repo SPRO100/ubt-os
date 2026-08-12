@@ -5,11 +5,21 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class CalendarModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class CalendarAccountEditionBinding(CalendarModel):
+    status: Literal["available", "partial", "unavailable", "not_applicable"]
+    binding_id: UUID | None = None
+    account_id: UUID | None = None
+    account_edition_id: UUID | None = None
+    version: int | None = Field(default=None, ge=1)
+    provenance: Literal["account_edition_bindings"]
+    reason: str | None = None
 
 
 class CalendarMasterCreate(CalendarModel):
@@ -49,6 +59,13 @@ class CalendarReadItem(CalendarModel):
     entry_kind: Literal["master", "edition"]
     version: int = Field(ge=1)
     data: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_canonical_binding(self) -> "CalendarReadItem":
+        binding = self.data.get("account_edition_binding")
+        if binding is not None:
+            CalendarAccountEditionBinding.model_validate(binding)
+        return self
 
 
 class CalendarReadResponse(CalendarModel):

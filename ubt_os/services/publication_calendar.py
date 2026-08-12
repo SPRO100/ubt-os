@@ -27,6 +27,7 @@ _CALENDAR_RPC_NAMES = frozenset({
     "create_publication_schedule_edition_v7",
     "transition_publication_schedule_v7",
     "read_publication_calendar_v7",
+    "read_publication_calendar_v8",
 })
 
 
@@ -182,7 +183,7 @@ class PublicationCalendarStore:
         if from_at is not None and to_at is not None and from_at > to_at:
             raise ApiProblem(422, "calendar_invalid_request", "from must not be after to")
         bounded = max(1, min(limit, 500))
-        return await self._one("read_publication_calendar_v7", {
+        return await self._one("read_publication_calendar_v8", {
             "p_workspace_id": workspace_id, "p_project_id": project_id,
             "p_entry_id": entry_id, "p_limit": bounded,
             "p_from_at": from_at.isoformat() if from_at is not None else None,
