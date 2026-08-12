@@ -1211,15 +1211,19 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
     /**
      * Read one account's Account Fleet canonical detail
      * (`get_account`, `/accounts/{account_id}`, PR #166). A 404 here can
-     * come from two real, distinctly-coded server checks, kept distinct
-     * rather than folded into one: `project_scope_not_found` (the same
-     * project-scope guard as the list above, fired before the account is
-     * even looked up) is remapped to `unavailable`; `account_not_found`
-     * (the account genuinely does not exist in this exact workspace+project
-     * -- including a cross-project probe, which the server answers
-     * identically either way, never leaking that the id exists elsewhere)
-     * is left as `empty` with that exact reason, an honest access-not-found
-     * rather than a misleading "service unavailable".
+     * come from `_read_scope`'s own checks (`project_scope_not_found`, or
+     * -- per the merged core's own cross-workspace isolation test --
+     * `workspace_not_found`), fired before the account is even looked up,
+     * or from the service genuinely finding no matching row
+     * (`account_not_found`, including a cross-project probe, which the
+     * server answers identically either way, never leaking that the id
+     * exists elsewhere). Only that last, specific code is left as `empty`
+     * with its exact reason -- an honest access-not-found. Every other 404
+     * reason is a scope/access boundary, not a benign "no such account",
+     * and is remapped to `unavailable`; this is deny-listed on the one
+     * genuine-not-found code rather than allow-listed on today's known
+     * scope-guard codes, so a future `_read_scope` addition is covered
+     * without this client needing to learn its exact name first.
      */
     async accountFleetDetail({ workspaceId, projectId, accountId, signal = null }) {
       if (!workspaceId || !projectId || !accountId) {
@@ -1227,7 +1231,7 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
       }
       const raw = await request(ROUTES.fleetAccountDetail(workspaceId, projectId, accountId), { signal, fetchImpl })
       const result =
-        raw.state === DataState.EMPTY && raw.reason === 'project_scope_not_found'
+        raw.state === DataState.EMPTY && raw.reason !== 'account_not_found'
           ? envelope(DataState.UNAVAILABLE, { reason: raw.reason, traceId: raw.traceId })
           : raw
       if (result.state !== DataState.READY) return result

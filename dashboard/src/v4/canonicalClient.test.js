@@ -677,6 +677,13 @@ describe('account fleet detail (canonical read model, PR #166)', () => {
     expect(result.reason).toBe('project_scope_not_found')
   })
 
+  it('remaps a cross-workspace access-scope 404 (workspace_not_found -- the merged core\'s own isolation test) to unavailable too, not just the project-scope one', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'workspace_not_found' } }))
+    const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+    expect(result.reason).toBe('workspace_not_found')
+  })
+
   it('keeps a genuinely missing / cross-project account as an honest empty with its own distinct reason, never unavailable and never leaking data', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(response(404, { error: { code: 'account_not_found' } }))
     const result = await createCanonicalClient({ fetchImpl }).accountFleetDetail(SCOPE)
