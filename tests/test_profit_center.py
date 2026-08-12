@@ -101,6 +101,7 @@ async def test_sources_are_project_scoped_and_revenue_is_separate_from_payout() 
         workspace_id=WORKSPACE, project_id=PROJECT, period_start=START, period_end=END, trace_id="t-scope"
     )
     assert result["revenue"]["amounts"][0]["amount"] == 10_000_000
+    assert "conversion_value_not_settled_payout" in result["revenue"]["uncertainty"]
     assert result["payouts"]["amounts"][0]["amount"] == 7_000_000
     assert result["costs"]["amounts"][0]["amount"] == 2_000_000
     assert result["content_costs"]["amounts"][0]["amount"] == 3

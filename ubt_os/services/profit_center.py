@@ -247,6 +247,15 @@ class ProfitCenterStore:
             now=now,
             event_filter=lambda row: str(row.get("status") or "").lower() in {"approved", "paid"},
         )
+        if any(
+            str(row.get("value_amount") or "").strip()
+            for row in conversion_rows
+            if str(row.get("status") or "").lower() in {"approved", "paid"}
+        ):
+            # Conversion value is an observed event value, not a settled
+            # payout. Keep it separate and prevent it from becoming a silent
+            # profit claim.
+            revenue_uncertainty.add("conversion_value_not_settled_payout")
         payout_totals, payout_source, payout_uncertainty = _aggregate(
             payout_rows,
             amount_key="amount",
