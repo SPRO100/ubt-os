@@ -72,6 +72,19 @@ def test_invalid_scale_and_currency_are_rejected() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("model", "values"),
+    [
+        (ManualPayoutInput, {"conversion_event_id": uuid4(), "amount": Decimal("-1"), "currency": "USD", "amount_scale": 2}),
+        (ManualCostInput, {"operation": "ads", "units": Decimal("1"), "unit": "click", "amount": Decimal("-1"), "currency": "USD", "amount_scale": 2, "status": "incurred"}),
+        (ManualContentCostInput, {"entity_type": "master", "entity_id": uuid4(), "component": "tts", "amount_minor": -1, "currency": "USDT"}),
+    ],
+)
+def test_negative_amounts_are_rejected_before_write(model, values: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        model(**period(), **values, occurred_at=NOW)
+
+
 def test_corrections_are_append_only_contracts() -> None:
     with pytest.raises(ValidationError):
         ManualCostInput(
