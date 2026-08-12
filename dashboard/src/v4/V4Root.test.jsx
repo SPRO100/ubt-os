@@ -31,6 +31,9 @@ function clientWith({
     fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
     accountFleetList: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], summary: { total: 0, ready: 0, partial: 0, unavailable: 0 } } })),
     accountFleetDetail: vi.fn(),
+    accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, {})),
+    bindAccountEdition: vi.fn(),
+    unbindAccountEdition: vi.fn(),
     pipeline: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], by_stage: {} } })),
     calendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { slots: [] } })),
     mediaOperations: vi.fn().mockResolvedValue(
@@ -539,6 +542,247 @@ describe('account fleet canonical read model wiring (list_accounts/get_account, 
     await waitFor(() => expect(client.session).toHaveBeenCalled())
     expect(client.accountFleetList).not.toHaveBeenCalled()
     expect(container.querySelector('.v4-decision')).toBeFalsy()
+  })
+})
+
+describe('canonical Account Edition binding management (bind/unbind, PR #172)', () => {
+  const ACCOUNT_ITEM = {
+    account_id: 'canonical-acc-1',
+    workspace_id: 'w-1',
+    project_id: 'p-1',
+    display_name: 'Canonical account',
+    platform: 'tiktok',
+    status: 'active',
+    risk_class: 'white',
+    health: 'healthy',
+    safety: 'normal',
+    health_score: 90,
+    publishable: true,
+    health_reasons: [],
+    version: 1,
+    created_at: '2026-08-01T00:00:00Z',
+    updated_at: '2026-08-01T00:00:00Z',
+    freshness: 'fresh',
+    provenance: 'mixed',
+    availability: 'ready',
+    edition_binding: { status: 'unavailable', edition_ids: [], reason: 'account_edition_identifier_not_persisted' },
+    audit: { actor_id: 'health-worker', occurred_at: '2026-08-01T00:00:00Z', source: 'account_health_events' },
+  }
+
+  const BINDING_ITEM = {
+    binding_id: 'binding-1',
+    workspace_id: 'w-1',
+    project_id: 'p-1',
+    account_id: 'canonical-acc-1',
+    account_edition_id: 'ed11ed11-1111-4111-8111-111111111111',
+    state: 'active',
+    version: 2,
+    created_at: '2026-08-10T00:00:00Z',
+    updated_at: '2026-08-10T00:00:00Z',
+    provenance: 'account_edition_bindings',
+  }
+
+  function clientForBinding(overrides = {}) {
+    return {
+      ...clientWith({ session: SCOPED_SESSION }),
+      fleet: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { accounts: [], summary: {} } })),
+      accountFleetList: vi.fn().mockResolvedValue(
+        envelope(DataState.READY, { data: { items: [ACCOUNT_ITEM], summary: { total: 1, ready: 1, partial: 0, unavailable: 0 } } }),
+      ),
+      accountFleetDetail: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { item: ACCOUNT_ITEM } })),
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, {})),
+      bindAccountEdition: vi.fn(),
+      unbindAccountEdition: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  async function openAccountDetail(client) {
+    const view = render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.accountFleetList).toHaveBeenCalled())
+    fireEvent.click(view.getByRole('button', { name: 'Подробнее' }))
+    await waitFor(() => expect(client.accountEditionBinding).toHaveBeenCalled())
+    return view
+  }
+
+  it('reads the binding with full workspace/project/account scope, never guessed', async () => {
+    const client = clientForBinding()
+    await openAccountDetail(client)
+    const call = client.accountEditionBinding.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.accountId).toBe('canonical-acc-1')
+  })
+
+  it('renders a real active binding honestly, labelling account_edition_id as an edition identifier, never as account_reference', async () => {
+    const client = clientForBinding({
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { item: BINDING_ITEM } })),
+    })
+    const { container } = await openAccountDetail(client)
+    await waitFor(() => expect(container.textContent).toContain(BINDING_ITEM.binding_id))
+    expect(container.textContent).toContain('Account Edition ID')
+    expect(container.textContent).toContain(BINDING_ITEM.account_edition_id)
+  })
+
+  it('shows an unresolved binding (registry unavailable) honestly, with the real server reason', async () => {
+    const client = clientForBinding({
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'project_scope_unavailable' })),
+    })
+    const { container } = await openAccountDetail(client)
+    await waitFor(() => expect(container.textContent).toContain('project_scope_unavailable'))
+  })
+
+  it('shows a genuinely empty (no active binding) account honestly, distinct from unavailable', async () => {
+    const client = clientForBinding()
+    const { getByText } = await openAccountDetail(client)
+    await waitFor(() => expect(getByText('Account Edition — текущая привязка')).toBeTruthy())
+    const card = getByText('Account Edition — текущая привязка').closest('.v4-card')
+    expect(card.textContent).toContain('Данных нет')
+    expect(card.querySelector('[data-state="empty"]')).toBeTruthy()
+  })
+
+  it.each([
+    ['401 (no session)', 'session_required'],
+    ['403 (workspace role denied)', 'workspace_role_denied'],
+    ['404 (project-scope guard)', 'project_scope_not_found'],
+  ])('remaps %s to an honest unavailable state, not a fabricated empty binding', async (_label, reason) => {
+    const client = clientForBinding({
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason })),
+    })
+    const { container } = await openAccountDetail(client)
+    await waitFor(() => expect(container.textContent).toContain(reason))
+  })
+
+  it('cross-project/cross-workspace scope mismatch is denied honestly, never rendered as this project\'s empty binding', async () => {
+    const client = clientForBinding({
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'project_scope_not_found' })),
+    })
+    const { container, getByText } = await openAccountDetail(client)
+    await waitFor(() => expect(container.textContent).toContain('project_scope_not_found'))
+    const card = getByText('Account Edition — текущая привязка').closest('.v4-card')
+    expect(card.querySelector('[data-state="empty"]')).toBeFalsy()
+    expect(card.querySelector('[data-state="unavailable"]')).toBeTruthy()
+  })
+
+  it('owner sees the bind/unbind form; non-owner sees a read-only denial with no form and no mutation', async () => {
+    const ownerClient = clientForBinding()
+    const ownerView = await openAccountDetail(ownerClient)
+    await waitFor(() => expect(ownerView.container.querySelector('input[placeholder^="00000000"]')).toBeTruthy())
+    ownerView.unmount()
+
+    const nonOwnerClient = clientForBinding({
+      workspace: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { role: 'admin' } })),
+    })
+    const { container: nonOwnerContainer } = await openAccountDetail(nonOwnerClient)
+    await waitFor(() => expect(nonOwnerContainer.textContent).toContain('Недоступно для вашей роли (admin)'))
+    expect(nonOwnerContainer.querySelector('input[placeholder^="00000000"]')).toBeFalsy()
+    expect(nonOwnerClient.bindAccountEdition).not.toHaveBeenCalled()
+  })
+
+  it('owner bind: sends the real fields, shows the server outcome, then re-reads the binding -- never applies an optimistic result', async () => {
+    let resolveBind
+    const client = clientForBinding({
+      bindAccountEdition: vi.fn().mockReturnValue(new Promise(resolve => { resolveBind = resolve })),
+    })
+    const { container } = await openAccountDetail(client)
+    const editionInput = container.querySelector('input[placeholder^="00000000"]')
+    fireEvent.change(editionInput, { target: { value: BINDING_ITEM.account_edition_id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    await waitFor(() => expect(client.bindAccountEdition).toHaveBeenCalled())
+    const call = client.bindAccountEdition.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.accountId).toBe('canonical-acc-1')
+    expect(call.accountEditionId).toBe(BINDING_ITEM.account_edition_id)
+    expect(typeof call.idempotencyKey).toBe('string')
+    expect(client.accountEditionBinding).toHaveBeenCalledTimes(1)
+    resolveBind(envelope(DataState.READY, { data: { item: BINDING_ITEM } }))
+    await waitFor(() => expect(container.textContent).toContain('Привязка выполнена'))
+    await waitFor(() => expect(client.accountEditionBinding).toHaveBeenCalledTimes(2))
+  })
+
+  it("owner unbind: uses the currently-known item's own account_edition_id/version, shows the outcome, then re-reads", async () => {
+    let resolveUnbind
+    const client = clientForBinding({
+      accountEditionBinding: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { item: BINDING_ITEM } })),
+      unbindAccountEdition: vi.fn().mockReturnValue(new Promise(resolve => { resolveUnbind = resolve })),
+    })
+    const { container } = await openAccountDetail(client)
+    await waitFor(() => expect(container.textContent).toContain(BINDING_ITEM.binding_id))
+    fireEvent.click(screen.getByRole('button', { name: `Отвязать текущую (${BINDING_ITEM.account_edition_id})` }))
+    await waitFor(() => expect(client.unbindAccountEdition).toHaveBeenCalled())
+    const call = client.unbindAccountEdition.mock.calls[0][0]
+    expect(call.accountEditionId).toBe(BINDING_ITEM.account_edition_id)
+    expect(call.expectedVersion).toBe(BINDING_ITEM.version)
+    expect(client.accountEditionBinding).toHaveBeenCalledTimes(1)
+    resolveUnbind(envelope(DataState.EMPTY, {}))
+    await waitFor(() => expect(container.textContent).toContain('Отвязка выполнена.'))
+    await waitFor(() => expect(client.accountEditionBinding).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a stale-version conflict from bind honestly, as a conflict -- not a silent failure or success', async () => {
+    const client = clientForBinding({
+      bindAccountEdition: vi.fn().mockResolvedValue(envelope(DataState.PARTIAL, { reason: 'dashboard_data_conflict' })),
+    })
+    const { container } = await openAccountDetail(client)
+    const editionInput = container.querySelector('input[placeholder^="00000000"]')
+    fireEvent.change(editionInput, { target: { value: BINDING_ITEM.account_edition_id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    await waitFor(() => expect(container.textContent).toContain('Конфликт версии'))
+    expect(container.textContent).toContain('dashboard_data_conflict')
+  })
+
+  it("shows a 403 denial from bind honestly, as a denial -- the owner-only gate is still the server's own", async () => {
+    const client = clientForBinding({
+      bindAccountEdition: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason: 'owner_required' })),
+    })
+    const { container } = await openAccountDetail(client)
+    const editionInput = container.querySelector('input[placeholder^="00000000"]')
+    fireEvent.change(editionInput, { target: { value: BINDING_ITEM.account_edition_id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    await waitFor(() => expect(container.textContent).toContain('Backend отклонил привязку'))
+    expect(container.textContent).toContain('owner_required')
+  })
+
+  it('shows a generic 422 rejection from bind honestly, as a failure -- never invents a more specific code than the backend gave', async () => {
+    const client = clientForBinding({
+      bindAccountEdition: vi.fn().mockResolvedValue(envelope(DataState.ERROR, { reason: 'dashboard_data_mutation_rejected' })),
+    })
+    const { container } = await openAccountDetail(client)
+    const editionInput = container.querySelector('input[placeholder^="00000000"]')
+    fireEvent.change(editionInput, { target: { value: BINDING_ITEM.account_edition_id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    await waitFor(() => expect(container.textContent).toContain('Не удалось привязать'))
+    expect(container.textContent).toContain('dashboard_data_mutation_rejected')
+  })
+
+  it('never calls the legacy control-surfaces mutate() transport for bind/unbind', async () => {
+    let resolveBind
+    const client = clientForBinding({
+      mutate: vi.fn(),
+      bindAccountEdition: vi.fn().mockReturnValue(new Promise(resolve => { resolveBind = resolve })),
+    })
+    const { container } = await openAccountDetail(client)
+    const editionInput = container.querySelector('input[placeholder^="00000000"]')
+    fireEvent.change(editionInput, { target: { value: BINDING_ITEM.account_edition_id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать' }))
+    await waitFor(() => expect(client.bindAccountEdition).toHaveBeenCalled())
+    resolveBind(envelope(DataState.READY, { data: { item: BINDING_ITEM } }))
+    await waitFor(() => expect(container.textContent).toContain('Привязка выполнена'))
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('does not offer bind/unbind controls and never reads the binding when there is no project scope', async () => {
+    const client = {
+      ...clientWith({ session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }) }),
+      accountFleetList: vi.fn(),
+      accountFleetDetail: vi.fn(),
+      accountEditionBinding: vi.fn(),
+    }
+    render(<V4Root client={client} initialSection="accounts" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.accountFleetList).not.toHaveBeenCalled()
+    expect(client.accountEditionBinding).not.toHaveBeenCalled()
   })
 })
 
