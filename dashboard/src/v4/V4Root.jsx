@@ -61,6 +61,20 @@ function newClientId() {
 }
 
 /**
+ * A sensible default reporting window for the Project Profit Center
+ * canonical read (`period_start`/`period_end` are mandatory, timezone-aware
+ * query params -- the real route has no default of its own). Both bounds
+ * are `Date#toISOString()`, always UTC-suffixed, so they satisfy the
+ * server's own tz-aware requirement without this client ever needing to
+ * guess a timezone.
+ */
+function defaultProfitCenterPeriod() {
+  const periodEnd = new Date()
+  const periodStart = new Date(periodEnd.getTime() - 30 * 24 * 60 * 60 * 1000)
+  return { periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() }
+}
+
+/**
  * Translate the project-scoped decision contract's `status` (a plain
  * string on `action_proposals`) into the dashboard's shared
  * `ActionLifecycle` vocabulary, so the recommendation's decision buttons
@@ -293,6 +307,15 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   const [pipeline, setPipeline] = useState(null)
   const [calendar, setCalendar] = useState(null)
   const [profitCenter, setProfitCenter] = useState(null)
+  // Distinct from `profitCenter` above: `projectProfitCenter` is the real
+  // Project Profit Center canonical read model (PR #169), a separate route
+  // family from the legacy `control-surfaces/profit-center` `profitCenter`
+  // reads.
+  const [projectProfitCenter, setProjectProfitCenter] = useState(null)
+  // Remembers the last period the operator asked for (or the default one)
+  // so a `reload` re-fetch and the on-demand period-change handler share
+  // the same current window rather than silently reverting to "now".
+  const lastProfitCenterPeriod = useRef(null)
   const [projectToday, setProjectToday] = useState(null)
   const [mediaOperationsResult, setMediaOperationsResult] = useState(null)
   const [publicationCalendarResult, setPublicationCalendarResult] = useState(null)
@@ -386,6 +409,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setPipeline(unscoped)
       setCalendar(unscoped)
       setProfitCenter(unscoped)
+      setProjectProfitCenter(unscoped)
       setProjectToday(unscoped)
       setMediaOperationsResult(unscoped)
       setPublicationCalendarResult(unscoped)
@@ -462,6 +486,20 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
         if (error && error.name === 'AbortError') return
         if (active) setProfitCenter(envelope(DataState.ERROR, { reason: 'profit_center_failed' }))
       })
+
+    {
+      const period = lastProfitCenterPeriod.current || defaultProfitCenterPeriod()
+      lastProfitCenterPeriod.current = period
+      canonical
+        .projectProfitCenter({ ...scope, ...period, signal: controller.signal })
+        .then(result => {
+          if (active) setProjectProfitCenter(result)
+        })
+        .catch(error => {
+          if (error && error.name === 'AbortError') return
+          if (active) setProjectProfitCenter(envelope(DataState.ERROR, { reason: 'project_profit_center_failed' }))
+        })
+    }
 
     canonical
       .projectToday({ ...scope, signal: controller.signal })
@@ -942,6 +980,30 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [canonical, scope])
 
+  /**
+   * Re-read the Project Profit Center canonical model for an operator-
+   * chosen period, on demand. The auto-fetch above already covers the
+   * default 30-day window on mount/scope-change/reload; this is the same
+   * read, just with a caller-supplied period instead of the default one --
+   * `lastProfitCenterPeriod` is updated so the next `reload` (e.g. after an
+   * unrelated mutation elsewhere) keeps the operator's chosen window rather
+   * than silently reverting to "now".
+   */
+  const setProjectProfitCenterPeriod = useMemo(() => {
+    if (!scope) return null
+    return async (periodStart, periodEnd) => {
+      if (!periodStart || !periodEnd) return
+      lastProfitCenterPeriod.current = { periodStart, periodEnd }
+      setProjectProfitCenter(envelope(DataState.LOADING))
+      try {
+        const result = await canonical.projectProfitCenter({ ...scope, periodStart, periodEnd })
+        setProjectProfitCenter(result)
+      } catch (error) {
+        setProjectProfitCenter(envelope(DataState.ERROR, { reason: (error && error.code) || 'project_profit_center_failed' }))
+      }
+    }
+  }, [canonical, scope])
+
   // A Project Thread requires exactly one project (thread_id_for raises
   // without it); Strategy Lab requires none. This dashboard's session model
   // resolves at most one active project per user, so which kind applies is
@@ -1150,6 +1212,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
               data: profitCenter.data.attribution || { conversions: 0, unattributed: 0, coverage: null },
             })
           : profitCenter || NOT_YET_SERVED,
+      // Already a fully-shaped envelope from `canonical.projectProfitCenter()`
+      // (ready/empty/partial/unavailable already resolved there against the
+      // real response's own `status` field) -- no further transform needed.
+      projectProfitCenter: projectProfitCenter || NOT_YET_SERVED,
       dependencies: dependencies || NOT_YET_SERVED,
       integrations: integrations || NOT_YET_SERVED,
       capabilities: capabilities || NOT_YET_SERVED,
@@ -1202,6 +1268,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     pipeline,
     calendar,
     profitCenter,
+    projectProfitCenter,
     projectToday,
     mediaOperationsResult,
     publicationCalendarResult,
@@ -1217,6 +1284,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (searchKnowledgeContext) base = { ...base, onSearchKnowledgeContext: searchKnowledgeContext }
     if (promoteKnowledgeLesson) base = { ...base, onPromoteKnowledgeLesson: promoteKnowledgeLesson }
     if (selectAccount) base = { ...base, onSelectAccount: selectAccount }
+    if (setProjectProfitCenterPeriod) base = { ...base, onSetProfitCenterPeriod: setProjectProfitCenterPeriod }
     if (sendMessage) base = { ...base, onSend: sendMessage }
     if (decideRecommendation) {
       base = {
@@ -1252,6 +1320,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     searchKnowledgeContext,
     promoteKnowledgeLesson,
     selectAccount,
+    setProjectProfitCenterPeriod,
     sendMessage,
   ])
 

@@ -40,6 +40,7 @@ function clientWith({
       publicationCalendar || envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } }),
     ),
     profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+    projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
     projectToday: vi.fn().mockResolvedValue(
       projectToday || envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
     ),
@@ -203,6 +204,7 @@ describe('sending a decision', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -274,6 +276,7 @@ describe('sending a decision', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -340,6 +343,7 @@ describe('account fleet binding', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -557,6 +561,7 @@ describe('content pipeline binding', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -636,6 +641,9 @@ describe('profit center binding', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(profitCenterResult),
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.EMPTY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z' } }),
+      ),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -686,6 +694,207 @@ describe('profit center binding', () => {
   })
 })
 
+describe('project profit center canonical read model wiring (project_profit_center, PR #169)', () => {
+  const READY_BODY = envelope(DataState.READY, {
+    data: {
+      periodStart: '2026-07-01T00:00:00Z',
+      periodEnd: '2026-08-01T00:00:00Z',
+      revenue: { status: 'ready', amounts: [{ amount: 10_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+      payouts: { status: 'ready', amounts: [{ amount: 7_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+      costs: { status: 'ready', amounts: [{ amount: 2_000_000, scale: 6, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+      contentCosts: { status: 'ready', amounts: [{ amount: 3, scale: 0, currency: 'USD', source_count: 1 }], provenance: [], uncertainty: [] },
+      profit: { status: 'ready', amounts: [{ amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }], provenance: [], uncertainty: [] },
+      conversions: { status: 'ready', total: 1, attributed: 1, attribution_unknown: 0, pending: 0, reversed: 0, coverage: 1, provenance: [], uncertainty: [] },
+      roi: { status: 'available', numerator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, denominator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, value: 1, uncertainty: [] },
+      roas: { status: 'available', numerator: { amount: 7_000_000, scale: 6, currency: 'USD', source_count: 0 }, denominator: { amount: 2_000_000, scale: 6, currency: 'USD', source_count: 0 }, value: 3.5, uncertainty: [] },
+      provenance: [],
+      availability: {},
+      generatedAt: '2026-08-12T00:00:00Z',
+    },
+  })
+
+  function clientForCanonicalProfitCenter(overrides = {}) {
+    return {
+      ...clientWith({ session: SCOPED_SESSION }),
+      projectProfitCenter: vi.fn().mockResolvedValue(READY_BODY),
+      ...overrides,
+    }
+  }
+
+  it('reads with the exact server-supplied workspace and project scope, and a real tz-aware period', async () => {
+    const client = clientForCanonicalProfitCenter()
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalled())
+    const call = client.projectProfitCenter.mock.calls[0][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(call.periodStart).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(call.periodEnd).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(new Date(call.periodEnd).getTime()).toBeGreaterThan(new Date(call.periodStart).getTime())
+  })
+
+  it('eventually shows the real ready data once an in-flight read resolves, never a fabricated interim value', async () => {
+    let resolveFn
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockReturnValue(new Promise(resolve => { resolveFn = resolve })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalled())
+    expect(container.textContent).not.toContain('3.500')
+    resolveFn(READY_BODY)
+    await waitFor(() => expect(container.textContent).toContain('3.500'))
+  })
+
+  it('shows the real empty project honestly, distinct from unavailable', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.EMPTY, {})),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalled())
+    await waitFor(() => expect(container.textContent).toContain('Данных нет'))
+  })
+
+  it('shows a partial answer (e.g. one source failed) as partial, never a false ready', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.PARTIAL, { uncertainty: ['mixed_currency_requires_exchange_rate'], data: READY_BODY.data }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('mixed_currency_requires_exchange_rate'))
+    expect(container.querySelector('.v4-state--partial')).toBeTruthy()
+  })
+
+  it('shows a fully unavailable read with the real uncertainty-derived reason, never a fabricated code', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.UNAVAILABLE, { reason: 'exchange_rate_source_unavailable' }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('exchange_rate_source_unavailable'))
+  })
+
+  it.each([
+    ['401 (no session)', 'session_required'],
+    ['403 (workspace role denied)', 'workspace_role_denied'],
+    ['404 (project-scope guard)', 'project_scope_not_found'],
+    ['404 (cross-workspace guard)', 'workspace_not_found'],
+    ['404 (dashboard v3 disabled)', 'dashboard_v3_disabled'],
+  ])('shows %s as unavailable, never as a false empty profit center', async (_label, reason) => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.UNAVAILABLE, { reason })),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain(reason))
+  })
+
+  it('keeps revenue/payout/cost/content-cost distinct and never sums a mixed-currency payout', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.PARTIAL, {
+          uncertainty: ['mixed_currency_requires_exchange_rate'],
+          data: {
+            ...READY_BODY.data,
+            payouts: {
+              status: 'ready',
+              amounts: [
+                { amount: 5_000_000, scale: 6, currency: 'USD', source_count: 1 },
+                { amount: 500_000_000, scale: 6, currency: 'RUB', source_count: 1 },
+              ],
+              provenance: [],
+              uncertainty: [],
+            },
+            roi: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+            roas: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+          },
+        }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('5.000000 USD'))
+    expect(container.textContent).toContain('500.000000 RUB')
+    expect(container.textContent).not.toContain('505.000000')
+    // ROI/ROAS both marked unavailable under the mixed-currency guard.
+    expect(container.querySelectorAll('[data-ratio-status="unavailable"]').length).toBe(2)
+  })
+
+  it('shows stale/missing FX honestly and keeps ROI/ROAS unavailable, never fabricating a cross-currency comparison', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.PARTIAL, {
+          uncertainty: ['mixed_currency_requires_exchange_rate', 'exchange_rate_confirmation_unavailable'],
+          data: {
+            ...READY_BODY.data,
+            roi: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+            roas: { status: 'unavailable', uncertainty: ['mixed_currency_requires_exchange_rate'] },
+          },
+        }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('exchange_rate_confirmation_unavailable'))
+    expect(container.querySelectorAll('[data-ratio-status="unavailable"]').length).toBe(2)
+  })
+
+  it('shows a confirmed FX source in provenance even when no target currency is declared, without ever inventing a converted total', async () => {
+    const client = clientForCanonicalProfitCenter({
+      projectProfitCenter: vi.fn().mockResolvedValue(
+        envelope(DataState.PARTIAL, {
+          uncertainty: ['mixed_currency_target_not_declared'],
+          data: {
+            ...READY_BODY.data,
+            provenance: [
+              { source_table: 'exchange_rates', source_count: 1, freshness: 'fresh', completeness: 'complete', reason: null },
+            ],
+            roi: { status: 'unavailable', uncertainty: ['mixed_currency_target_not_declared'] },
+            roas: { status: 'unavailable', uncertainty: ['mixed_currency_target_not_declared'] },
+          },
+        }),
+      ),
+    })
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(container.textContent).toContain('mixed_currency_target_not_declared'))
+    expect(container.textContent).toContain('exchange_rates')
+    expect(container.querySelectorAll('[data-ratio-status="unavailable"]').length).toBe(2)
+  })
+
+  it('re-reads with an operator-chosen period, then shows the real result -- never an optimistic local change', async () => {
+    const client = clientForCanonicalProfitCenter()
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(screen.getByLabelText('Начало периода'), { target: { value: '2026-06-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Конец периода'), { target: { value: '2026-06-30T00:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Показать за период' }))
+
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalledTimes(2))
+    const call = client.projectProfitCenter.mock.calls[1][0]
+    expect(call.workspaceId).toBe('w-1')
+    expect(call.projectId).toBe('p-1')
+    expect(new Date(call.periodStart).getUTCMonth()).toBe(5) // June
+  })
+
+  it('never calls the legacy control-surfaces mutate() transport, and reads the legacy profitCenter() independently', async () => {
+    const client = clientForCanonicalProfitCenter({ mutate: vi.fn() })
+    render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.projectProfitCenter).toHaveBeenCalled())
+    expect(client.profitCenter).toHaveBeenCalledTimes(1)
+    expect(client.mutate).not.toHaveBeenCalled()
+  })
+
+  it('offers no period form and never reads the canonical profit center when there is no project scope', async () => {
+    const client = {
+      ...clientWith({ session: envelope(DataState.READY, { data: { user: { id: 'u', email: 'e' } } }) }),
+      projectProfitCenter: vi.fn(),
+    }
+    const { container } = render(<V4Root client={client} initialSection="profit" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.projectProfitCenter).not.toHaveBeenCalled()
+    expect(container.querySelector('input[type="datetime-local"]')).toBeNull()
+  })
+})
+
 describe('system health capabilities binding', () => {
   function clientWithCapabilities(capabilitiesResult) {
     return {
@@ -705,6 +914,7 @@ describe('system health capabilities binding', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -748,6 +958,7 @@ describe('strategy lab thread binding', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -824,6 +1035,7 @@ describe('requesting an on-demand report', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -884,6 +1096,7 @@ describe('requesting an on-demand report', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, { data: { recommendation: null, risk_alerts: null, decision_audit: null } }),
       ),
@@ -943,6 +1156,7 @@ describe('Today/Orchestrator real-data wiring', () => {
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: vi.fn().mockResolvedValue(
         envelope(DataState.READY, {
           data: {
@@ -1309,6 +1523,7 @@ describe('deciding the Today recommendation (project-scoped decision-only contra
       mediaOperations: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       publicationCalendar: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { items: [], freshness: { complete: true } } })),
       profitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { profit_by_currency: [], attribution: null } })),
+      projectProfitCenter: vi.fn().mockResolvedValue(envelope(DataState.READY, { data: { periodStart: '2026-07-01T00:00:00Z', periodEnd: '2026-08-01T00:00:00Z', revenue: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, payouts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, costs: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, contentCosts: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, profit: { status: 'empty', amounts: [], provenance: [], uncertainty: [] }, conversions: { status: 'empty', total: 0, attributed: 0, attribution_unknown: 0, pending: 0, reversed: 0, coverage: null, provenance: [], uncertainty: [] }, roi: { status: 'unavailable', uncertainty: [] }, roas: { status: 'unavailable', uncertainty: [] }, provenance: [], availability: {}, generatedAt: '2026-08-12T00:00:00Z' } })),
       projectToday: projectToday || vi.fn().mockResolvedValue(todayWithRecommendation()),
       // The legacy control-surfaces transport -- every test in this block
       // asserts this is never called for a recommendation decision.
