@@ -309,6 +309,10 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // banner, and vice versa -- same reasoning as the split above.
   const [createCalendarMasterOutcome, setCreateCalendarMasterOutcome] = useState(null)
   const [createCalendarOverrideOutcome, setCreateCalendarOverrideOutcome] = useState(null)
+  // One section-wide slot, not one per entry: `ContentCalendar.jsx`'s
+  // `CalendarRowActions` already treats this as "one transition in flight at
+  // a time" and reads `entryId` off it to know which row it belongs to.
+  const [createCalendarTransitionOutcome, setCreateCalendarTransitionOutcome] = useState(null)
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
@@ -680,6 +684,64 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   }, [canonical, scope])
 
   /**
+   * Transition one calendar entry's lifecycle state
+   * (`transition_publication_schedule_v7`, PR #158's completeness fix), then
+   * unconditionally re-read the calendar -- the same "send, then re-read"
+   * discipline as every other mutation in this file, and specifically what
+   * resolves a `calendar_version_stale` conflict: the next read carries the
+   * entry's real current version, so the operator's next attempt (if any)
+   * uses a value this handler never guessed or incremented itself.
+   *
+   * `payload.version` is `item.version` from `ContentCalendar.jsx`'s own
+   * click handler -- always the exact value the row was last rendered with,
+   * never recomputed here.
+   *
+   * PR #158 gives three calendar-specific conflicts real HTTP identity
+   * (`calendar_slot_conflict`, `calendar_idempotency_conflict`,
+   * `calendar_version_stale`), all still arriving as `DataState.PARTIAL`
+   * (409) through the shared `stateFromStatus` mapping -- `result.reason`
+   * carries whichever exact code the server sent, shown verbatim on the row
+   * rather than collapsed into one generic "conflict" message.
+   * `canonicalClient.js`'s `publicationCalendarTransition` already refuses
+   * `targetState: "published"` before building a request, so this handler
+   * never has to guard against it separately.
+   */
+  const createCalendarTransition = useMemo(() => {
+    if (!scope) return null
+    return async payload => {
+      if (!payload) return
+      const { entryId, entryKind, targetState, version, approvalId, errorCode } = payload
+      setCreateCalendarTransitionOutcome({ state: 'sending', entryId })
+      try {
+        const result = await canonical.publicationCalendarTransition({
+          ...scope,
+          entryId,
+          entryKind,
+          targetState,
+          expectedVersion: version,
+          approvalId,
+          errorCode,
+          idempotencyKey: `calendar-transition-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setCreateCalendarTransitionOutcome({ state: 'succeeded', entryId })
+        } else if (result.state === DataState.PARTIAL) {
+          setCreateCalendarTransitionOutcome({ state: 'conflict', entryId, reason: result.reason || 'calendar_conflict' })
+        } else {
+          setCreateCalendarTransitionOutcome({ state: 'failed', entryId, reason: result.reason || 'calendar_transition_failed' })
+        }
+      } catch (error) {
+        setCreateCalendarTransitionOutcome({
+          state: 'failed',
+          entryId,
+          reason: (error && error.code) || 'calendar_transition_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, scope])
+
+  /**
    * Ask the server to produce (or confirm) the on-demand report.
    *
    * report.request is idempotent one level up from this call: the server
@@ -991,6 +1053,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     if (createMediaOperation) base = { ...base, onCreateMediaOperation: createMediaOperation }
     if (createCalendarMaster) base = { ...base, onCreateCalendarMaster: createCalendarMaster }
     if (createCalendarOverride) base = { ...base, onCreateCalendarOverride: createCalendarOverride }
+    if (createCalendarTransition) base = { ...base, onCreateCalendarTransition: createCalendarTransition }
     // No scope means no decision can be addressed to a project, so the
     // controls stay disabled rather than sending a request nobody can route.
     if (!decide) return base
@@ -1005,6 +1068,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     createMediaOperation,
     createCalendarMaster,
     createCalendarOverride,
+    createCalendarTransition,
     decide,
     decideRecommendation,
     requestReport,
@@ -1021,6 +1085,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       createMediaOperationOutcome={createMediaOperationOutcome}
       createCalendarMasterOutcome={createCalendarMasterOutcome}
       createCalendarOverrideOutcome={createCalendarOverrideOutcome}
+      createCalendarTransitionOutcome={createCalendarTransitionOutcome}
       initialSection={initialSection}
     />
   )

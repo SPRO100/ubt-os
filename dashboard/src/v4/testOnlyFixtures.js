@@ -344,9 +344,11 @@ export function testOnlyPublicationCalendar() {
         {
           entry_id: 'calendar-master-test-1',
           entry_kind: 'master',
+          version: 2,
           data: {
             master_entry_id: null,
             account_id: null,
+            version: 2,
             content_lineage: { ref: 'platform_variant:test-only-1' },
             state: 'approved',
             scheduled_at_utc: '2026-01-02T09:00:00+00:00',
@@ -364,9 +366,11 @@ export function testOnlyPublicationCalendar() {
         {
           entry_id: 'calendar-edition-test-1',
           entry_kind: 'edition',
+          version: 1,
           data: {
             master_entry_id: 'calendar-master-test-1',
             account_id: 'account-test-1',
+            version: 1,
             account_edition_ref: 'account-edition-test-1',
             content_lineage: { ref: 'platform_variant:test-only-1' },
             state: 'scheduled',
