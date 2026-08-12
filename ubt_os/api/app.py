@@ -35,6 +35,7 @@ from ubt_os.api.routers import (
     orchestrator,
     orchestrator_control,
     phase8,
+    profit_center,
     publication,
     publication_calendar,
     project_brain,
@@ -57,6 +58,7 @@ from ubt_os.services.orchestrator_conversation import (
     OrchestratorConversationService,
 )
 from ubt_os.services.phase8 import Phase8Store
+from ubt_os.services.profit_center import ProfitCenterStore
 from ubt_os.services.project_brain import ProjectBrainStore
 from ubt_os.services.publication import PublicationStore
 from ubt_os.services.publication_calendar import PublicationCalendarStore
@@ -103,6 +105,7 @@ def create_app(
     attribution_store: AttributionStore | None = None,
     attribution_adapter_registry: AttributionAdapterRegistry | None = None,
     phase8_store: Phase8Store | None = None,
+    profit_center_store: ProfitCenterStore | None = None,
     telegram_bot_service: TelegramBotService | None = None,
     white_pilot_store: WhitePilotStore | None = None,
     expansion_store: ExpansionStore | None = None,
@@ -198,6 +201,7 @@ def create_app(
         attribution_adapter_registry or AttributionAdapterRegistry()
     )
     app.state.phase8_store = canonical_phase8_store
+    app.state.profit_center_store = profit_center_store or ProfitCenterStore(data_client)
     app.state.telegram_bot_service = telegram_bot_service or TelegramBotService(
         identity_store=identity_store,
         phase8_store=canonical_phase8_store,
@@ -354,6 +358,11 @@ def create_app(
         phase8.read_router,
         prefix="/api/v1",
         tags=["dashboard-v3"],
+    )
+    app.include_router(
+        profit_center.router,
+        prefix="/api/v1",
+        tags=["profit-center"],
     )
     app.include_router(
         phase8.mutation_router,
