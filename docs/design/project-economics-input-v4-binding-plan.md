@@ -5,13 +5,17 @@ provider, credential, worker, staging or deploy change is part of this
 document.**
 
 Baseline: `codex/repository-first-core` at
-`79b070ee24d6ced6f2ad72441727d3b42d43fa8b` (merges the accepted design,
-`docs/design/project-economics-input-and-reconciliation-design.md`, PR #173).
+`c707f69420e9a5076f1ce8d8762323c165e8320e` — this branch was rebased onto
+that commit after PR #174 merged (base `00c82f93f929647487dacae144a48ad6b787e2f0`,
+merge commit `c707f69`).
 
-Bound against: Draft PR #174,
-<https://github.com/SPRO100/ubt-os/pull/174>, head commit
-`55eacea6557a56d3d63d6d35e1d83b0ce3accff9`. **PR #174 is not merged into
-`codex/repository-first-core`.** Everything below is read directly from that
+Bound against: PR #174,
+<https://github.com/SPRO100/ubt-os/pull/174>, now **merged**
+(`merged_at: 2026-08-12T14:08:47Z`, head commit
+`126f6a1cffc22fae80b49e4cde9164ed222a172e`, equivalent in content to the
+draft head `55eacea6557a56d3d63d6d35e1d83b0ce3accff9` this plan was
+originally written against — the file trees for every path cited below are
+byte-identical between the two). Everything below is read directly from that
 PR's diff (`ubt_os/api/economics_input_contracts.py`,
 `ubt_os/api/routers/economics_inputs.py`, `ubt_os/services/economics_inputs.py`,
 `deploy/37_project_economics_manual_inputs.sql`,
@@ -19,8 +23,9 @@ PR's diff (`ubt_os/api/economics_input_contracts.py`,
 `ubt_os/services/attribution.py`, `ubt_os/api/money_contracts.py`, and
 `ubt_os/api/dependencies.py`. No route, payload field, operation type,
 correction/reversal shape, error code, or money format below is assumed —
-each is cited to the file it comes from. If PR #174 changes before it merges,
-this plan must be re-derived, not patched from memory.
+each is cited to the file it comes from. It is now the real, current
+contract in the base branch, not a draft; if it changes in a later PR, this
+plan must be re-derived from the new diff, not patched from memory.
 
 This plan produces no code. It exists so that whichever round eventually
 implements the Profit Center V4 manual-input UI has an exact, pre-verified
@@ -67,11 +72,12 @@ The accepted design (`project-economics-input-and-reconciliation-design.md`,
 the current Core... Adding a manual payout/reconciliation command requires a
 separate typed contract, owner gate, conversion linkage, and audit review;
 this design does not silently add one."* PR #174 **is** that separate typed
-contract — `ManualPayoutInput` / `record_manual_payout_v1` — but it has not
-been reviewed or merged yet. This plan binds to PR #174 as instructed, not to
-the design doc's more conservative baseline; if PR #174 is rejected or
-reshaped before merge, the payout form section below is what would change or
-disappear.
+contract — `ManualPayoutInput` / `record_manual_payout_v1` — and it has since
+been reviewed and merged (§ baseline above). This plan bound to PR #174 while
+it was still a draft, ahead of the design doc's more conservative original
+baseline; that bet is now settled in the merged code, but the payout form
+remains the one section of this plan with no earlier design-doc counterpart
+to fall back on if it is ever revisited.
 
 ---
 
@@ -557,10 +563,12 @@ Each method, when implemented, should:
   mapping logic rather than re-implementing it, since it is the identical
   shape) — never collapsing the two into one value.
 
-This list is exhaustive for what PR #174 currently justifies. If the merged
-PR differs from head commit `55eacea6557a56d3d63d6d35e1d83b0ce3accff9` in any
-route, field, or status code, this section (and the tables in §2) must be
-re-derived from the merged diff before implementation starts.
+This list is exhaustive for what PR #174 (merged as commit `126f6a1`, folded
+into baseline `c707f69420e9a5076f1ce8d8762323c165e8320e`) currently justifies.
+If a later PR changes these routes, fields, or status codes before the
+frontend implementation round starts, this section (and the tables in §2)
+must be re-derived from that new diff, not from this document's cached
+description.
 
 ---
 
