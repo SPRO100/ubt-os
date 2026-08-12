@@ -57,6 +57,10 @@ def test_canonical_binding_read_model_is_additive_and_guarded() -> None:
     assert "DROP TABLE" not in canonical
     assert "rollback blocked" in rollback
     assert "DROP FUNCTION IF EXISTS read_publication_calendar_v8" in rollback
+    assert "FROM publication_schedule_editions e" in canonical
+    assert "e.account_edition_id" in canonical
+    assert "data->>'account_edition_ref'" not in canonical
+    assert "FROM read_publication_calendar_v7" not in canonical
 
 
 def test_public_route_blocks_client_published_and_rpc_maps_calendar_errors() -> None:
