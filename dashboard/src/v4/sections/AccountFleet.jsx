@@ -59,7 +59,7 @@ const ACCOUNT_STATUS_LABELS = Object.freeze({
   warming: 'Прогрев',
   limited: 'Лимитирован',
   degraded: 'Деградировал',
-  token_expiring: 'Токен истекает',
+  token_expiring: 'Токен истекает', // secret-scan: allow — canonical account status label, not a credential
   auth_failed: 'Ошибка авторизации',
   restricted: 'Ограничен',
   paused: 'На паузе',

@@ -39,7 +39,6 @@ from ubt_os.api.today_contracts import (
     TodayEvidenceContract,
     TodayKpiBlock,
     TodayKpiContract,
-    TodayKpiMetricsContract,
     TodayKpiMoneyContract,
     TodayRecommendationBlock,
     TodayRecommendationContract,
@@ -321,15 +320,15 @@ async def get_project_today(
         ),
         kpi=(
             TodayKpiBlock(
-                item=TodayKpiContract(
-                    state=model.kpi.status,
-                    workspace_id=model.kpi.workspace_id,
-                    project_id=model.kpi.project_id,
-                    period_start=model.kpi.period_start,
-                    period_end=model.kpi.period_end,
-                    timezone=model.kpi.timezone,
-                    metrics=TodayKpiMetricsContract(**model.kpi.metrics),
-                    money_by_currency=tuple(
+                item=TodayKpiContract.model_validate({
+                    "state": model.kpi.status,
+                    "workspace_id": model.kpi.workspace_id,
+                    "project_id": model.kpi.project_id,
+                    "period_start": model.kpi.period_start,
+                    "period_end": model.kpi.period_end,
+                    "timezone": model.kpi.timezone,
+                    "metrics": model.kpi.metrics,
+                    "money_by_currency": tuple(
                         TodayKpiMoneyContract(
                             currency=money.currency,
                             revenue_minor=money.revenue_minor,
@@ -340,13 +339,13 @@ async def get_project_today(
                         )
                         for money in model.kpi.money_by_currency
                     ),
-                    captured_at=model.kpi.captured_at,
-                    latest_source_at=model.kpi.latest_source_at,
-                    freshness=model.kpi.freshness,
-                    completeness=model.kpi.completeness,
-                    missing_sources=model.kpi.missing_sources,
-                    unavailable_reasons=model.kpi.unavailable_reasons,
-                )
+                    "captured_at": model.kpi.captured_at,
+                    "latest_source_at": model.kpi.latest_source_at,
+                    "freshness": model.kpi.freshness,
+                    "completeness": model.kpi.completeness,
+                    "missing_sources": model.kpi.missing_sources,
+                    "unavailable_reasons": model.kpi.unavailable_reasons,
+                })
             )
             if isinstance(model.kpi, TodayKpi)
             else TodayKpiBlock(unavailable=TodayUnavailableContract(reason_code=model.kpi.reason_code))

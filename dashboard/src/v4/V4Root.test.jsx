@@ -1116,7 +1116,7 @@ describe('project profit center canonical read model wiring (project_profit_cent
     const call = client.projectProfitCenter.mock.calls[1][0]
     expect(call.workspaceId).toBe('w-1')
     expect(call.projectId).toBe('p-1')
-    expect(new Date(call.periodStart).getUTCMonth()).toBe(5) // June
+    expect(call.periodStart).toBe(new Date('2026-06-01T00:00').toISOString())
   })
 
   it('never calls the legacy control-surfaces mutate() transport, and reads the legacy profitCenter() independently', async () => {

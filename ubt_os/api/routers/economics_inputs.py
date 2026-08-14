@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Awaitable, Callable
+from typing import Annotated, Any, Awaitable, Callable, Literal
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -69,7 +69,12 @@ async def _write(
 
 
 async def _response(
-    request: Request, workspace_id: UUID, project_id: UUID, operation: str, record: dict[str, Any], body: Any
+    request: Request,
+    workspace_id: UUID,
+    project_id: UUID,
+    operation: Literal["conversion", "payout", "cost", "content_cost"],
+    record: dict[str, Any],
+    body: Any,
 ) -> EconomicsInputResponse:
     profit_center = await request.app.state.profit_center_store.project_profit_center(
         workspace_id=workspace_id,

@@ -1071,7 +1071,7 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
      * own `IF EXISTS ... RAISE EXCEPTION 'publication calendar slot
      * conflict'` check -- a plain raised exception with no dedicated
      * SQLSTATE, which PostgREST reports as a generic 400 and the gateway's
-     * RPC bridge (`supabase_data.py`) re-maps to `422
+     * database RPC bridge re-maps to `422
      * dashboard_data_mutation_rejected`. Only the rarer concurrent-race path
      * that reaches the backing unique index
      * (`uq_publication_schedule_editions_live_slot`) produces a real 409.

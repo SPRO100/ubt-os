@@ -121,13 +121,15 @@ def test_dashboard_v4_ships_the_canonical_sections_and_client() -> None:
 
 
 def test_dashboard_v4_covers_every_section_of_the_canonical_intent() -> None:
-    """The owner's canonical intent lists nine areas; each needs a screen."""
+    """The owner's canonical intent lists eleven areas; each needs a screen."""
     names = set(_v4_sources())
     for section in (
         "Today.jsx",
         "StrategyLab.jsx",
         "Approvals.jsx",
         "ContentPipeline.jsx",
+        "MediaOperations.jsx",
+        "ContentCalendar.jsx",
         "AccountFleet.jsx",
         "ProjectBrain.jsx",
         "ProfitCenter.jsx",
@@ -136,7 +138,7 @@ def test_dashboard_v4_covers_every_section_of_the_canonical_intent() -> None:
     ):
         assert section in names, f"missing canonical V4 section: {section}"
     shell = (V4 / "Shell.jsx").read_text(encoding="utf-8")
-    assert shell.count("id: '") == 9
+    assert shell.count("id: '") == 11
 
 
 def test_dashboard_v4_offers_all_three_canonical_decisions() -> None:
