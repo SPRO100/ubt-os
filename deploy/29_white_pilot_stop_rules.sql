@@ -113,8 +113,6 @@ REVOKE ALL ON FUNCTION get_white_pilot_stop_rule_status_v9(UUID, UUID, UUID)
 DO $grants$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION get_white_pilot_stop_rule_status_v9(UUID, UUID, UUID)
-            OWNER TO service_role;
         GRANT EXECUTE ON FUNCTION get_white_pilot_stop_rule_status_v9(
             UUID, UUID, UUID
         ) TO service_role;

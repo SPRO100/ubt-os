@@ -2421,8 +2421,6 @@ BEGIN
             telegram_confirmations, reports, report_deliveries,
             integration_health
             TO service_role;
-        ALTER FUNCTION prevent_phase8_interaction_mutation()
-            OWNER TO service_role;
         GRANT EXECUTE ON FUNCTION prevent_phase8_interaction_mutation()
             TO service_role;
         FOREACH function_signature IN ARRAY ARRAY[
@@ -2446,8 +2444,6 @@ BEGIN
             'get_today_v8(UUID,UUID)',
             'get_project_360_v8(UUID,UUID,UUID)'
         ] LOOP
-            EXECUTE 'ALTER FUNCTION ' || function_signature
-                || ' OWNER TO service_role';
             EXECUTE 'GRANT EXECUTE ON FUNCTION ' || function_signature
                 || ' TO service_role';
         END LOOP;

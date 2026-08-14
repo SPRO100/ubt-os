@@ -2112,48 +2112,6 @@ BEGIN
             TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION content_json_changed_keys_v5(JSONB, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION assert_content_entity_v5(UUID, UUID, TEXT, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION create_brand_profile_v5(UUID, UUID, UUID, UUID, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION create_persona_profile_v5(UUID, UUID, UUID, UUID, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION create_claim_v5(UUID, UUID, UUID, UUID, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION add_claim_evidence_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_content_blueprint_v5(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_master_creative_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION append_creative_revision_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_platform_variant_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_account_edition_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_experiment_v5(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION add_experiment_variant_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_experiment_result_v5(
-            UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_content_cost_v5(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION get_content_lineage_v5(UUID, UUID, UUID, UUID)
-            OWNER TO service_role;
         GRANT ALL ON brand_profiles, persona_profiles, claims, claim_evidence,
             content_blueprints, content_blueprint_claims, master_creatives,
             creative_revisions, creative_revision_claims, platform_variants,

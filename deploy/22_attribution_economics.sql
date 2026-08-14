@@ -2565,51 +2565,6 @@ BEGIN
             cost_events, project_economics_snapshots TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION assert_attribution_owner_v7(UUID, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION create_tracking_domain_v7(
-            UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION update_tracking_domain_v7(
-            UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_tracking_link_v7(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION update_tracking_link_v7(
-            UUID, UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_conversion_definition_v7(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_tracking_click_v7(
-            UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT,
-            JSONB, JSONB, JSONB, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION ingest_conversion_v7(
-            UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION ingest_lead_v7(
-            UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_provider_v7(
-            UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION update_provider_v7(
-            UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_provider_benchmark_v7(
-            UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_exchange_rate_v7(
-            UUID, UUID, UUID, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_cost_event_v7(
-            UUID, UUID, UUID, UUID, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION capture_project_economics_v7(
-            UUID, UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT
-        ) OWNER TO service_role;
         GRANT ALL ON tracking_domains, tracking_links,
             tracking_rate_buckets, click_events,
             conversion_event_definitions, conversion_events,
@@ -2883,9 +2838,6 @@ REVOKE ALL ON FUNCTION get_attribution_economics_report_v7(
 DO $report_grant$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION get_attribution_economics_report_v7(
-            UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT
-        ) OWNER TO service_role;
         GRANT EXECUTE ON FUNCTION get_attribution_economics_report_v7(
             UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT
         ) TO service_role;

@@ -1230,51 +1230,6 @@ BEGIN
     END IF;
 
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION assert_workspace_write_access_v2(UUID, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION
-            list_user_workspaces_v2(UUID, TIMESTAMPTZ, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION create_task_v2(
-            UUID,
-            UUID,
-            UUID,
-            UUID,
-            TEXT,
-            TEXT,
-            TEXT,
-            TEXT,
-            JSONB
-        )
-        OWNER TO service_role;
-        ALTER FUNCTION approve_task_v2(
-            UUID,
-            UUID,
-            UUID,
-            UUID,
-            INTEGER,
-            TEXT,
-            TEXT,
-            TEXT
-        )
-        OWNER TO service_role;
-        ALTER FUNCTION transition_task_v2(UUID, UUID, UUID, INTEGER, TEXT)
-            OWNER TO service_role;
-        ALTER FUNCTION archive_task_v2(UUID, UUID, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION job_backoff_seconds_v2(INTEGER, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION reap_expired_jobs_v2(INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION claim_job_v2(TEXT, INTEGER, TEXT)
-            OWNER TO service_role;
-        ALTER FUNCTION heartbeat_job_v2(UUID, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION complete_job_v2(UUID, UUID, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION fail_job_v2(UUID, UUID, TEXT, TEXT)
-            OWNER TO service_role;
-
         GRANT ALL PRIVILEGES ON TABLE
             tasks,
             jobs,

@@ -1564,30 +1564,6 @@ BEGIN
         TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION enforce_tracking_domain_group_v10()
-            OWNER TO service_role;
-        ALTER FUNCTION assert_expansion_manager_v10(UUID, UUID, BOOLEAN)
-            OWNER TO service_role;
-        ALTER FUNCTION manage_workspace_member_v10(
-            UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ
-        ) OWNER TO service_role;
-        ALTER FUNCTION configure_workspace_platform_v10(
-            UUID, UUID, TEXT, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION configure_domain_group_v10(
-            UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION configure_risk_profile_v10(
-            UUID, UUID, UUID, INTEGER, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_usage_event_v10(
-            UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION evaluate_saas_hardening_v10(
-            UUID, UUID, UUID, TEXT
-        ) OWNER TO service_role;
-        ALTER FUNCTION get_expansion_overview_v10(UUID, UUID)
-            OWNER TO service_role;
         GRANT ALL ON
             platform_capability_catalog,
             workspace_platform_profiles,
