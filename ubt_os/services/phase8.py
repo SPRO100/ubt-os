@@ -456,8 +456,9 @@ class Phase8Store:
                 metrics[key] = None
             else:
                 metrics[key] = parsed
+        coverage_value = latest.get("coverage")
         try:
-            coverage = float(latest.get("coverage")) if latest.get("coverage") is not None else None
+            coverage = float(coverage_value) if coverage_value is not None else None
         except (TypeError, ValueError):
             coverage = None
             missing.add("economics:coverage_unavailable")

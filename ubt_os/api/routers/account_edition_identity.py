@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
 
 from ubt_os.api.account_edition_identity_contracts import (
+    AccountEditionBindingItem,
     AccountEditionBindingRequest,
     AccountEditionBindingResponse,
 )
@@ -29,10 +30,22 @@ async def _scope(request: Request, user: AuthenticatedUser, workspace_id: UUID, 
     return role
 
 
-def _response(*, workspace_id: UUID, project_id: UUID, account_id: UUID, item: dict | None, reason: str | None = None) -> AccountEditionBindingResponse:
+def _response(
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+    account_id: UUID,
+    item: dict[str, Any] | None,
+    reason: str | None = None,
+) -> AccountEditionBindingResponse:
+    binding = AccountEditionBindingItem.model_validate(item) if item is not None else None
     return AccountEditionBindingResponse(
         status="available" if item else "unavailable" if reason else "empty",
-        workspace_id=workspace_id, project_id=project_id, account_id=account_id, item=item, reason=reason,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        account_id=account_id,
+        item=binding,
+        reason=reason,
     )
 
 

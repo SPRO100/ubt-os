@@ -16,6 +16,7 @@ from ubt_os.api.errors import ApiProblem, trace_id_for
 from ubt_os.api.publication_contracts import (
     AccountFleetDetailResponse,
     AccountFleetListResponse,
+    AccountFleetSummary,
     AccountHealthRequest,
     CalendarSlotRequest,
     FleetAccountRequest,
@@ -612,7 +613,7 @@ async def list_accounts(
             status="unavailable",
             workspace_id=workspace_id,
             project_id=project_id,
-            summary={"total": 0, "ready": 0, "partial": 0, "unavailable": 0},
+            summary=AccountFleetSummary(total=0, ready=0, partial=0, unavailable=0),
             freshness={"complete": False, "source": "fleet_accounts+account_health_events"},
             unavailable_reason=exc.code,
         )
