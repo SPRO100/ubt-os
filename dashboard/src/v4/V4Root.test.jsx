@@ -51,11 +51,14 @@ function clientWith({
 }
 
 const SCOPED_SESSION = envelope(DataState.READY, {
-  data: { user: { id: 'user-1', email: 'owner@example.com', workspace_id: 'w-1', project_id: 'p-1' } },
+  data: {
+    user: { id: 'user-1', email: 'owner@example.com' },
+    active_context: { workspace_id: 'w-1', project_id: 'p-1' },
+  },
 })
 
 describe('V4Root projection binding', () => {
-  it('reads the projection with the server-supplied scope only', async () => {
+  it('reads the projection with the server-supplied active_context only', async () => {
     const client = clientWith({ session: SCOPED_SESSION })
     render(<V4Root client={client} />)
     await waitFor(() => expect(client.projection).toHaveBeenCalled())
@@ -1474,14 +1477,20 @@ describe('strategy lab thread binding', () => {
     await waitFor(() => expect(container.textContent).toContain('not_authorized'))
   })
 
-  it('falls back to the unscoped strategy lab thread when no project has resolved', async () => {
+  it('never guesses a workspace when active_context did not resolve -- Strategy Lab stays honestly unscoped', async () => {
+    // active_context only resolves when the caller has exactly one active
+    // workspace membership AND that workspace has exactly one active
+    // project (see `_resolve_active_context`, ubt_os/api/routers/auth.py).
+    // A session without it -- e.g. several workspaces, or none -- must never
+    // fall back to a half-guessed workspace-only scope.
     const client = clientWithThread(envelope(DataState.READY, { data: { messages: [] } }))
     client.session = vi.fn().mockResolvedValue(
-      envelope(DataState.READY, { data: { user: { id: 'user-1', email: 'o@e.com', workspace_id: 'w-1' } } }),
+      envelope(DataState.READY, { data: { user: { id: 'user-1', email: 'o@e.com' } } }),
     )
-    render(<V4Root client={client} initialSection="strategy" />)
-    await waitFor(() => expect(client.thread).toHaveBeenCalled())
-    expect(client.thread.mock.calls[0][0]).toMatchObject({ workspaceId: 'w-1', kind: 'strategy_lab', projectId: null })
+    const { container } = render(<V4Root client={client} initialSection="strategy" />)
+    await waitFor(() => expect(client.session).toHaveBeenCalled())
+    expect(client.thread).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Нет выбранного рабочего пространства')
   })
 })
 

@@ -20,6 +20,7 @@ from ubt_os.api.domain_contracts import (
     MarketCreateRequest,
     OfferCreateRequest,
     PolicyVersionCreateRequest,
+    ProjectActivateResponse,
     ProjectCreateRequest,
     SourceCreateRequest,
     SubprojectCreateRequest,
@@ -111,6 +112,27 @@ async def _require_project_scope(
             project_id=project_id,
             trace_id=trace_id_for(request),
         )
+
+
+async def _require_owner_project_scope(
+    request: Request,
+    user: AuthenticatedUser,
+    workspace_id: UUID,
+    project_id: UUID,
+) -> None:
+    role = await request.app.state.domain_store.require_workspace_role(
+        workspace_id=workspace_id,
+        auth_user_id=user.id,
+        trace_id=trace_id_for(request),
+        write=True,
+    )
+    if role != "owner":
+        raise ApiProblem(
+            403,
+            "owner_required",
+            "Only the workspace owner may activate this project",
+        )
+    await _require_project_scope(request, workspace_id, project_id)
 
 
 async def _execute_mutation(
@@ -342,6 +364,44 @@ async def create_project(
         workspace_id=workspace_id,
         operation=execute,
     )
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/activate",
+    response_model=ProjectActivateResponse,
+    summary="Owner-only canonical draft-to-active project activation",
+)
+async def activate_project(
+    workspace_id: UUID,
+    project_id: UUID,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActivateResponse:
+    await _require_owner_project_scope(request, user, workspace_id, project_id)
+    payload = {"project_id": str(project_id)}
+
+    async def execute() -> dict[str, Any]:
+        row = await request.app.state.domain_store.activate_project(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            auth_user_id=user.id,
+            trace_id=trace_id_for(request),
+        )
+        return ProjectActivateResponse.model_validate(row).model_dump(mode="json")
+
+    result = await _execute_operational_mutation(
+        request=request,
+        user=user,
+        key=key,
+        operation_name="project-activate",
+        payload=payload,
+        resource_type="project",
+        resource_id=project_id,
+        workspace_id=workspace_id,
+        operation=execute,
+    )
+    return ProjectActivateResponse.model_validate(result)
 
 
 @mutation_router.post(
