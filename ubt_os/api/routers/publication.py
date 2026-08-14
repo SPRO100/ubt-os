@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from ubt_os.api.dependencies import (
     require_dashboard_session,
@@ -14,6 +14,8 @@ from ubt_os.api.dependencies import (
 )
 from ubt_os.api.errors import ApiProblem, trace_id_for
 from ubt_os.api.publication_contracts import (
+    AccountFleetDetailResponse,
+    AccountFleetListResponse,
     AccountHealthRequest,
     CalendarSlotRequest,
     FleetAccountRequest,
@@ -70,6 +72,23 @@ async def _role(
         auth_user_id=user.id,
         trace_id=trace_id_for(request),
         write=write,
+    )
+
+
+async def _read_scope(
+    request: Request,
+    user: AuthenticatedUser,
+    workspace_id: UUID,
+    project_id: UUID,
+) -> None:
+    await _role(request, user, workspace_id, write=False)
+    checker = getattr(request.app.state.domain_store, "require_project_scope", None)
+    if checker is None:
+        raise ApiProblem(503, "project_scope_unavailable", "Project scope verification is unavailable")
+    await checker(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        trace_id=trace_id_for(request),
     )
 
 
@@ -565,6 +584,73 @@ async def cancel(
         key=key,
         user=user,
     )
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/projects/{project_id}/accounts",
+    response_model=AccountFleetListResponse,
+)
+async def list_accounts(
+    workspace_id: UUID,
+    project_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> AccountFleetListResponse:
+    await _read_scope(request, user, workspace_id, project_id)
+    try:
+        payload = await request.app.state.publication_store.list_accounts(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            limit=limit,
+            trace_id=trace_id_for(request),
+        )
+    except ApiProblem as exc:
+        if exc.status_code < 500:
+            raise
+        return AccountFleetListResponse(
+            status="unavailable",
+            workspace_id=workspace_id,
+            project_id=project_id,
+            summary={"total": 0, "ready": 0, "partial": 0, "unavailable": 0},
+            freshness={"complete": False, "source": "fleet_accounts+account_health_events"},
+            unavailable_reason=exc.code,
+        )
+    return AccountFleetListResponse.model_validate(payload)
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/projects/{project_id}/accounts/{account_id}",
+    response_model=AccountFleetDetailResponse,
+)
+async def get_account(
+    workspace_id: UUID,
+    project_id: UUID,
+    account_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> AccountFleetDetailResponse:
+    await _read_scope(request, user, workspace_id, project_id)
+    try:
+        payload = await request.app.state.publication_store.get_account(
+            account_id=account_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            trace_id=trace_id_for(request),
+        )
+    except ApiProblem as exc:
+        if exc.status_code < 500:
+            raise
+        return AccountFleetDetailResponse(
+            status="unavailable",
+            workspace_id=workspace_id,
+            project_id=project_id,
+            freshness={"complete": False, "source": "fleet_accounts+account_health_events"},
+            unavailable_reason=exc.code,
+        )
+    if payload is None:
+        raise ApiProblem(404, "account_not_found", "Account was not found")
+    return AccountFleetDetailResponse.model_validate(payload)
 
 
 @read_router.get(

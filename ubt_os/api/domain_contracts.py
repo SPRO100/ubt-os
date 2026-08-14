@@ -18,6 +18,8 @@ from pydantic import (
     model_validator,
 )
 
+from ubt_os.api.money_contracts import CurrencyCode
+
 _SLUG_PATTERN = r"^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$"
 _KEY_PATTERN = r"^[a-z][a-z0-9_.-]{1,79}$"
 _EVENT_KEY_PATTERN = r"^[A-Z][A-Z0-9_]{1,99}$"
@@ -124,7 +126,8 @@ class RiskClass(StrEnum):
 
 class BudgetEnvelope(DomainModel):
     limit_minor: int = Field(ge=0)
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    scale: int = Field(default=0, ge=0, le=18)
+    currency: CurrencyCode
     period: Literal["daily", "weekly", "monthly", "campaign"]
 
 
@@ -156,6 +159,10 @@ class ProjectPolicyDocument(DomainModel):
     claims_rules: dict[str, Any] = Field(default_factory=dict)
     risk_class: RiskClass
     autonomy_levels: dict[str, AutonomyLevel] = Field(min_length=1, max_length=20)
+    approved_runbooks: list[DomainKey] = Field(
+        default_factory=list,
+        max_length=100,
+    )
     budget_envelope: BudgetEnvelope | None = None
     expensive_action_threshold_minor: int | None = Field(default=None, ge=0)
     publication_rules: dict[str, Any] = Field(default_factory=dict)
@@ -192,6 +199,13 @@ class ProjectPolicyDocument(DomainModel):
             raise ValueError("Autonomy domain key is invalid")
         return value
 
+    @field_validator("approved_runbooks")
+    @classmethod
+    def require_unique_runbooks(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Approved runbooks must be unique")
+        return value
+
 
 class WorkspaceCreateRequest(DomainModel):
     slug: Slug
@@ -218,6 +232,7 @@ class ProjectCreateRequest(DomainModel):
 
 
 class MarketCreateRequest(DomainModel):
+    """Canonical v3 subproject: one project-local GEO/language market."""
     name: ShortName
     geo_country_codes: list[
         Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
@@ -234,6 +249,9 @@ class MarketCreateRequest(DomainModel):
         ),
     )
     local_policy: dict[str, Any] = Field(default_factory=dict)
+    # Optional for legacy-compatible callers; hierarchy-aware callers provide
+    # the canonical subproject_id and PostgreSQL composite scope checks it.
+    subproject_id: UUID | None = None
 
     @field_validator("geo_country_codes", "languages")
     @classmethod
@@ -246,6 +264,14 @@ class MarketCreateRequest(DomainModel):
     @classmethod
     def validate_local_policy(cls, value: dict[str, Any]) -> dict[str, Any]:
         return _validate_public_json(value)
+
+
+class SubprojectCreateRequest(MarketCreateRequest):
+    """Explicit R1 name for the canonical v3 Market subproject entity."""
+
+    slug: Slug
+    project_policy_id: UUID
+    policy_version_id: UUID
 
 
 class SourceType(StrEnum):
@@ -300,6 +326,7 @@ class OfferCreateRequest(DomainModel):
 
 class CampaignCreateRequest(DomainModel):
     project_id: UUID
+    subproject_id: UUID | None = None
     market_id: UUID | None = None
     source_id: UUID | None = None
     offer_id: UUID | None = None
@@ -315,21 +342,14 @@ class CampaignCreateRequest(DomainModel):
         "MARGIN",
         "SUBSCRIPTION",
         "CUSTOM",
-        "HYBRID",
-        "USAGE_BASED",
-        "LICENSE",
-        "RENTAL",
-        "DONATION",
     ]
     name: DisplayName
     objective: str = Field(min_length=1, max_length=1000)
     primary_conversion_key: EventKey
     conversion_schema: dict[str, Any]
     budget_minor: int | None = Field(default=None, ge=0)
-    budget_currency: str | None = Field(
-        default=None,
-        pattern=r"^[A-Z]{3}$",
-    )
+    budget_scale: int = Field(default=0, ge=0, le=18)
+    budget_currency: CurrencyCode | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
 
@@ -388,6 +408,7 @@ class DomainMutationResponse(DomainModel):
     resource_type: Literal[
         "workspace",
         "project",
+        "subproject",
         "market",
         "source",
         "offer",

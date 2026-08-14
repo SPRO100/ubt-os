@@ -1,0 +1,28 @@
+{
+  "phase": "R4",
+  "commit_sha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
+  "evidence_head_sha": "c808b0d19e973673f196d1df54058a87cad7ae1e",
+  "environment": "repository-test",
+  "generated_at_utc": "2026-08-04T10:00:00Z",
+  "operator": "Codex local repository operator",
+  "evidence_boundary": {
+    "level": "E1",
+    "production_readiness": "no_go",
+    "runtime_evidence_claimed": false
+  },
+  "criteria": [
+    {"id": "R4-AC-01", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Canonical async adapter bridge and deterministic provider-neutral contract are covered."},
+    {"id": "R4-AC-02", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Full lifecycle and snapshot/restore restart recovery are tested."},
+    {"id": "R4-AC-03", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Confirmation requires a unique normalized platform post ID."},
+    {"id": "R4-AC-04", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Idempotency, replay, duplicate IDs and bounded retries are covered."},
+    {"id": "R4-AC-05", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Account/project/subproject/capability mismatches fail closed."},
+    {"id": "R4-AC-06", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Caps, interval, stagger, pause, conflict and reschedule behavior are deterministic."},
+    {"id": "R4-AC-07", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Fleet has no hardcoded total-account limit and uses bounded pages."},
+    {"id": "R4-AC-08", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Logical fleet tests cover 1, 10, 100 and 1,000 accounts without external side effects."},
+    {"id": "R4-AC-09", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Pagination, batching, quotas and health/safety states are bounded and deterministic."},
+    {"id": "R4-AC-10", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../tests/test_r4_publication_core.py", "notes": "Project/subproject isolation, uniqueness and bounded query behavior are tested."},
+    {"id": "R4-AC-11", "required_level": "E1", "status": "pass", "evidence_type": "automated", "artifact": "../../../../docs/completion/R4-completion-report.md", "notes": "Report excludes real accounts, providers, runtime and E2/E3/E4 claims."}
+  ],
+  "blocked_items": [],
+  "owner_accepted": false
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Body, Depends, Header, Query, Request
 from ubt_os.api.dependencies import (
     require_dashboard_session,
     require_dashboard_v3_enabled,
+    require_orchestrator_v3_enabled,
     require_telegram_v2_enabled,
     require_trusted_origin,
 )
@@ -29,6 +31,23 @@ from ubt_os.api.phase8_contracts import (
     TelegramWebhookResponse,
     TodayResponse,
 )
+from ubt_os.api.today_contracts import (
+    ProjectTodayResponse,
+    TodayDecisionAuditBlock,
+    TodayDecisionAuditContract,
+    TodayEvidenceBlock,
+    TodayEvidenceContract,
+    TodayKpiBlock,
+    TodayKpiContract,
+    TodayKpiMetricsContract,
+    TodayKpiMoneyContract,
+    TodayRecommendationBlock,
+    TodayRecommendationContract,
+    TodayRiskAlertContract,
+    TodayRiskAlertsBlock,
+    TodayUnavailableContract,
+)
+from ubt_os.core.today_read_model import TodayKpi
 from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
 from ubt_os.services.telegram_identity import TelegramIdentityUnavailable
@@ -200,6 +219,165 @@ async def get_today(
         trace_id=trace_id_for(request),
     )
     return TodayResponse.model_validate(snapshot)
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/projects/{project_id}/today",
+    response_model=ProjectTodayResponse,
+    dependencies=[Depends(require_orchestrator_v3_enabled)],
+    summary="Read one project-scoped Today read model",
+)
+async def get_project_today(
+    workspace_id: UUID,
+    project_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectTodayResponse:
+    await _require_role(request, user, workspace_id, write=False)
+    model = await request.app.state.phase8_store.project_today(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        auth_user_id=user.id,
+        trace_id=trace_id_for(request),
+    )
+    recommendation = (
+        TodayRecommendationContract(
+            action_id=model.recommendation.action_id,
+            workspace_id=model.recommendation.workspace_id,
+            project_id=model.recommendation.project_id,
+            action_type=model.recommendation.action_type,
+            intent=model.recommendation.intent,
+            status=model.recommendation.status,
+            risk_score=model.recommendation.risk_score,
+            policy_decision=model.recommendation.policy_decision,
+            created_at=model.recommendation.created_at,
+        )
+        if model.recommendation is not None
+        else None
+    )
+    recommendation_block = TodayRecommendationBlock(
+        item=recommendation,
+        unavailable=(
+            TodayUnavailableContract(
+                reason_code=model.recommendation_unavailable.reason_code,
+            )
+            if model.recommendation_unavailable is not None
+            else None
+        ),
+    )
+    risk_items = tuple(
+        TodayRiskAlertContract(
+            id=observation.alert_id,
+            workspace_id=observation.alert.workspace_id,
+            project_id=observation.alert.project_id,
+            severity=observation.alert.severity.value,
+            kind=observation.alert.kind.value,
+            category=observation.alert.kind.value,
+            message=observation.alert.reason,
+            status=observation.status,
+            uncertainty=observation.alert.uncertainty,
+            occurred_at=observation.occurred_at,
+        )
+        for observation in model.risk_alerts
+    )
+    audit_items = tuple(
+        TodayDecisionAuditContract(
+            id=event.event_id,
+            workspace_id=event.workspace_id,
+            project_id=event.project_id,
+            event_type=event.event_type,
+            actor_type=event.actor_type,
+            actor_id=event.actor_id,
+            explanation=event.explanation,
+            occurred_at=event.occurred_at,
+        )
+        for event in model.decision_audit
+    )
+    return ProjectTodayResponse(
+        authorized=True,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        generated_at=datetime.now(UTC),
+        recommendation=recommendation_block,
+        risk_alerts=TodayRiskAlertsBlock(
+            items=risk_items,
+            unavailable=(
+                TodayUnavailableContract(
+                    reason_code=model.risk_alerts_unavailable.reason_code,
+                )
+                if model.risk_alerts_unavailable is not None
+                else None
+            ),
+        ),
+        decision_audit=TodayDecisionAuditBlock(
+            items=audit_items,
+            unavailable=(
+                TodayUnavailableContract(
+                    reason_code=model.decision_audit_unavailable.reason_code,
+                )
+                if model.decision_audit_unavailable is not None
+                else None
+            ),
+        ),
+        kpi=(
+            TodayKpiBlock(
+                item=TodayKpiContract(
+                    state=model.kpi.status,
+                    workspace_id=model.kpi.workspace_id,
+                    project_id=model.kpi.project_id,
+                    period_start=model.kpi.period_start,
+                    period_end=model.kpi.period_end,
+                    timezone=model.kpi.timezone,
+                    metrics=TodayKpiMetricsContract(**model.kpi.metrics),
+                    money_by_currency=tuple(
+                        TodayKpiMoneyContract(
+                            currency=money.currency,
+                            revenue_minor=money.revenue_minor,
+                            cost_minor=money.cost_minor,
+                            net_minor=money.net_minor,
+                            scale=money.scale,
+                            source_count=money.source_count,
+                        )
+                        for money in model.kpi.money_by_currency
+                    ),
+                    captured_at=model.kpi.captured_at,
+                    latest_source_at=model.kpi.latest_source_at,
+                    freshness=model.kpi.freshness,
+                    completeness=model.kpi.completeness,
+                    missing_sources=model.kpi.missing_sources,
+                    unavailable_reasons=model.kpi.unavailable_reasons,
+                )
+            )
+            if isinstance(model.kpi, TodayKpi)
+            else TodayKpiBlock(unavailable=TodayUnavailableContract(reason_code=model.kpi.reason_code))
+        ),
+        evidence=(
+            TodayEvidenceBlock(
+                items=tuple(
+                    TodayEvidenceContract(
+                        evidence_id=item.evidence_id,
+                        source_kind=item.source_kind,
+                        source_id=item.source_id,
+                        source_field=item.source_field,
+                        workspace_id=item.workspace_id,
+                        project_id=item.project_id,
+                        provenance=item.provenance,
+                        occurred_at=item.occurred_at,
+                        captured_at=item.captured_at,
+                        freshness=item.freshness,
+                        completeness=item.completeness,
+                        status=item.status,
+                        reason=item.reason,
+                    )
+                    for item in model.evidence
+                )
+            )
+            if isinstance(model.evidence, tuple)
+            else TodayEvidenceBlock(
+                unavailable=TodayUnavailableContract(reason_code=model.evidence.reason_code)
+            )
+        ),
+    )
 
 
 @read_router.get(

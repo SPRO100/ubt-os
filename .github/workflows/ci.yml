@@ -9,7 +9,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      RLS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ubt_test
+      RLS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ubt_test  # secret-scan: allow — throwaway credential for the ephemeral CI service below
     services:
       postgres:
         image: postgres:16-alpine
@@ -25,6 +25,15 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate exact integration diff whitespace
+        shell: bash
+        run: |
+          git fetch --no-tags origin codex/repository-first-core
+          integration_base="$(git merge-base HEAD origin/codex/repository-first-core)"
+          git diff --check "${integration_base}"..HEAD
 
       - uses: actions/setup-python@v5
         with:
@@ -65,8 +74,21 @@ jobs:
       - name: Static security scan
         run: bandit -r ubt_os/ -ll -x ubt_os/utils/obsidian_cron.py
 
+      - name: Committed secret scan
+        run: python -m ubt_os.cli.secret_scan
+
       - name: Python dependency vulnerability scan
         run: pip-audit -r deploy/requirements.txt --progress-spinner off
+
+      - name: Lint Dockerfile (hadolint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/hadolint \
+            "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64"
+          echo "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507  /tmp/hadolint" | sha256sum -c -
+          chmod +x /tmp/hadolint
+          /tmp/hadolint --config .hadolint.yaml deploy/Dockerfile
 
   dashboard:
     runs-on: ubuntu-latest

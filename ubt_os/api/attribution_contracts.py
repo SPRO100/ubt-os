@@ -17,7 +17,9 @@ from pydantic import (
     model_validator,
 )
 
-Currency = str
+from ubt_os.api.money_contracts import CurrencyCode
+
+Currency = CurrencyCode
 RiskClass = Literal[
     "white_general",
     "experimental",
@@ -186,10 +188,7 @@ class ConversionDefinitionRequest(AttributionModel):
     validation_schema: dict[str, Any]
     is_primary: bool = False
     is_monetary: bool = False
-    default_currency: Currency | None = Field(
-        default=None,
-        pattern=r"^[A-Za-z0-9]{3,12}$",
-    )
+    default_currency: Currency | None = None
     version: int = Field(default=1, ge=1)
     supersedes_id: UUID | None = None
 

@@ -223,6 +223,73 @@ class FleetAccountRequest(PublicationModel):
         return normalized
 
 
+class AccountFleetEditionBinding(PublicationModel):
+    """Honest Account Edition linkage for a fleet item.
+
+    ``account_editions.account_reference`` is not a foreign key to
+    ``fleet_accounts``.  The read model therefore never invents a binding.
+    """
+
+    status: Literal["available", "unavailable"]
+    edition_ids: list[UUID] = Field(default_factory=list)
+    reason: str | None = None
+
+
+class AccountFleetAudit(PublicationModel):
+    actor_id: str | None = None
+    occurred_at: datetime | None = None
+    source: Literal["fleet_accounts", "account_health_events"]
+
+
+class AccountFleetItem(PublicationModel):
+    account_id: UUID
+    workspace_id: UUID
+    project_id: UUID
+    display_name: str
+    platform: str
+    status: str
+    risk_class: str
+    health: str
+    safety: str
+    health_score: int | None = Field(default=None, ge=0, le=100)
+    publishable: bool
+    health_reasons: list[str] = Field(default_factory=list)
+    version: int = Field(ge=1)
+    created_at: datetime
+    updated_at: datetime
+    freshness: Literal["fresh", "stale", "unknown"]
+    provenance: Literal["fleet_accounts", "account_health_events", "mixed"]
+    availability: Literal["ready", "partial", "unavailable"]
+    edition_binding: AccountFleetEditionBinding
+    audit: AccountFleetAudit
+
+
+class AccountFleetSummary(PublicationModel):
+    total: int = Field(ge=0)
+    ready: int = Field(ge=0)
+    partial: int = Field(ge=0)
+    unavailable: int = Field(ge=0)
+
+
+class AccountFleetListResponse(PublicationModel):
+    status: Literal["ready", "empty", "partial", "unavailable"]
+    workspace_id: UUID
+    project_id: UUID
+    items: list[AccountFleetItem] = Field(default_factory=list)
+    summary: AccountFleetSummary
+    freshness: dict[str, Any]
+    unavailable_reason: str | None = None
+
+
+class AccountFleetDetailResponse(PublicationModel):
+    status: Literal["ready", "partial", "unavailable"]
+    workspace_id: UUID
+    project_id: UUID
+    item: AccountFleetItem | None = None
+    freshness: dict[str, Any]
+    unavailable_reason: str | None = None
+
+
 class AccountHealthRequest(PublicationModel):
     event_type: Literal[
         "connection_check",
