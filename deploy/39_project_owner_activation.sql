@@ -73,7 +73,7 @@ BEGIN
       INTO selected_project
       FROM projects
      WHERE id = p_project_id
-       AND workspace_id = p_workspace_id
+       AND projects.workspace_id = p_workspace_id
      FOR UPDATE;
 
     IF NOT FOUND THEN
@@ -109,7 +109,7 @@ BEGIN
        SET status = 'active',
            updated_at = activation_time
      WHERE id = p_project_id
-       AND workspace_id = p_workspace_id;
+       AND projects.workspace_id = p_workspace_id;
 
     INSERT INTO audit_events (
         workspace_id, project_id, action_proposal_id, event_type,

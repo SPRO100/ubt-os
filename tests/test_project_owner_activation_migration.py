@@ -36,6 +36,15 @@ def test_migration_is_additive_guarded_owner_only_and_audited() -> None:
     assert "INSERT INTO audit_events" in function
     assert "'project.activated'" in function
     assert "END;\n$function$;" in migration
+    # RETURNS TABLE(..., workspace_id UUID, ...) makes `workspace_id` an
+    # implicit PL/pgSQL variable for the whole function body: a bare
+    # `workspace_id = p_workspace_id` inside a query on `projects` is
+    # genuinely ambiguous between that variable and the table column, and
+    # Postgres raises 42702 at execution time (not at CREATE FUNCTION time,
+    # so this only surfaces on a real call). Every WHERE-clause reference
+    # must stay qualified.
+    assert "AND workspace_id = p_workspace_id" not in function
+    assert function.count("AND projects.workspace_id = p_workspace_id") == 2
     assert "REVOKE ALL ON FUNCTION activate_project_v1" in migration
     assert "GRANT EXECUTE ON FUNCTION activate_project_v1" in migration
     assert "TO service_role" in migration
