@@ -1225,7 +1225,7 @@ BEGIN
             'activate_policy_from_action_c1(UUID)',
             'set_project_status_from_action_c1(UUID, TEXT)'
         ] LOOP
-            EXECUTE 'ALTER FUNCTION ' || signature || ' OWNER TO service_role';
+            EXECUTE 'GRANT EXECUTE ON FUNCTION ' || signature || ' TO service_role';
         END LOOP;
     END IF;
 END

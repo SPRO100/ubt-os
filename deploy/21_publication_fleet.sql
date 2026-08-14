@@ -2232,55 +2232,55 @@ BEGIN
             alerts TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION assert_publication_owner_v6(UUID, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION create_platform_connection_v6(
+        GRANT EXECUTE ON FUNCTION assert_publication_owner_v6(UUID, UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION create_platform_connection_v6(
             UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION update_platform_connection_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION update_platform_connection_v6(
             UUID, UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_fleet_account_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION create_fleet_account_v6(
             UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_account_health_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_account_health_v6(
             UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION reserve_calendar_slot_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION reserve_calendar_slot_v6(
             UUID, UUID, UUID, UUID, UUID, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION create_publication_draft_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION create_publication_draft_v6(
             UUID, UUID, UUID, UUID, UUID, UUID, UUID, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION approve_publication_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION approve_publication_v6(
             UUID, UUID, UUID, UUID, UUID, INTEGER
-        ) OWNER TO service_role;
-        ALTER FUNCTION sync_publication_terminal_jobs_v6()
-            OWNER TO service_role;
-        ALTER FUNCTION claim_publication_job_v6(TEXT, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION get_publication_delivery_v6(UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION defer_publication_job_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION sync_publication_terminal_jobs_v6()
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION claim_publication_job_v6(TEXT, INTEGER)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION get_publication_delivery_v6(UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION defer_publication_job_v6(
             UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB, INTEGER
-        ) OWNER TO service_role;
-        ALTER FUNCTION confirm_publication_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION confirm_publication_v6(
             UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION fail_publication_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION fail_publication_v6(
             UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, BOOLEAN, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION retry_publication_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION retry_publication_v6(
             UUID, UUID, UUID, UUID, UUID, INTEGER, TEXT
-        ) OWNER TO service_role;
-        ALTER FUNCTION cancel_publication_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION cancel_publication_v6(
             UUID, UUID, UUID, UUID, INTEGER, TEXT
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_post_metrics_v6(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_post_metrics_v6(
             UUID, UUID, UUID, UUID, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION get_publication_job_v6(UUID, UUID, UUID, UUID)
-            OWNER TO service_role;
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION get_publication_job_v6(UUID, UUID, UUID, UUID)
+            TO service_role;
         GRANT ALL ON platform_connections, fleet_accounts,
             account_health_events, calendar_slots, publication_jobs,
             publication_attempts, platform_posts, post_metric_snapshots,
