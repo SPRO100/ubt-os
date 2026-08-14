@@ -3,6 +3,8 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import CollapsibleCard from '../components/CollapsibleCard'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
+import OrchestratorPanel from './OrchestratorPanel'
+import { formatMinorUnits } from './money'
 import {
   EXPANSION_V10,
   acknowledgeAlertV3,
@@ -258,7 +260,7 @@ function ProjectsView({ overview }) {
   )
 }
 
-function StrategyView({ overview, today }) {
+function StrategySummaryView({ overview, today }) {
   if (!overview) return <EmptyState>Выберите проект.</EmptyState>
   return (
     <div className="v3-grid-2">
@@ -288,6 +290,21 @@ function StrategyView({ overview, today }) {
   )
 }
 
+function StrategyView({ workspaceId, overview, today, role }) {
+  return (
+    <div className="v3-stack">
+      <OrchestratorPanel
+        workspaceId={workspaceId}
+        project={overview?.project || null}
+        role={role}
+      />
+      {overview
+        ? <StrategySummaryView overview={overview} today={today} />
+        : <EmptyState>Выберите проект для policy snapshot; Strategy Lab доступен без проекта.</EmptyState>}
+    </div>
+  )
+}
+
 function CampaignsView({ overview }) {
   if (!overview?.campaigns.length) return <EmptyState>Кампаний в проекте пока нет.</EmptyState>
   return (
@@ -301,7 +318,7 @@ function CampaignsView({ overview }) {
                 <td><b>{item.name}</b><br /><span className="muted">{item.objective}</span></td>
                 <td>{item.model}</td>
                 <td>{item.primary_conversion_key}</td>
-                <td>{item.budget_minor == null ? '—' : `${item.budget_minor} ${item.budget_currency}`}</td>
+                <td>{formatMinorUnits(item.budget_minor, item.budget_currency)}</td>
                 <td><span className="badge">{item.status}</span></td>
               </tr>
             ))}
@@ -973,7 +990,14 @@ export default function CanonicalApp({ session = null, onLogout = null }) {
     if (overviewLoading && section !== 'today' && section !== 'reports') return <LoadingState />
     switch (section) {
       case 'today': return <TodayView today={today} alerts={alerts} alertActions={alertActions} />
-      case 'strategy': return <StrategyView overview={overview} today={today} />
+      case 'strategy': return (
+        <StrategyView
+          workspaceId={workspaceId}
+          overview={overview}
+          today={today}
+          role={selectedWorkspace?.role}
+        />
+      )
       case 'projects': return <ProjectsView overview={overview} />
       case 'campaigns': return <CampaignsView overview={overview} />
       case 'content': return <ContentView overview={overview} />

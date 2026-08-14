@@ -1,0 +1,1394 @@
+/*
+ * Dashboard V4 presentation.
+ *
+ * The visual language comes from the owner's reference: near-black navy,
+ * translucent cards with thin blue-violet borders, a cool glow for emphasis
+ * and a warm one reserved for warnings. The content is UBT-OS's own — only
+ * the treatment is borrowed.
+ *
+ * Layout is fluid rather than breakpoint-locked, and every transition is
+ * disabled outright for viewers who ask for reduced motion.
+ */
+
+.v4-app {
+  --v4-bg: #030816;
+  --v4-bg-glow: radial-gradient(1400px 720px at 76% -12%, rgba(65, 97, 255, 0.34), transparent 60%),
+    radial-gradient(1000px 560px at 102% 46%, rgba(155, 92, 255, 0.2), transparent 65%);
+  /* Three distinct depths, not two: page background -> standard card (a real
+   * saturated-navy gradient, not a near-invisible white tint on black) ->
+   * raised recommendation surface, visibly lighter/deeper than a standard
+   * card so the eye reads it as a step up, not the same panel with a border. */
+  --v4-surface: linear-gradient(165deg, rgba(21, 33, 76, 0.92) 0%, rgba(9, 19, 45, 0.88) 100%);
+  --v4-surface-raised: linear-gradient(155deg, rgba(34, 50, 106, 0.96) 0%, rgba(16, 29, 67, 0.94) 100%);
+  --v4-border: rgba(131, 156, 255, 0.32);
+  --v4-border-strong: rgba(153, 175, 255, 0.6);
+  --v4-text: #f6f8fd;
+  --v4-muted: #93a3c9;
+  --v4-accent: #6f8bff;
+  --v4-accent-violet: #9b6bff;
+  --v4-accent-soft: rgba(111, 139, 255, 0.16);
+  --v4-ok: #3ecf8e;
+  --v4-warn: #f0a53c;
+  --v4-danger: #f0556d;
+  --v4-radius: 14px;
+  --v4-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  --v4-shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.2);
+  --v4-focus: 0 0 0 3px rgba(111, 139, 255, 0.24);
+
+  background: var(--v4-bg-glow), var(--v4-bg);
+  background-attachment: fixed;
+  color: var(--v4-text);
+  color-scheme: dark;
+  min-height: 100vh;
+  display: grid;
+  /* A fixed sidebar width, not a fluid minmax: the sidebar is chrome, not
+   * content that should reflow to claim extra space on a wide screen. */
+  grid-template-columns: 205px minmax(0, 1fr);
+  font-size: clamp(0.92rem, 0.86rem + 0.22vw, 1.05rem);
+}
+
+.v4-app,
+.v4-app * {
+  box-sizing: border-box;
+}
+
+/* Each workspace area gets a restrained accent, while the shared shell
+ * remains visually consistent. The values only affect presentation; they do
+ * not encode state or imply that an unavailable capability is healthy. */
+.v4-app[data-section='today'] { --v4-accent: #7c9cff; --v4-accent-soft: rgba(124, 156, 255, 0.14); }
+.v4-app[data-section='strategy'] { --v4-accent: #a98bff; --v4-accent-soft: rgba(169, 139, 255, 0.14); }
+.v4-app[data-section='approvals'] { --v4-accent: #6fb6ff; --v4-accent-soft: rgba(111, 182, 255, 0.14); }
+.v4-app[data-section='content'] { --v4-accent: #5fd1c5; --v4-accent-soft: rgba(95, 209, 197, 0.14); }
+.v4-app[data-section='accounts'] { --v4-accent: #8f7cf0; --v4-accent-soft: rgba(143, 124, 240, 0.14); }
+.v4-app[data-section='brain'] { --v4-accent: #64c7ff; --v4-accent-soft: rgba(100, 199, 255, 0.14); }
+.v4-app[data-section='profit'] { --v4-accent: #5bd69a; --v4-accent-soft: rgba(91, 214, 154, 0.14); }
+.v4-app[data-section='reports'] { --v4-accent: #e28bff; --v4-accent-soft: rgba(226, 139, 255, 0.14); }
+.v4-app[data-section='system'] { --v4-accent: #86a9ff; --v4-accent-soft: rgba(134, 169, 255, 0.14); }
+
+/* Keyboard users reach the content without tabbing the whole sidebar. */
+.v4-skip-link {
+  position: absolute;
+  left: -9999px;
+}
+
+.v4-skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 20;
+  padding: 0.5rem 0.75rem;
+  background: var(--v4-accent);
+  color: #fff;
+  border-radius: 8px;
+}
+
+/* --- sidebar -------------------------------------------------------- */
+
+.v4-sidebar {
+  background: linear-gradient(180deg, rgba(10, 14, 29, 0.88), rgba(8, 11, 22, 0.74));
+  border-right: 1px solid var(--v4-border);
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 1.25rem 0.75rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  z-index: 2;
+}
+
+.v4-brand {
+  align-items: center;
+  display: flex;
+  font-weight: 650;
+  gap: 0.6rem;
+  letter-spacing: 0.02em;
+  padding: 0 0.5rem;
+}
+
+.v4-brand__mark {
+  background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(111, 139, 255, 0.32);
+  height: 1.9rem;
+  position: relative;
+  width: 1.9rem;
+}
+
+.v4-brand__mark::after {
+  background: rgba(255, 255, 255, 0.62);
+  border-radius: 999px;
+  content: '';
+  height: 0.35rem;
+  left: 0.35rem;
+  position: absolute;
+  top: 0.35rem;
+  width: 0.35rem;
+}
+
+.v4-nav {
+  display: grid;
+  gap: 0.15rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-nav__item {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--v4-muted);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+  width: 100%;
+}
+
+.v4-nav__icon {
+  flex-shrink: 0;
+  height: 1.05rem;
+  width: 1.05rem;
+}
+
+.v4-nav__item:hover {
+  background: var(--v4-surface);
+  color: var(--v4-text);
+}
+
+/* The one place a bright, full-strength glow is earned by state (the
+ * current section), not decoration -- matches the brief/recommendation/
+ * key-number glows below in intensity so it reads as the same design
+ * language, not a fourth, unrelated treatment. */
+.v4-nav__item[aria-current='page'] {
+  background: linear-gradient(90deg, var(--v4-accent-soft), rgba(155, 107, 255, 0.18));
+  border-color: var(--v4-border-strong);
+  box-shadow: inset 3px 0 0 var(--v4-accent), 0 0 0 1px rgba(111, 139, 255, 0.28), 0 14px 38px rgba(111, 139, 255, 0.46);
+  color: var(--v4-text);
+  font-weight: 600;
+}
+
+.v4-nav__item[aria-current='page'] .v4-nav__icon { color: var(--v4-accent); }
+
+.v4-nav__badge {
+  background: var(--v4-accent);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.85rem;
+  margin-left: auto;
+  padding: 0.05rem 0.45rem;
+}
+
+/* --- context strip -------------------------------------------------- */
+
+.v4-context-strip {
+  align-items: center;
+  background: rgba(8, 11, 22, 0.78);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--v4-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(0.85rem, 2.6vw, 2.2rem);
+  height: 78px;
+  padding: 0 clamp(1rem, 3vw, 1.75rem);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.v4-context-field {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.v4-context-field__label {
+  color: var(--v4-muted);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.v4-context-field__value {
+  font-weight: 550;
+}
+
+.v4-switcher {
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: 10px;
+  color: var(--v4-text);
+  font: inherit;
+  max-width: min(22rem, 42vw);
+  padding: 0.3rem 0.55rem;
+}
+
+.v4-switcher:hover {
+  border-color: var(--v4-border-strong);
+}
+
+.v4-pill {
+  border: 1px solid var(--v4-border-strong);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  padding: 0.15rem 0.6rem;
+}
+
+.v4-pill--ok { color: var(--v4-ok); }
+.v4-pill--warn { color: var(--v4-warn); }
+.v4-pill--danger { color: var(--v4-danger); }
+
+/* The one compact, honest "this screen is showing seeded data" signal,
+ * replacing a large banner repeated in every card. It only ever appears
+ * when at least one visible envelope actually carries isTestOnly=true
+ * (CanonicalV4App.jsx computes this from the same envelopes the cards
+ * render, never a guess) -- real partial/unavailable/error states stay
+ * exactly as visible as before, per-card, unaffected by this. */
+/* Quieter than a status pill on purpose -- it must stay legible without
+ * competing with the project/period/goal it sits beside. Muted text with a
+ * small amber dot carries the honesty signal; a loud bold amber block would
+ * read as more important than the actual project context around it. */
+.v4-pill--demo {
+  align-items: center;
+  background: rgba(240, 165, 60, 0.07);
+  border-color: rgba(240, 165, 60, 0.28);
+  color: var(--v4-muted);
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 500;
+  gap: 0.35rem;
+  padding: 0.15rem 0.6rem 0.15rem 0.5rem;
+}
+
+.v4-pill--demo::before {
+  background: var(--v4-warn);
+  border-radius: 999px;
+  content: '';
+  flex-shrink: 0;
+  height: 0.4rem;
+  width: 0.4rem;
+}
+
+/* Disabled and says why -- no settings screen exists yet, so this must not
+ * look like a live control that silently does nothing when clicked. */
+.v4-settings-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--v4-border);
+  border-radius: 10px;
+  color: var(--v4-muted);
+  cursor: not-allowed;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding: 0.3rem 0.65rem;
+}
+
+/* --- main and cards -------------------------------------------------- */
+
+.v4-main {
+  display: grid;
+  gap: 1rem;
+  /* Dense, fixed outer margin -- not a fluid clamp that grows on a wide
+   * screen, and no max-width cap: this is the remaining width after the
+   * sidebar, and it should read as "the content", not "a centered card". */
+  padding: 1rem;
+  width: 100%;
+}
+
+.v4-main > * {
+  animation: v4-enter 240ms ease both;
+}
+
+.v4-page-header {
+  align-items: end;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  min-height: 5rem;
+}
+
+.v4-page-header__eyebrow {
+  color: var(--v4-accent);
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  margin: 0 0 0.35rem;
+  text-transform: uppercase;
+}
+
+.v4-page-header__title {
+  font-size: clamp(1.55rem, 1.3rem + 0.9vw, 2.1rem);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  margin: 0;
+}
+
+.v4-page-header__hint {
+  color: var(--v4-muted);
+  font-size: 0.92rem;
+  margin: 0.45rem 0 0;
+  max-width: 44rem;
+}
+
+.v4-page-header__section-count {
+  border: 1px solid var(--v4-border);
+  border-radius: 999px;
+  color: var(--v4-muted);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.65rem;
+  white-space: nowrap;
+}
+
+@keyframes v4-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.v4-grid {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+/* --- Today / Orchestrator layout ------------------------------------- */
+
+.v4-today {
+  display: grid;
+  gap: 1rem;
+  /* Side column fixed near the reference's own proportion (~390px at this
+   * width); the brief claims the rest, not a fraction of it -- matches the
+   * reference's "one dominant block, one narrower rail" reading rather than
+   * a evenly-weighted two-column split. */
+  grid-template-columns: minmax(0, 1fr) 390px;
+  grid-template-areas: 'brief side' 'bottom bottom';
+  align-items: start;
+}
+
+.v4-today__brief { grid-area: brief; min-width: 0; }
+
+.v4-today__side {
+  grid-area: side;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.v4-today__bottom {
+  grid-area: bottom;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Bounded height so the bottom row is always fully on screen regardless of
+ * how many rows a card's list happens to have -- a card that would overflow
+ * scrolls internally, the page itself never needs to. */
+.v4-today__bottom .v4-card {
+  grid-template-rows: auto 1fr;
+  height: 214px;
+  overflow: hidden;
+}
+
+.v4-today__bottom .v4-card > :last-child {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.v4-today__bottom .v4-card > :last-child::-webkit-scrollbar {
+  display: none;
+}
+
+.v4-card {
+  backdrop-filter: blur(8px);
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: var(--v4-radius);
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  position: relative;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.v4-card::before {
+  background: linear-gradient(90deg, rgba(111, 139, 255, 0.5), rgba(155, 107, 255, 0.22) 60%, transparent);
+  border-radius: var(--v4-radius) var(--v4-radius) 0 0;
+  content: '';
+  height: 1px;
+  left: 1rem;
+  opacity: 0.75;
+  position: absolute;
+  right: 1rem;
+  top: 0;
+}
+
+/* Each card gets its own accent (top edge + title icon), reusing the same
+ * icon name already passed to Card -- so the bottom row and right rail read
+ * as distinct objects with their own identity, not five copies of the same
+ * gray-blue panel. Never used to encode state; purely which card this is. */
+.v4-card[data-tone='attention']::before { background: linear-gradient(90deg, rgba(111, 139, 255, 0.6), transparent 70%); }
+.v4-card[data-tone='alerts']::before { background: linear-gradient(90deg, rgba(240, 165, 60, 0.55), transparent 70%); }
+.v4-card[data-tone='kpi']::before { background: linear-gradient(90deg, rgba(111, 139, 255, 0.6), transparent 70%); }
+.v4-card[data-tone='evidence']::before { background: linear-gradient(90deg, rgba(95, 209, 197, 0.55), transparent 70%); }
+.v4-card[data-tone='audit']::before { background: linear-gradient(90deg, rgba(155, 107, 255, 0.6), transparent 70%); }
+
+.v4-card[data-tone='alerts'] .v4-card__title-icon { color: var(--v4-warn); }
+.v4-card[data-tone='evidence'] .v4-card__title-icon { color: #5fd1c5; }
+.v4-card[data-tone='audit'] .v4-card__title-icon { color: var(--v4-accent-violet); }
+
+.v4-card:hover {
+  border-color: var(--v4-border-strong);
+  box-shadow: var(--v4-shadow-soft);
+  transform: translateY(-1px);
+}
+
+.v4-card--wide { grid-column: 1 / -1; }
+
+.v4-card__header {
+  align-items: center;
+  border-bottom: 1px solid rgba(131, 156, 255, 0.12);
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding-bottom: 0.65rem;
+}
+
+.v4-card__title {
+  align-items: center;
+  display: flex;
+  font-size: 1.1rem;
+  font-weight: 650;
+  gap: 0.55rem;
+  letter-spacing: -0.005em;
+  margin: 0;
+}
+
+.v4-card__title-icon {
+  color: var(--v4-accent);
+  flex-shrink: 0;
+  height: 1.15rem;
+  width: 1.15rem;
+}
+
+.v4-card__hint {
+  color: var(--v4-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  max-width: 52%;
+  text-align: right;
+}
+
+/* --- stats ---------------------------------------------------------- */
+
+.v4-stats {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-stat {
+  background: var(--v4-surface-raised);
+  border: 1px solid var(--v4-border);
+  border-radius: 12px;
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  position: relative;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+/* A thin accent edge -- the mini-card reads as its own object at a glance,
+ * not just a row of numbers. */
+.v4-stat::before {
+  background: linear-gradient(180deg, var(--v4-accent), var(--v4-accent-violet));
+  border-radius: 12px 0 0 12px;
+  bottom: 0;
+  content: '';
+  left: 0;
+  opacity: 0.85;
+  position: absolute;
+  top: 0;
+  width: 3px;
+}
+
+.v4-stat:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--v4-border-strong);
+  transform: translateY(-1px);
+}
+
+.v4-stat__label {
+  color: var(--v4-muted);
+  font-size: 0.85rem;
+}
+
+/* A key number -- one of the few things earning its own glow, alongside the
+ * sidebar's active item and the brief/recommendation surfaces. */
+.v4-stat__value {
+  color: #ffffff;
+  font-size: 1.8rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-shadow: 0 0 26px rgba(111, 139, 255, 0.5);
+}
+
+.v4-stat__delta {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.v4-stat__delta-icon {
+  flex-shrink: 0;
+  height: 0.8rem;
+  width: 0.8rem;
+}
+
+.v4-stat__delta--up { color: var(--v4-ok); }
+.v4-stat__delta--down { color: var(--v4-danger); }
+.v4-stat__delta--flat { color: var(--v4-muted); }
+
+/* Part of the same "key numbers get a glow" allowance as .v4-stat__value --
+ * the KPI mini-card's own trend line, not a general decorative effect. */
+.v4-sparkline {
+  color: var(--v4-accent);
+  display: block;
+  filter: drop-shadow(0 0 5px rgba(111, 139, 255, 0.55));
+  height: 1.6rem;
+  width: 100%;
+}
+
+/* --- lists ---------------------------------------------------------- */
+
+.v4-list {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-row {
+  align-items: center;
+  background: var(--v4-surface-raised);
+  border: 1px solid var(--v4-border);
+  border-radius: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.v4-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--v4-border-strong);
+}
+
+.v4-row__title { font-weight: 550; }
+
+.v4-row__meta {
+  color: var(--v4-muted);
+  font-size: 0.875rem;
+}
+
+.v4-row__spacer { margin-left: auto; }
+
+/* 'critical'/'warning' are alerts_core's own severities (AlertKind), next
+ * to 'high'/'medium' from the action-lifecycle risk taxonomy -- two
+ * closed sets that happen to share this row styling, not one. */
+.v4-row[data-severity='high'],
+.v4-row[data-severity='critical'],
+.v4-row[data-risk='high'] {
+  border-color: rgba(240, 85, 109, 0.45);
+}
+
+.v4-row[data-severity='medium'],
+.v4-row[data-severity='warning'] {
+  border-color: rgba(240, 165, 60, 0.45);
+}
+
+/* --- right rail: bigger rows, a large severity glyph, a colored left edge -- */
+
+/* Unlike the bottom row, these must never hide content behind an internal
+ * scrollbar -- every waiting decision and every risk alert has to actually
+ * be readable. So: no fixed height, no clipping. Compact padding/gaps keep
+ * two items comfortably inside the brief's own height in the common case;
+ * if a real workload needs more room than that, the page scrolls -- an
+ * honest trade the bottom row's bounded KPI/Evidence/Audit cards don't need
+ * to make, since summaries there are inherently capped in size. */
+.v4-today__side .v4-card {
+  gap: 0.65rem;
+  padding: 0.95rem 1rem;
+}
+
+.v4-today__side .v4-list { gap: 0.5rem; }
+.v4-today__side .v4-card__header { padding-bottom: 0.5rem; }
+.v4-today__side .v4-decisions { gap: 0.4rem; margin-top: 0.1rem; }
+
+.v4-row--attention,
+.v4-row--alert {
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.v4-severity-icon {
+  flex-shrink: 0;
+  height: 1.3rem;
+  margin-top: 0.05rem;
+  width: 1.3rem;
+}
+
+.v4-severity-icon--danger { color: var(--v4-danger); }
+.v4-severity-icon--warn { color: var(--v4-warn); }
+.v4-severity-icon--neutral { color: var(--v4-muted); }
+
+/* A visible colored left edge, on top of the existing all-round border tint
+ * above -- the severity reads before the text does. */
+.v4-row--alert {
+  border-left-width: 3px;
+  padding-left: calc(0.75rem - 2px);
+  padding-right: 4.2rem;
+  position: relative;
+}
+
+.v4-row--alert[data-severity='critical'],
+.v4-row--alert[data-severity='high'] {
+  border-left-color: var(--v4-danger);
+}
+
+.v4-row--alert[data-severity='warning'],
+.v4-row--alert[data-severity='medium'] {
+  border-left-color: var(--v4-warn);
+}
+
+/* The alert's delivery cadence, pinned to the top-right corner -- the same
+ * field Approvals.jsx already surfaces for this alert shape (not a
+ * fabricated timestamp), placed the way the reference puts a small badge at
+ * the right of a risk row. Absolutely positioned rather than inline so it
+ * can never wrap onto its own line and push the row wider. */
+.v4-row__delivery {
+  color: var(--v4-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  position: absolute;
+  right: 0.75rem;
+  text-transform: uppercase;
+  top: 0.6rem;
+}
+
+/* --- evidence / audit: icon + badge treatment, not bare text lines ------- */
+
+.v4-row--evidence { align-items: center; }
+
+/* A small colored source badge, not a bare glyph -- reads as "this came
+ * from somewhere specific", matching the evidence chips already used
+ * elsewhere on the page. */
+.v4-row--evidence .v4-card__title-icon {
+  background: rgba(95, 209, 197, 0.14);
+  border-radius: 8px;
+  color: #5fd1c5;
+  height: 1.6rem;
+  padding: 0.3rem;
+  width: 1.6rem;
+}
+
+/* A connecting rail behind the dots, not just isolated markers -- audit is
+ * a sequence of events and should read as one continuous timeline. The line
+ * sits behind each row's own (near-opaque) background, so it only shows
+ * through the gaps between entries. */
+.v4-list--timeline {
+  position: relative;
+}
+
+.v4-list--timeline::before {
+  background: var(--v4-border);
+  bottom: 0.2rem;
+  content: '';
+  left: 1.1rem;
+  position: absolute;
+  top: 0.2rem;
+  width: 1px;
+}
+
+/* A small timeline marker per entry -- audit is a sequence of events, and
+ * should read as one, even without a connecting rail through bordered cards. */
+.v4-row--audit {
+  padding-left: 1.9rem;
+  position: relative;
+}
+
+.v4-row--audit::before {
+  background: var(--v4-accent);
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px var(--v4-accent-soft);
+  content: '';
+  height: 0.5rem;
+  left: 0.85rem;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.5rem;
+}
+
+.v4-row--audit .v4-row__title {
+  background: rgba(111, 139, 255, 0.12);
+  border: 1px solid var(--v4-border);
+  border-radius: 6px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.1rem 0.45rem;
+}
+
+/* --- decisions ------------------------------------------------------- */
+
+.v4-decisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.v4-decision {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--v4-border-strong);
+  border-radius: 9px;
+  color: var(--v4-text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.88rem;
+  gap: 0.28rem;
+  padding: 0.4rem 0.55rem;
+  transition: background 160ms ease, border-color 160ms ease;
+  white-space: nowrap;
+}
+
+.v4-decision__icon {
+  flex-shrink: 0;
+  height: 0.8rem;
+  width: 0.8rem;
+}
+
+.v4-decision--approve { border-color: rgba(62, 207, 142, 0.62); color: var(--v4-ok); }
+.v4-decision--revise { border-color: rgba(240, 165, 60, 0.62); color: var(--v4-warn); }
+.v4-decision--reject { border-color: rgba(240, 85, 109, 0.62); color: var(--v4-danger); }
+
+.v4-decision:disabled {
+  color: var(--v4-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.v4-nav__item:focus-visible,
+.v4-decision:focus-visible,
+.v4-switcher:focus-visible,
+.v4-thread__input:focus-visible,
+.v4-thread__send:focus-visible {
+  outline: 2px solid var(--v4-accent);
+  outline-offset: 2px;
+}
+
+/* --- thread ---------------------------------------------------------- */
+
+.v4-thread {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.v4-thread__log {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.v4-message {
+  border: 1px solid var(--v4-border);
+  border-radius: 12px;
+  max-width: min(46rem, 90%);
+  padding: 0.55rem 0.8rem;
+}
+
+/* Reset the UA default <p> margin -- left unset, two stacked paragraphs
+ * (text + meta) padded a message bubble to roughly double its needed
+ * height, the single biggest source of wasted vertical space on this page. */
+.v4-message p {
+  margin: 0;
+}
+
+.v4-message p + p {
+  margin-top: 0.3rem;
+}
+
+.v4-message[data-author='user'] {
+  background: var(--v4-accent-soft);
+  justify-self: end;
+}
+
+.v4-message[data-author='orchestrator'] {
+  background: var(--v4-surface-raised);
+}
+
+.v4-message__meta {
+  color: var(--v4-muted);
+  font-size: 0.85rem;
+}
+
+.v4-thread__composer {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.v4-thread__input {
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: 10px;
+  color: var(--v4-text);
+  flex: 1;
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+}
+
+.v4-thread__input::placeholder {
+  color: color-mix(in srgb, var(--v4-muted) 78%, transparent);
+}
+
+/* :focus-visible, not :focus -- a mouse click into these fields must not
+ * lose its browser-default indicator to a fainter custom ring; only actual
+ * keyboard focus gets the accent border, the outline above and this
+ * box-shadow together. */
+.v4-thread__input:focus-visible,
+.v4-switcher:focus-visible {
+  border-color: var(--v4-accent);
+  box-shadow: var(--v4-focus);
+}
+
+.v4-thread__send {
+  background: var(--v4-accent);
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.5rem 1.05rem;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.v4-thread__send:not(:disabled):hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.v4-thread__send:disabled { background: var(--v4-surface); color: var(--v4-muted); cursor: not-allowed; }
+
+/* --- orchestrator brief (Today) ---------------------------------------- */
+
+.v4-brief {
+  gap: 0.9rem;
+  padding: 1.05rem;
+  /* The central, dominant block -- a strong ambient cobalt/violet halo, one
+   * of only a handful of elements this palette lets glow at all. */
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 40px 96px -18px rgba(111, 139, 255, 0.54), 0 0 140px -22px rgba(155, 107,
+        255, 0.42);
+}
+
+.v4-brief__header {
+  align-items: center;
+  display: flex;
+  gap: 0.9rem;
+}
+
+/* Same gradient/glow language as .v4-brand__mark -- one visual vocabulary
+ * for "this is the orchestrator speaking", not a second icon system. */
+.v4-orchestrator-avatar {
+  background: linear-gradient(135deg, #89a1ff 0%, var(--v4-accent) 42%, #a06bfd 100%);
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--v4-border-strong), 0 14px 36px rgba(130, 120, 253, 0.46);
+  flex-shrink: 0;
+  height: 3.1rem;
+  width: 3.1rem;
+}
+
+.v4-brief__title {
+  align-items: center;
+  display: flex;
+  font-size: 1.55rem;
+  font-weight: 700;
+  gap: 0.7rem;
+  margin: 0 0 0.25rem;
+}
+
+.v4-brief__subtitle {
+  color: var(--v4-muted);
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+/* Online reads as a healthy signal (green); anything else stays neutral --
+ * an outage is not "high risk" in the reject/danger sense this palette
+ * reserves red for, so it must not borrow that color. */
+.v4-status-badge {
+  align-items: center;
+  color: var(--v4-muted);
+  display: inline-flex;
+  font-size: 0.85rem;
+  gap: 0.3rem;
+}
+
+.v4-status-badge--online { color: var(--v4-ok); }
+
+/* --- recommendation --------------------------------------------------- */
+
+.v4-recommendation {
+  background: var(--v4-surface-raised);
+  border: 1px solid var(--v4-border-strong);
+  border-radius: 12px;
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  position: relative;
+  /* A distinct raised surface, one visual step above the brief card around
+   * it -- its own glow, not just a border, so the eye reads it as the page's
+   * single most important object. */
+  box-shadow: 0 26px 64px -16px rgba(111, 139, 255, 0.52), 0 0 60px -14px rgba(155, 107, 255, 0.38);
+}
+
+.v4-recommendation::before {
+  background: linear-gradient(90deg, rgba(111, 139, 255, 0.78), rgba(155, 107, 255, 0.55) 70%, transparent);
+  border-radius: 12px 12px 0 0;
+  content: '';
+  height: 2px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.v4-recommendation__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.v4-recommendation__confidence {
+  align-items: center;
+  display: grid;
+  flex-shrink: 0;
+  gap: 0.2rem;
+  justify-items: center;
+  text-align: center;
+}
+
+/* Confidence is neither a health nor a risk signal, so the ring stays in
+ * the neutral accent -- never green/amber/red, which this palette reserves
+ * for healthy-or-approve, caution-or-edit and reject-or-high-risk only. */
+.v4-gauge {
+  filter: drop-shadow(0 0 10px rgba(111, 139, 255, 0.4));
+  height: 4rem;
+  width: 4rem;
+}
+
+.v4-gauge__track {
+  fill: none;
+  stroke: var(--v4-border);
+  stroke-width: 3;
+}
+
+.v4-gauge__value {
+  fill: none;
+  stroke: var(--v4-accent);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.v4-gauge__text {
+  fill: var(--v4-text);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+/* The single largest headline on the page -- the recommendation is the
+ * thing the whole screen exists to surface. */
+.v4-recommendation__headline {
+  font-size: 2.1rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.16;
+  margin: 0;
+}
+
+/* Wide, equal-width, bold -- the central recommendation's own three
+ * decisions read as the page's primary call to action. Scoped to this one
+ * card rather than every `.v4-decisions` row (e.g. the compact per-item
+ * rows in the side column, or Approvals' list), which must stay compact. */
+.v4-recommendation .v4-decisions {
+  gap: 0.75rem;
+  margin-top: 0.1rem;
+}
+
+.v4-recommendation .v4-decision {
+  border-radius: 10px;
+  border-width: 1.5px;
+  flex: 1;
+  font-size: 1.02rem;
+  font-weight: 650;
+  padding: 0.75rem 1.2rem;
+}
+
+.v4-recommendation__facets {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Four distinct blocks, not one wrapped list with faint dividers -- each
+ * facet is its own small raised surface so "Почему / Эффект / Стоимость /
+ * Риск" reads at a glance as four separate answers, not one paragraph. */
+.v4-facet {
+  background: rgba(15, 24, 56, 0.55);
+  border: 1px solid rgba(131, 156, 255, 0.16);
+  border-radius: 10px;
+  padding: 0.7rem 0.75rem;
+}
+
+.v4-facet__label {
+  align-items: center;
+  color: var(--v4-muted);
+  display: flex;
+  font-size: 0.85rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  letter-spacing: 0.02em;
+  margin: 0 0 0.3rem;
+  text-transform: uppercase;
+}
+
+.v4-facet__icon {
+  color: var(--v4-accent);
+  flex-shrink: 0;
+  height: 1rem;
+  width: 1rem;
+}
+
+.v4-facet ul {
+  display: grid;
+  gap: 0.2rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-evidence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v4-chip {
+  background: var(--v4-surface-raised);
+  border: 1px solid var(--v4-border);
+  border-radius: 9px;
+  font-size: 0.875rem;
+  padding: 0.3rem 0.6rem;
+}
+
+/* --- states ----------------------------------------------------------- */
+
+.v4-state {
+  border: 1px dashed var(--v4-border);
+  border-radius: var(--v4-radius);
+  display: grid;
+  gap: 0.4rem;
+  min-height: 4.2rem;
+  padding: 1rem;
+  padding-left: 2.85rem;
+  position: relative;
+}
+
+.v4-state::before {
+  align-items: center;
+  background: var(--v4-accent-soft);
+  border: 1px solid var(--v4-border-strong);
+  border-radius: 999px;
+  color: var(--v4-accent);
+  content: 'i';
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 700;
+  height: 1.35rem;
+  justify-content: center;
+  left: 1rem;
+  position: absolute;
+  top: 1rem;
+  width: 1.35rem;
+}
+
+/* Clean-ready (no test-only banner, no named uncertainty) is the only case
+ * that ever gets the success checkmark, and it gets no other `.v4-state`
+ * chrome at all -- children render exactly as they would unwrapped, with a
+ * small badge overlaid rather than a bordered/padded box, so a genuinely
+ * live read never grows a dashed border it never had before this rule
+ * existed. A ready render that carries named uncertainty keeps the neutral
+ * "i" icon from the base `.v4-state::before` rule above -- it must never
+ * show this checkmark next to its own uncertainty notice.
+ *
+ * `--quiet` shares the same zero-chrome reset for seeded-but-otherwise-fine
+ * data (states.jsx): unlike `--clean` it gets no icon at all, not even the
+ * neutral "i" -- the one honest "this screen is demo data" signal lives once
+ * in the context bar, not repeated per card. It must never grow the
+ * checkmark either: quiet means "nothing further to add here", not
+ * "verified". */
+.v4-state--clean,
+.v4-state--quiet {
+  border: none;
+  display: block;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.v4-state--quiet::before {
+  content: none;
+}
+
+.v4-state--clean::before {
+  align-items: center;
+  background: rgba(62, 207, 142, 0.16);
+  border: 1px solid rgba(62, 207, 142, 0.5);
+  border-radius: 999px;
+  color: var(--v4-ok);
+  content: '✓';
+  display: inline-flex;
+  font-size: 0.68rem;
+  font-weight: 700;
+  height: 1.1rem;
+  justify-content: center;
+  left: auto;
+  pointer-events: none;
+  position: absolute;
+  right: -0.3rem;
+  top: -0.3rem;
+  width: 1.1rem;
+  z-index: 1;
+}
+
+.v4-state[data-state='loading']::before {
+  content: '…';
+}
+
+.v4-state[data-state='unavailable']::before,
+.v4-state[data-state='error']::before {
+  background: rgba(240, 85, 109, 0.12);
+  border-color: rgba(240, 85, 109, 0.42);
+  color: var(--v4-danger);
+  content: '!';
+}
+
+.v4-state[data-state='partial']::before,
+.v4-state[data-state='stale']::before {
+  background: rgba(240, 165, 60, 0.12);
+  border-color: rgba(240, 165, 60, 0.42);
+  color: var(--v4-warn);
+  content: '!';
+}
+
+.v4-state--unavailable,
+.v4-state--error { border-color: rgba(240, 85, 109, 0.45); }
+
+.v4-state--partial,
+.v4-state--stale { border-color: rgba(240, 165, 60, 0.45); }
+
+.v4-state__label { font-weight: 550; margin: 0; }
+
+.v4-state__reason,
+.v4-empty {
+  color: var(--v4-muted);
+  margin: 0;
+}
+
+/* Seeded data must never be mistaken for a live result -- but a full-width
+ * amber block repeated in every single card reads as "the page is broken",
+ * not "some data is seeded". Compact inline pill instead of a block: still
+ * present, still amber, still says exactly what it says, just not the
+ * dominant visual element of every card. The context bar's single
+ * `.v4-pill--demo` (Shell.jsx) is the primary signal; this is the honest
+ * per-card confirmation for the cases that still need one (e.g. testOnly
+ * combined with real uncertainty), not a second competing banner. */
+.v4-state__test-only {
+  background: rgba(240, 165, 60, 0.14);
+  border-radius: 999px;
+  color: var(--v4-warn);
+  display: inline-flex;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin: 0;
+  padding: 0.15rem 0.55rem;
+  width: fit-content;
+}
+
+.v4-state__uncertainty {
+  color: var(--v4-warn);
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- tables ------------------------------------------------------------ */
+
+.v4-table-wrap { overflow-x: auto; }
+
+.v4-table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.v4-table th,
+.v4-table td {
+  border-bottom: 1px solid var(--v4-border);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.v4-table tbody tr:hover {
+  background: var(--v4-surface-raised);
+}
+
+.v4-table th { color: var(--v4-muted); font-size: 0.85rem; font-weight: 500; }
+
+/* --- capability -------------------------------------------------------- */
+
+.v4-capabilities li[data-maturity='unavailable'] .v4-capability__maturity { color: var(--v4-danger); }
+.v4-capabilities li[data-maturity='pending_external'] .v4-capability__maturity,
+.v4-capabilities li[data-maturity='partial'] .v4-capability__maturity,
+.v4-capabilities li[data-maturity='unknown'] .v4-capability__maturity { color: var(--v4-warn); }
+.v4-capabilities li[data-maturity='ready'] .v4-capability__maturity { color: var(--v4-ok); }
+
+/* --- narrow screens ----------------------------------------------------- */
+
+@media (max-width: 60rem) {
+  .v4-app { grid-template-columns: minmax(0, 1fr); }
+
+  .v4-sidebar {
+    background: rgba(8, 11, 22, 0.9);
+    border-bottom: 1px solid var(--v4-border);
+    border-right: none;
+    height: auto;
+    position: static;
+  }
+
+  .v4-context-strip {
+    height: auto;
+    padding: 0.75rem clamp(1rem, 3vw, 1.75rem);
+    position: static;
+  }
+
+  .v4-nav {
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+  }
+
+  .v4-nav__item { white-space: nowrap; }
+
+  .v4-today {
+    grid-template-areas: 'brief' 'side' 'bottom';
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v4-today__bottom {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  }
+
+  .v4-today__bottom .v4-card {
+    height: auto;
+    max-height: 20rem;
+  }
+}
+
+@media (max-width: 36rem) {
+  .v4-sidebar { padding: 0.9rem 0.65rem; }
+  .v4-brand { padding: 0 0.35rem; }
+  .v4-main { padding: 0.85rem; }
+  .v4-page-header { align-items: flex-start; flex-direction: column; min-height: 0; }
+  .v4-page-header__section-count { align-self: flex-start; }
+  .v4-context-strip { align-items: stretch; gap: 0.75rem; }
+  .v4-context-field { flex: 1 1 9rem; }
+  .v4-switcher { max-width: none; width: 100%; }
+  .v4-settings-button { margin-left: 0; width: 100%; }
+  .v4-thread__composer { align-items: stretch; flex-direction: column; }
+  .v4-thread__send { width: 100%; }
+  .v4-card__hint { max-width: 100%; text-align: left; }
+  .v4-today__bottom { grid-template-columns: minmax(0, 1fr); }
+  .v4-recommendation__header { align-items: center; }
+  .v4-recommendation__facets { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v4-app *,
+  .v4-app *::before,
+  .v4-app *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .v4-app {
+    --v4-border: rgba(150, 170, 255, 0.45);
+    --v4-muted: #c3ccd9;
+    /* well above the ~22% default -- a focus ring is a state indicator,
+     * not decoration, and must hold up under an explicit contrast request. */
+    --v4-focus: 0 0 0 3px rgba(107, 138, 253, 0.75);
+  }
+
+  .v4-state::before,
+  .v4-state--clean::before {
+    border-width: 2px;
+  }
+
+  .v4-state--clean::before {
+    background: rgba(62, 207, 142, 0.35);
+    border-color: var(--v4-ok);
+  }
+
+  .v4-state[data-state='unavailable']::before,
+  .v4-state[data-state='error']::before {
+    background: rgba(240, 85, 109, 0.35);
+    border-color: var(--v4-danger);
+  }
+
+  .v4-state[data-state='partial']::before,
+  .v4-state[data-state='stale']::before {
+    background: rgba(240, 165, 60, 0.35);
+    border-color: var(--v4-warn);
+  }
+}
