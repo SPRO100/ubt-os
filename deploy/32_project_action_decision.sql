@@ -60,10 +60,10 @@ DECLARE
     selected_action action_proposals%ROWTYPE;
     existing_approval approvals%ROWTYPE;
     selected_role TEXT;
-    decision_value TEXT := CASE lower(btrim(p_decision))
+    decision_value TEXT := (CASE lower(btrim(p_decision))
         WHEN 'revised' THEN 'revise'
         ELSE lower(btrim(p_decision))
-    END;
+    END);
     reason_value TEXT := btrim(p_reason);
     final_status TEXT;
     approval_decision TEXT;
@@ -140,10 +140,10 @@ BEGIN
      FOR UPDATE;
     IF FOUND THEN
         IF existing_approval.action_proposal_id <> p_action_id
-           OR existing_approval.decision <> CASE
+           OR existing_approval.decision <> (CASE
                 WHEN decision_value = 'revise' THEN 'revised'
                 ELSE decision_value
-              END
+              END)
            OR existing_approval.reason <> reason_value
            OR existing_approval.decided_by_auth_user_id <> p_auth_user_id THEN
             RETURN QUERY SELECT
@@ -244,7 +244,7 @@ BEGIN
         p_action_id, p_workspace_id, p_project_id, final_status,
         'needs_approval'::TEXT, p_auth_user_id, decision_time, reason_value,
         FALSE, NULL::TEXT, NULL::TEXT;
-END
+END;
 $function$;
 
 REVOKE ALL ON FUNCTION decide_project_scoped_action_v1(

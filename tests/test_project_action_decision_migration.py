@@ -31,6 +31,9 @@ def test_migration_is_additive_guarded_and_never_enqueues() -> None:
     assert "decision_idempotency_conflict" in function
     assert "action_status_changed" in function
     assert "WHEN 'revised' THEN 'revise'" in function
+    assert "decision_value TEXT := (CASE" in function
+    assert "existing_approval.decision <> (CASE" in function
+    assert "END;\n$function$;" in function
 
 
 def test_rollback_refuses_revision_data_before_constraint_restore() -> None:
