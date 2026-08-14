@@ -1,7 +1,7 @@
 # Final Repository Release Candidate Report
 
-Дата: 2026-08-12  
-Ветка: `codex/repository-first-core`  
+Дата: 2026-08-12
+Ветка: `codex/repository-first-core`
 Статус: repository-only checkpoint; production readiness: **NO-GO**
 
 ## Release candidate

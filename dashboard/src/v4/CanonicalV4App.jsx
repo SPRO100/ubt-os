@@ -57,8 +57,8 @@ export default function CanonicalV4App({
   // One honest, compact signal for the whole screen instead of a large
   // per-card banner repeated everywhere: true only when an envelope actually
   // present right now carries isTestOnly=true. Production never sets this --
-  // testOnlyFixtures.js is never imported by V4Root.jsx -- so this is always
-  // false outside a test/preview render.
+  // The seeded fixture module is never imported by the production root -- so
+  // this is always false outside a test/preview render.
   const demoData = Object.values(data).some(value => value && typeof value === 'object' && value.isTestOnly === true)
 
   return (
