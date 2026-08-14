@@ -16,10 +16,12 @@ export PGPORT="${CI_POSTGRES_PORT}"
 dropdb --if-exists --force "${database}"
 createdb "${database}"
 
+database_url="postgresql:///${database}?host=${CI_POSTGRES_SOCKET}&port=${CI_POSTGRES_PORT}"
+echo "::add-mask::${database_url}"
+
 {
   printf 'CI_TEST_DATABASE=%s\n' "${database}"
-  printf 'RLS_TEST_DATABASE_URL=postgresql:///%s?host=%s&port=%s\n' \
-    "${database}" "${CI_POSTGRES_SOCKET}" "${CI_POSTGRES_PORT}"
+  printf 'RLS_TEST_DATABASE_URL=%s\n' "${database_url}"
 } >>"${GITHUB_ENV}"
 
 echo "Disposable PostgreSQL database prepared."

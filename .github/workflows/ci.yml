@@ -71,7 +71,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
 
       - name: Verify isolated unprivileged runner
         run: bash scripts/verify-self-hosted-ci-isolation.sh
@@ -163,8 +162,7 @@ jobs:
 
       - name: Verify isolated unprivileged runner
         if: ${{ vars.UBT_SELF_HOSTED_CI == 'true' }}
-        working-directory: ..
-        run: bash scripts/verify-self-hosted-ci-isolation.sh
+        run: bash ../scripts/verify-self-hosted-ci-isolation.sh
 
       - uses: actions/setup-node@v4
         with:
