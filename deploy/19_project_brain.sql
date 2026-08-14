@@ -1667,6 +1667,20 @@ BEGIN
             experiment_learning_events TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT EXECUTE ON FUNCTION assert_workspace_read_access_v4(UUID, UUID) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_knowledge_item_v4(UUID, UUID, UUID, UUID, UUID, JSONB) TO service_role;
+        GRANT EXECUTE ON FUNCTION verify_knowledge_item_v4(UUID, UUID, UUID, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION search_project_knowledge_v4(UUID, UUID, UUID, TEXT, BOOLEAN, INTEGER) TO service_role;
+        GRANT EXECUTE ON FUNCTION bootstrap_project_brain_v4(UUID, UUID, UUID, UUID) TO service_role;
+        GRANT EXECUTE ON FUNCTION upsert_learning_settings_v4(UUID, UUID, JSONB) TO service_role;
+        GRANT EXECUTE ON FUNCTION seed_research_queue_v4(UUID) TO service_role;
+        GRANT EXECUTE ON FUNCTION schedule_learning_run_v4(UUID, UUID, UUID, UUID, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION schedule_due_learning_runs_v4(TIMESTAMPTZ, INTEGER) TO service_role;
+        GRANT EXECUTE ON FUNCTION claim_project_brain_job_v4(TEXT, INTEGER) TO service_role;
+        GRANT EXECUTE ON FUNCTION start_learning_run_v4(UUID, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION finish_research_item_v4(UUID, UUID, TEXT, BIGINT, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION finish_learning_run_v4(UUID, TEXT, INTEGER, INTEGER, JSONB, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_experiment_learning_v4(UUID, UUID, UUID, UUID, UUID, UUID, JSONB) TO service_role;
         GRANT ALL ON workspace_learning_settings, knowledge_sources,
             knowledge_items, knowledge_relations, knowledge_conflicts,
             knowledge_snapshots, learning_runs, research_queue,

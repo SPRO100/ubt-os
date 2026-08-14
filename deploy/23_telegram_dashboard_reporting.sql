@@ -2423,6 +2423,8 @@ BEGIN
             TO service_role;
         GRANT EXECUTE ON FUNCTION prevent_phase8_interaction_mutation()
             TO service_role;
+        GRANT EXECUTE ON FUNCTION prevent_phase8_interaction_mutation()
+            TO service_role;
         FOREACH function_signature IN ARRAY ARRAY[
             'resolve_telegram_identity_v8(BIGINT)',
             'get_telegram_context_v8(BIGINT)',
@@ -2444,6 +2446,7 @@ BEGIN
             'get_today_v8(UUID,UUID)',
             'get_project_360_v8(UUID,UUID,UUID)'
         ] LOOP
+            EXECUTE 'GRANT EXECUTE ON FUNCTION ' || function_signature || ' TO service_role';
             EXECUTE 'GRANT EXECUTE ON FUNCTION ' || function_signature
                 || ' TO service_role';
         END LOOP;

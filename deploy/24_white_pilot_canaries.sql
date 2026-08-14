@@ -1142,6 +1142,24 @@ BEGIN
             white_pilot_canary_runs TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT EXECUTE ON FUNCTION assert_white_pilot_manager_v9(UUID, UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION configure_white_pilot_v9(
+            UUID, UUID, UUID, UUID, INTEGER, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION ingest_white_pilot_lead_v9(
+            UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_backup_restore_rehearsal_v9(
+            UUID, UUID, UUID, TEXT, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION enhance_white_pilot_report_v9(UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION evaluate_white_pilot_v9(
+            UUID, UUID, UUID, UUID, TEXT
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION get_white_pilot_program_gate_v9(UUID, UUID)
+            TO service_role;
         GRANT ALL ON white_pilot_profiles, backup_restore_rehearsals,
             white_pilot_canary_runs TO service_role;
         GRANT EXECUTE ON FUNCTION configure_white_pilot_v9(

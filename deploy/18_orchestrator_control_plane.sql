@@ -620,6 +620,15 @@ BEGIN
             orchestrator_control_state TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT EXECUTE ON FUNCTION create_conversation_thread_v3(UUID, UUID, UUID, TEXT, TEXT, UUID) TO service_role;
+        GRANT EXECUTE ON FUNCTION append_conversation_message_v3(UUID, UUID, UUID, TEXT, TEXT, UUID) TO service_role;
+        GRANT EXECUTE ON FUNCTION enqueue_action_job_v3(action_proposals, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION propose_action_v3(UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, INTEGER, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION decide_action_v3(UUID, UUID, UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION set_orchestrator_pause_v3(UUID, UUID, BOOLEAN, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION claim_orchestrator_action_v3(TEXT, INTEGER) TO service_role;
+        GRANT EXECUTE ON FUNCTION start_action_execution_v3(UUID, UUID, UUID, TEXT) TO service_role;
+        GRANT EXECUTE ON FUNCTION finish_action_execution_v3(UUID, UUID, TEXT, JSONB, TEXT) TO service_role;
         GRANT SELECT, INSERT, UPDATE ON conversation_threads,
             conversation_messages, action_proposals, action_executions,
             orchestrator_control_state TO service_role;

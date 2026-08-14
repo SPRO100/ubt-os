@@ -1564,6 +1564,30 @@ BEGIN
         TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT EXECUTE ON FUNCTION enforce_tracking_domain_group_v10()
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION assert_expansion_manager_v10(UUID, UUID, BOOLEAN)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION manage_workspace_member_v10(
+            UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION configure_workspace_platform_v10(
+            UUID, UUID, TEXT, INTEGER, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION configure_domain_group_v10(
+            UUID, UUID, UUID, INTEGER, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION configure_risk_profile_v10(
+            UUID, UUID, UUID, INTEGER, TEXT, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_usage_event_v10(
+            UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION evaluate_saas_hardening_v10(
+            UUID, UUID, UUID, TEXT
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION get_expansion_overview_v10(UUID, UUID)
+            TO service_role;
         GRANT ALL ON
             platform_capability_catalog,
             workspace_platform_profiles,
