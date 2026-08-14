@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -108,10 +109,23 @@ class DashboardUser(ApiModel):
     email: str = Field(min_length=3, max_length=254)
 
 
+class ActiveContext(ApiModel):
+    """The one unambiguous workspace/project the dashboard may default into.
+
+    Only present when the caller has exactly one active workspace membership
+    and that workspace has exactly one active project. A tie or an empty
+    result is never guessed at -- see `DashboardSessionResponse.active_context`.
+    """
+
+    workspace_id: UUID
+    project_id: UUID
+
+
 class DashboardSessionResponse(ApiModel):
     authenticated: Literal[True] = True
     user: DashboardUser
     expires_in: int | None = Field(default=None, gt=0)
+    active_context: ActiveContext | None = None
 
 
 class DashboardAction(StrEnum):

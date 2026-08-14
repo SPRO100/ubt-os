@@ -420,6 +420,14 @@ class DomainMutationResponse(DomainModel):
     version: int | None = Field(default=None, ge=1)
 
 
+class ProjectActivateResponse(DomainModel):
+    project_id: UUID
+    workspace_id: UUID
+    previous_status: Literal["draft", "active"]
+    project_status: Literal["active"]
+    replayed: bool = False
+
+
 class WorkspaceResponse(DomainModel):
     id: UUID
     slug: Slug

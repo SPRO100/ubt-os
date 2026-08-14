@@ -118,6 +118,18 @@ class FakeDomainStore:
         self.calls.append(("create_project", kwargs))
         return {"id": str(kwargs["project_id"])}
 
+    async def activate_project(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("activate_project", kwargs))
+        if getattr(self, "activate_error", None) is not None:
+            raise self.activate_error
+        return {
+            "project_id": str(kwargs["project_id"]),
+            "workspace_id": str(kwargs["workspace_id"]),
+            "previous_status": "draft",
+            "project_status": "active",
+            "replayed": False,
+        }
+
     async def create_row(
         self,
         *,
@@ -325,6 +337,71 @@ def test_create_workspace_project_market_campaign_source_offer_and_policy():
         for outcome in ("requested", "succeeded")
     ]
     assert all(event.event_type.startswith("domain.") for event in audit.events)
+
+
+def test_activate_project_is_owner_only_idempotent_and_typed():
+    project_id = "44444444-4444-4444-8444-444444444444"
+
+    owner_domain = FakeDomainStore(role="owner")
+    owner_client, owner_audit = _client(owner_domain)
+    with owner_client:
+        _authenticate(owner_client)
+        first = owner_client.post(
+            f"/api/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/activate",
+            headers=_headers("activate-1"),
+        )
+        replay = owner_client.post(
+            f"/api/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/activate",
+            headers=_headers("activate-1"),
+        )
+
+    assert first.status_code == 200, first.text
+    assert first.json() == {
+        "project_id": project_id,
+        "workspace_id": str(WORKSPACE_ID),
+        "previous_status": "draft",
+        "project_status": "active",
+        "replayed": False,
+    }
+    assert replay.json() == first.json()
+    assert len(
+        [name for name, _kwargs in owner_domain.calls if name == "activate_project"]
+    ) == 1
+    assert [event.outcome for event in owner_audit.events] == [
+        "requested",
+        "succeeded",
+        "succeeded",
+    ]
+
+    admin_domain = FakeDomainStore(role="admin")
+    admin_client, _admin_audit = _client(admin_domain)
+    with admin_client:
+        _authenticate(admin_client)
+        denied = admin_client.post(
+            f"/api/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/activate",
+            headers=_headers("activate-2"),
+        )
+
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "owner_required"
+    assert not any(name == "activate_project" for name, _kwargs in admin_domain.calls)
+
+    rejecting_domain = FakeDomainStore(role="owner")
+    rejecting_domain.activate_error = ApiProblem(
+        409,
+        "project_activation_invalid_state",
+        "Only a draft project can be activated through this transition",
+    )
+    rejecting_client, _rejecting_audit = _client(rejecting_domain)
+    with rejecting_client:
+        _authenticate(rejecting_client)
+        rejected = rejecting_client.post(
+            f"/api/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/activate",
+            headers=_headers("activate-3"),
+        )
+
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "project_activation_invalid_state"
 
 
 def test_domain_api_is_flagged_session_bound_and_workspace_isolated():

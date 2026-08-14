@@ -408,19 +408,24 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
 
   const scope = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
-    const user = session.data.user || session.data
-    // Both identifiers must come from the server. Guessing either one would
-    // read a project the operator was never scoped to.
-    if (!user.workspace_id || !user.project_id) return null
-    return { workspaceId: user.workspace_id, projectId: user.project_id }
+    const activeContext = session.data.active_context
+    // Both identifiers must come from the server's own typed active_context.
+    // Guessing either one would read a project the operator was never scoped
+    // to; the server itself returns null rather than guess when the caller
+    // has no single unambiguous workspace/project.
+    if (!activeContext || !activeContext.workspace_id || !activeContext.project_id) return null
+    return { workspaceId: activeContext.workspace_id, projectId: activeContext.project_id }
   }, [session])
 
-  // Strategy Lab is not project-scoped: it only needs the workspace, which
-  // resolves before a project necessarily does.
+  // Strategy Lab is not project-scoped: it only needs the workspace. Reads
+  // the same server-resolved active_context as `scope` above, so today it
+  // only resolves alongside an unambiguous active project too -- see
+  // `_resolve_active_context` (ubt_os/api/routers/auth.py) for the exact
+  // one-workspace/one-active-project rule this depends on.
   const workspaceId = useMemo(() => {
     if (!session || session.state !== DataState.READY) return null
-    const user = session.data.user || session.data
-    return user.workspace_id || null
+    const activeContext = session.data.active_context
+    return (activeContext && activeContext.workspace_id) || null
   }, [session])
 
   // The caller's own workspace role (`owner`/`admin`/`editor`/`viewer`),

@@ -7,6 +7,20 @@
  */
 import { DataState, RUSSIAN_STATE_LABELS } from './contracts'
 
+// Reason codes the whole app can surface through the shared `Envelope`/
+// `StateBlock` machinery, translated to a short honest sentence. An unmapped
+// reason still renders as its raw code (see `reasonLabel` below) rather than
+// being guessed at -- this list only grows when a code is common enough to
+// need its own explanation everywhere it appears.
+const REASON_LABELS = Object.freeze({
+  no_active_workspace: 'Нет выбранного рабочего пространства',
+  no_active_project: 'Нет выбранного проекта',
+})
+
+function reasonLabel(reason) {
+  return REASON_LABELS[reason] || reason
+}
+
 export function StateBlock({ state, reason = null, uncertainty = [], testOnly = false, children = null }) {
   // "Clean" means genuinely live and unqualified -- no seeded-data banner, no
   // named uncertainty. Only this case may ever show a success indicator: a
@@ -54,7 +68,7 @@ export function StateBlock({ state, reason = null, uncertainty = [], testOnly = 
       </p>
       {reason ? (
         <p className="v4-state__reason" data-reason={reason}>
-          Причина: <code>{reason}</code>
+          Причина: {REASON_LABELS[reason] ? reasonLabel(reason) : <code>{reason}</code>}
         </p>
       ) : null}
       {uncertainty.length > 0 ? (
