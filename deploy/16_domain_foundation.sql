@@ -733,40 +733,9 @@ BEGIN
 END
 $function$;
 
-DO $function_owners$
-BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION current_auth_user_id() OWNER TO service_role;
-        ALTER FUNCTION is_active_workspace_member(UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION create_workspace_v2(UUID, UUID, TEXT, TEXT)
-            OWNER TO service_role;
-        ALTER FUNCTION create_project_v2(
-            UUID,
-            UUID,
-            UUID,
-            UUID,
-            UUID,
-            TEXT,
-            TEXT,
-            TEXT,
-            JSONB,
-            TEXT
-        )
-        OWNER TO service_role;
-        ALTER FUNCTION append_project_policy_v2(
-            UUID,
-            UUID,
-            UUID,
-            UUID,
-            JSONB,
-            TEXT,
-            BOOLEAN
-        )
-        OWNER TO service_role;
-    END IF;
-END
-$function_owners$;
+-- Managed Supabase retains the migration owner for SECURITY DEFINER
+-- functions; explicit REVOKE/GRANT and fixed search_path below preserve the
+-- intended execution boundary without ownership transfer.
 
 ALTER TABLE roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE roles FORCE ROW LEVEL SECURITY;
