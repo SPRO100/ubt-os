@@ -264,6 +264,30 @@ def test_media_operations_read_model_returns_empty_for_verified_empty_project() 
     assert response.json()["items"] == []
 
 
+def test_media_operations_read_answers_a_same_origin_read_with_no_origin_header() -> None:
+    """Same as the control-surfaces regression: a same-origin browser GET
+    often carries no `Origin` header, and the read must not depend on it.
+    """
+    client, _ = _client(media_store=MediaStore())
+    response = client.get(_path().rsplit("/media/", 1)[0] + "/media-operations")  # no Origin header
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "empty"
+
+
+def test_media_dispatch_still_requires_a_trusted_origin() -> None:
+    """Unlike the reads, dispatching a media operation is a CSRF-sensitive write."""
+    client, _ = _client()
+    response = client.post(
+        _path(),
+        headers={"Idempotency-Key": "media-key-no-origin"},  # no Origin header
+        json={"subproject_id": "sub", "text": "hello"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "untrusted_origin"
+
+
 def test_media_operations_read_model_returns_unavailable_on_registry_failure() -> None:
     class BrokenStore(MediaStore):
         async def list(self, **_: Any) -> list[dict[str, Any]]:

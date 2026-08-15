@@ -64,9 +64,7 @@ IdempotencyKey = Annotated[
     ),
 ]
 
-router = APIRouter(
-    dependencies=[Depends(require_content_v3_enabled), Depends(require_trusted_origin)]
-)
+router = APIRouter(dependencies=[Depends(require_content_v3_enabled)])
 _MEDIA_NAMESPACE = UUID("49fd1192-c6ea-4f89-a7d7-d3870b7f6c86")
 
 
@@ -313,7 +311,11 @@ async def get_media_operation(
     return _operation_item(row)
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/caption", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/caption",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def caption(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, request: Request,
                   key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
@@ -334,7 +336,11 @@ async def _caption_result(providers: MediaProviders, text: str, key: str, scope:
         raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "caption provider unavailable", retryable=True) from exc
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/tts", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/tts",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def tts(workspace_id: UUID, project_id: UUID, body: MediaTextRequest, request: Request,
               key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
@@ -355,7 +361,11 @@ async def _tts_result(providers: MediaProviders, text: str, key: str, scope: Med
         raise ContentProductionError(ContentErrorCode.PROVIDER_UNAVAILABLE, "tts provider unavailable", retryable=True) from exc
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/stock", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/video/stock",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def video_stock(workspace_id: UUID, project_id: UUID, body: VideoStockRequest, request: Request,
                       key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
@@ -395,7 +405,11 @@ def _artifact(source: SourceArtifactRequest, workspace_id: UUID, project_id: UUI
         raise ApiProblem(422, "invalid_artifact", "Media artifact is invalid") from None
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/uniqualize", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/video/uniqualize",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def video_uniqualize(workspace_id: UUID, project_id: UUID, body: UniqualizeRequest, request: Request,
                            key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
@@ -410,7 +424,11 @@ async def video_uniqualize(workspace_id: UUID, project_id: UUID, body: Uniqualiz
                            payload=body.model_dump(mode="json"), operation_name="video_uniqualize", operation=execute)
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/delete", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/video/delete",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def video_delete(workspace_id: UUID, project_id: UUID, body: StorageRefRequest, request: Request,
                        key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
@@ -423,7 +441,11 @@ async def video_delete(workspace_id: UUID, project_id: UUID, body: StorageRefReq
                            payload=body.model_dump(mode="json"), operation_name="video_delete", operation=execute)
 
 
-@router.post("/workspaces/{workspace_id}/projects/{project_id}/media/video/cleanup-expired", response_model=MediaDispatchResponse)
+@router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/media/video/cleanup-expired",
+    response_model=MediaDispatchResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def video_cleanup(workspace_id: UUID, project_id: UUID, body: CleanupRequest, request: Request,
                         key: IdempotencyKey, user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)]) -> MediaDispatchResponse:
     await _scope(request, user, workspace_id, project_id)
