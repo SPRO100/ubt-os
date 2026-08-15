@@ -7,6 +7,14 @@ from ubt_os.api.app import create_app
 from ubt_os.api.settings import GatewaySettings
 from ubt_os.core.failure_model import Capability, IntegrationMaturityRegistry, Maturity, MaturityEvidence
 from ubt_os.services.health import DependencyHealth
+from ubt_os.services.supabase_auth import AuthenticatedUser
+
+USER_ID = "8b58fd08-4b75-46b9-965d-c61c4c4dce8a"
+
+
+class _DashboardAuth:
+    async def get_user(self, _token: str) -> AuthenticatedUser:
+        return AuthenticatedUser(id=USER_ID, email="owner@example.com")
 
 
 def _settings() -> GatewaySettings:
@@ -86,6 +94,40 @@ def test_the_read_is_protected() -> None:
         response = client.get(URL)
 
     assert response.status_code in {401, 403}
+
+
+def test_the_dashboards_own_cookie_session_can_read_it_too() -> None:
+    """Same fix as /health/integrations: the browser never holds a Bearer
+    token, so before `require_authenticated_or_dashboard_session` a
+    signed-in owner's dashboard could never load this read either.
+    """
+    settings = GatewaySettings.from_env(
+        {
+            "SECURITY_STRICT_AUTH": "true",
+            "NEW_API_ENABLED": "true",
+            "AGENTS_API_TOKEN": "gateway-token",
+            "CORS_ALLOW_ORIGINS": "https://app.example.com",
+            "MAX_REQUEST_BODY_BYTES": "4096",
+            "LEGACY_API_BASE_URL": "http://legacy.internal:8080",
+            "DASHBOARD_BFF_ENABLED": "true",
+            "SUPABASE_URL": "https://project.supabase.co",
+            "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+            "SUPABASE_SERVICE_KEY": "service-role-test",
+            "DASHBOARD_ALLOWED_USER_IDS": USER_ID,
+        }
+    )
+    app = create_app(
+        settings,
+        dependency_checker=lambda: DependencyHealth(supabase="ok", redis="ok"),
+        dashboard_auth=_DashboardAuth(),
+    )
+    app.state.integration_maturity = IntegrationMaturityRegistry()
+    with TestClient(app) as client:
+        client.cookies.set("ubt_access", "access-token")
+        response = client.get(URL)
+
+    assert response.status_code == 200
+    assert response.json()["declared"] is False
 
 
 def _evidence() -> MaturityEvidence:

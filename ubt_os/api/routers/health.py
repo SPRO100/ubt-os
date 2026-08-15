@@ -16,6 +16,12 @@ from ubt_os.core.failure_model import IntegrationMaturityRegistry
 
 public_router = APIRouter()
 protected_router = APIRouter()
+# `/health/integrations` and `/health/capabilities` are the two health reads
+# the dashboard actually calls (canonicalClient.js) -- split from
+# `protected_router` so they can accept the dashboard's cookie session as
+# well as the legacy Bearer/HMAC path `/health/ready` keeps exclusively.
+# See `require_authenticated_or_dashboard_session` for why.
+dashboard_router = APIRouter()
 
 
 @public_router.get(
@@ -43,7 +49,7 @@ def ready(request: Request, response: Response) -> ReadinessResponse:
     )
 
 
-@protected_router.get(
+@dashboard_router.get(
     "/health/integrations",
     response_model=IntegrationMaturityResponse,
     summary="Declared integration maturity",
@@ -76,7 +82,7 @@ def integrations(request: Request) -> IntegrationMaturityResponse:
     )
 
 
-@protected_router.get(
+@dashboard_router.get(
     "/health/capabilities",
     response_model=CapabilityResponse,
     summary="Provider-neutral capability maturity",
