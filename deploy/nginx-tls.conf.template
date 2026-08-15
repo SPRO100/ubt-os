@@ -1,7 +1,7 @@
 # Production TLS edge for UBT OS.
 # The official nginx image substitutes only UBT_DOMAIN and TLS_HSTS_MAX_AGE.
 
-limit_req_zone $binary_remote_addr zone=api_general:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=api_general:10m rate=120r/m;
 limit_req_zone $binary_remote_addr zone=auth_login:10m rate=5r/m;
 
 server {
@@ -73,7 +73,7 @@ server {
     }
 
     location ^~ /api/v1/ {
-        limit_req zone=api_general burst=10 nodelay;
+        limit_req zone=api_general burst=40 nodelay;
 
         proxy_pass http://api:8081;
         proxy_set_header Host              $host;
@@ -97,7 +97,7 @@ server {
         allow 172.16.0.0/12;
         deny all;
 
-        limit_req zone=api_general burst=10 nodelay;
+        limit_req zone=api_general burst=40 nodelay;
         proxy_pass http://agents:8080;
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;
