@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "1.1",
+  "status": "OWNER_APPROVED",
+  "generatedFrom": {
+    "source": "owner-supplied UBT-OS-Codex-Package-v4.0.zip",
+    "packageSha256": "76e1f8a434168db244ad4c8f767f3cd216ce0a21685ca84269c442b5c16d9be3",
+    "inspectionDate": "2026-07-29"
+  },
+  "ownerApproval": {
+    "date": "2026-08-06",
+    "scope": "Dashboard V4 implementation authorized against both inventoried visual sources.",
+    "recordedFrom": "owner instruction in the Lean Core Mode working session",
+    "binariesStillUncommitted": true,
+    "note": "The raster sources are not present in this repository and were not available to the implementation. The recorded SHA-256 values remain the substitution gate: if a source is later added, its bytes must match or the inventory must be updated with explicit owner approval."
+  },
+  "unInventoriedInfluence": {
+    "reason": "Recorded so the inventory does not imply the V4 screens were built from the two approved sources. They were not: neither was available. A reviewer comparing the implementation against these hashes would otherwise draw the wrong conclusion about its provenance.",
+    "sourceSha256": "e375ad45",
+    "shaIsTruncated": true,
+    "describedAs": "A dashboard reference image supplied by the owner in the Lean Core Mode working session.",
+    "matchesAnInventoriedSource": false,
+    "approvedAsSubstitute": false,
+    "informedImplementation": true,
+    "consequence": "This is not an approved visual source and does not become one by appearing here. Adding it to `files` would be a substitution and needs explicit owner approval plus a gate update."
+  },
+  "rules": {
+    "binaryFilesCommitted": false,
+    "inventoryPresenceIsApproval": false,
+    "implementationBlockedUntilHashVerifiedAndOwnerApproved": true,
+    "silentReplacementProhibited": true,
+    "replacementRequiresOwnerApprovalAndInventoryUpdate": true
+  },
+  "files": [
+    {
+      "sourceName": "exec-a8788c18-f18e-4e40-999c-10c620240a2e.png",
+      "packagePath": "exec-a8788c18-f18e-4e40-999c-10c620240a2e.png",
+      "sha256": "41a7e9e53501e0c2f041af5cd0110e53c79685b3726c2093d0487b170b043078",
+      "sizeBytes": 1711584,
+      "mimeType": "image/png",
+      "type": "PNG raster image",
+      "width": 1568,
+      "height": 1003,
+      "purpose": "Primary UBT-OS Orchestrator-first desktop composition reference: navigation, active project context, recommendation, approvals, risk alerts, KPI, evidence and decision audit.",
+      "proposedDashboardScreen": "Orchestrator First / main Dashboard",
+      "source": "exact visual file in the owner-supplied package",
+      "availabilityStatus": "AVAILABLE_IN_SOURCE_PACKAGE_HASH_VERIFIED",
+      "ownerApprovalStatus": "APPROVED",
+      "ownerApprovalDate": "2026-08-06",
+      "replacementPolicy": "Silent replacement is prohibited. Any byte or filename change requires explicit owner approval, a new SHA-256 and an inventory update."
+    },
+    {
+      "sourceName": "73C3EA12-131D-435E-AFC8-22A9AE08EB2B.jpeg",
+      "packagePath": "73C3EA12-131D-435E-AFC8-22A9AE08EB2B.jpeg",
+      "sha256": "e7a32298a961387f3cd2bb51a11e1886b284a063aa1518dbad7fd9c9667e83fa",
+      "sizeBytes": 168299,
+      "mimeType": "image/jpeg",
+      "type": "JPEG raster image",
+      "width": 1024,
+      "height": 1536,
+      "purpose": "Secondary dark glassmorphism and card-system reference for personal overview, status, activity, shortcuts and compact responsive composition.",
+      "proposedDashboardScreen": "Personal Cabinet / visual language reference",
+      "source": "exact visual file in the owner-supplied package",
+      "availabilityStatus": "AVAILABLE_IN_SOURCE_PACKAGE_HASH_VERIFIED",
+      "ownerApprovalStatus": "APPROVED",
+      "ownerApprovalDate": "2026-08-06",
+      "replacementPolicy": "Silent replacement is prohibited. Any byte or filename change requires explicit owner approval, a new SHA-256 and an inventory update."
+    }
+  ]
+}

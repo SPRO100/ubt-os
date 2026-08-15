@@ -7,9 +7,11 @@ on:
 
 jobs:
   test:
+    name: test
+    if: ${{ vars.UBT_SELF_HOSTED_CI != 'true' }}
     runs-on: ubuntu-latest
     env:
-      RLS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ubt_test
+      RLS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ubt_test  # secret-scan: allow — throwaway credential for the ephemeral CI service below
     services:
       postgres:
         image: postgres:16-alpine
@@ -25,6 +27,15 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate exact integration diff whitespace
+        shell: bash
+        run: |
+          git fetch --no-tags origin codex/repository-first-core
+          integration_base="$(git merge-base HEAD origin/codex/repository-first-core)"
+          git diff --check "${integration_base}"..HEAD
 
       - uses: actions/setup-python@v5
         with:
@@ -49,10 +60,70 @@ jobs:
       - name: Validate production nginx TLS template
         run: bash scripts/test-nginx-config.sh
 
-  security:
-    runs-on: ubuntu-latest
+  test_self_hosted:
+    name: test
+    if: ${{ vars.UBT_SELF_HOSTED_CI == 'true' }}
+    runs-on: [self-hosted, linux, x64, ubt-ci]
+    env:
+      CI_POSTGRES_SOCKET: /srv/ubt-ci/postgres/socket
+      CI_POSTGRES_PORT: "55432"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify isolated unprivileged runner
+        run: bash scripts/verify-self-hosted-ci-isolation.sh
+
+      - name: Prepare disposable PostgreSQL database
+        run: bash scripts/prepare-self-hosted-ci-postgres.sh
+
+      - name: Validate exact integration diff whitespace
+        shell: bash
+        run: |
+          git fetch --no-tags origin codex/repository-first-core
+          integration_base="$(git merge-base HEAD origin/codex/repository-first-core)"
+          git diff --check "${integration_base}"..HEAD
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dev dependencies
+        run: pip install -r deploy/requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check ubt_os/
+
+      - name: Type check (mypy)
+        run: mypy ubt_os/ --ignore-missing-imports
+
+      - name: Unit tests
+        run: pytest tests/ -v --tb=short
+
+      - name: Validate Phase 1 security evidence
+        run: python -m ubt_os.cli.phase1_security_gate
+
+      - name: Validate production nginx TLS template
+        env:
+          UBT_NGINX_TEST_ENGINE: rootless
+        run: bash scripts/test-nginx-config.sh
+
+      - name: Remove disposable PostgreSQL database
+        if: ${{ always() }}
+        run: bash scripts/cleanup-self-hosted-ci-postgres.sh
+
+  security:
+    runs-on: ${{ vars.UBT_SELF_HOSTED_CI == 'true' && 'ubt-ci' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify isolated unprivileged runner
+        if: ${{ vars.UBT_SELF_HOSTED_CI == 'true' }}
+        run: bash scripts/verify-self-hosted-ci-isolation.sh
 
       - uses: actions/setup-python@v5
         with:
@@ -65,16 +136,35 @@ jobs:
       - name: Static security scan
         run: bandit -r ubt_os/ -ll -x ubt_os/utils/obsidian_cron.py
 
+      - name: Committed secret scan
+        run: python -m ubt_os.cli.secret_scan
+
       - name: Python dependency vulnerability scan
         run: pip-audit -r deploy/requirements.txt --progress-spinner off
 
+      - name: Lint Dockerfile (hadolint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/hadolint \
+            "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64"
+          echo "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507  /tmp/hadolint" | sha256sum -c -
+          chmod +x /tmp/hadolint
+          /tmp/hadolint --config .hadolint.yaml deploy/Dockerfile
+
   dashboard:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.UBT_SELF_HOSTED_CI == 'true' && 'ubt-ci' || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: dashboard
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify isolated unprivileged runner
+        if: ${{ vars.UBT_SELF_HOSTED_CI == 'true' }}
+        run: bash ../scripts/verify-self-hosted-ci-isolation.sh
 
       - uses: actions/setup-node@v4
         with:

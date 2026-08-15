@@ -5,6 +5,23 @@
 -- ============================================================
 
 -- ─────────────────────────────────────────
+-- 5. PROXIES — владелец: ACCOUNT_MANAGER
+-- ─────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS proxies (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    host        TEXT NOT NULL,
+    port        INT NOT NULL,
+    username    TEXT,
+    password    TEXT,
+    type        TEXT DEFAULT 'residential',
+    geo         TEXT,
+    is_active   BOOLEAN DEFAULT TRUE,
+    last_ping_ms INT,
+    last_checked_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ─────────────────────────────────────────
 -- 1. ACCOUNTS — владелец: ACCOUNT_MANAGER
 -- ─────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS accounts (
@@ -99,23 +116,6 @@ CREATE TABLE IF NOT EXISTS publications (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     owned_by_agent  TEXT NOT NULL DEFAULT 'PUBLISHING'
-);
-
--- ─────────────────────────────────────────
--- 5. PROXIES — владелец: ACCOUNT_MANAGER
--- ─────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS proxies (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    host        TEXT NOT NULL,
-    port        INT NOT NULL,
-    username    TEXT,
-    password    TEXT,
-    type        TEXT DEFAULT 'residential',
-    geo         TEXT,
-    is_active   BOOLEAN DEFAULT TRUE,
-    last_ping_ms INT,
-    last_checked_at TIMESTAMPTZ,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ─────────────────────────────────────────

@@ -157,7 +157,7 @@ class DomainStore:
     async def create_row(
         self,
         *,
-        table: Literal["markets", "sources", "offers", "campaigns"],
+        table: Literal["markets", "subprojects", "sources", "offers", "campaigns"],
         row: dict[str, Any],
         trace_id: str,
     ) -> None:
@@ -167,6 +167,88 @@ class DomainStore:
             trace_id=trace_id,
             ignore_duplicates=True,
             on_conflict="id",
+        )
+
+    async def require_project_scope(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        trace_id: str,
+    ) -> None:
+        rows = await self._data_client.rows(
+            "projects",
+            [
+                ("select", "id"),
+                ("id", f"eq.{project_id}"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("limit", "1"),
+            ],
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(
+                404,
+                "project_scope_not_found",
+                "Project is not in the requested workspace",
+            )
+
+    async def activate_project(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        auth_user_id: str,
+        trace_id: str,
+    ) -> dict[str, Any]:
+        rows = await self._data_client.call_rpc(
+            "activate_project_v1",
+            {
+                "p_workspace_id": str(workspace_id),
+                "p_project_id": str(project_id),
+                "p_auth_user_id": auth_user_id,
+            },
+            trace_id=trace_id,
+        )
+        if len(rows) != 1:
+            raise ApiProblem(
+                502,
+                "domain_invalid_response",
+                "Domain service returned an invalid response",
+            )
+        result = dict(rows[0])
+        error_code = result.pop("error_code", None)
+        error_message = result.pop("error_message", None)
+        if error_code:
+            status_by_code = {
+                "project_not_found": 404,
+                "workspace_role_forbidden": 403,
+                "project_activation_owner_required": 403,
+                "project_activation_invalid_state": 409,
+            }
+            raise ApiProblem(
+                status_by_code.get(str(error_code), 422),
+                str(error_code),
+                str(error_message or "Project activation was rejected"),
+            )
+        return result
+
+    async def list_active_projects(
+        self,
+        *,
+        workspace_id: UUID,
+        trace_id: str,
+        limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        return await self._data_client.rows(
+            "projects",
+            [
+                ("select", "id,status"),
+                ("workspace_id", f"eq.{workspace_id}"),
+                ("status", "eq.active"),
+                ("limit", limit),
+            ],
+            trace_id=trace_id,
         )
 
     async def get_workspace(

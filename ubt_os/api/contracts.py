@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -30,6 +31,47 @@ class ReadinessResponse(ApiModel):
     status: Literal["ready", "degraded"]
     dependencies: dict[str, Literal["ok", "error"]]
     trace_id: str
+
+
+class IntegrationMaturityEntry(ApiModel):
+    integration: str
+    maturity: str
+    reason: str | None = None
+    may_take_production_traffic: bool = False
+
+
+class IntegrationMaturityResponse(ApiModel):
+    """Declared integration maturity.
+
+    ``declared`` distinguishes an assessed deployment with nothing wrong from
+    one where nothing has been assessed at all. Both produce an empty list,
+    and only one of them is reassuring.
+    """
+
+    declared: bool
+    trace_id: str
+    items: tuple[IntegrationMaturityEntry, ...] = ()
+
+
+class CapabilityEntry(ApiModel):
+    capability: str
+    available: bool
+    blocking: tuple[str, ...] = ()
+    requires_external: bool = False
+    reason: str | None = None
+
+
+class CapabilityResponse(ApiModel):
+    """One snapshot per closed provider-neutral capability.
+
+    ``declared`` mirrors :class:`IntegrationMaturityResponse`'s own honesty
+    rule: nothing declared is a different claim than everything declared and
+    healthy, and the two must not collapse into the same empty list.
+    """
+
+    declared: bool
+    trace_id: str
+    capabilities: dict[str, CapabilityEntry] = Field(default_factory=dict)
 
 
 class RolloutFlagsResponse(ApiModel):
@@ -67,10 +109,23 @@ class DashboardUser(ApiModel):
     email: str = Field(min_length=3, max_length=254)
 
 
+class ActiveContext(ApiModel):
+    """The one unambiguous workspace/project the dashboard may default into.
+
+    Only present when the caller has exactly one active workspace membership
+    and that workspace has exactly one active project. A tie or an empty
+    result is never guessed at -- see `DashboardSessionResponse.active_context`.
+    """
+
+    workspace_id: UUID
+    project_id: UUID
+
+
 class DashboardSessionResponse(ApiModel):
     authenticated: Literal[True] = True
     user: DashboardUser
     expires_in: int | None = Field(default=None, gt=0)
+    active_context: ActiveContext | None = None
 
 
 class DashboardAction(StrEnum):

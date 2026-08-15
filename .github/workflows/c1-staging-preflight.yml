@@ -1,0 +1,235 @@
+name: C1 Staging Preflight
+
+on:
+  push:
+    branches:
+      - codex/c01-orchestrator-spine
+    paths:
+      - .github/workflows/c1-staging-preflight.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c1-staging-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex/c01-orchestrator-spine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: c1-staging
+      url: https://${{ vars.C1_STAGING_HOSTNAME }}
+    env:
+      EXPECTED_BRANCH: codex/c01-orchestrator-spine
+      EXPECTED_IMPLEMENTATION_SHA: 8af6a8a3dec589b66f843bdecb2fada400e84dfc
+      C1_STAGING_READY: ${{ vars.C1_STAGING_READY }}
+      C1_STAGING_PURPOSE: ${{ vars.C1_STAGING_PURPOSE }}
+      C1_STAGING_BRANCH: ${{ vars.C1_STAGING_BRANCH }}
+      C1_IMPLEMENTATION_SHA: ${{ vars.C1_IMPLEMENTATION_SHA }}
+      C1_STAGING_HOSTNAME: ${{ vars.C1_STAGING_HOSTNAME }}
+      C1_STAGING_SSH_HOST: ${{ vars.C1_STAGING_SSH_HOST }}
+      C1_STAGING_SSH_PORT: ${{ vars.C1_STAGING_SSH_PORT }}
+      C1_STAGING_SSH_USER: ${{ vars.C1_STAGING_SSH_USER }}
+      C1_STAGING_APP_DIR: ${{ vars.C1_STAGING_APP_DIR }}
+      SECURITY_STRICT_AUTH: ${{ vars.SECURITY_STRICT_AUTH }}
+      SESSION_COOKIE_SECURE: ${{ vars.SESSION_COOKIE_SECURE }}
+      TLS_HSTS_ENABLED: ${{ vars.TLS_HSTS_ENABLED }}
+      TLS_HSTS_MAX_AGE: ${{ vars.TLS_HSTS_MAX_AGE }}
+      NEW_API_ENABLED: ${{ vars.NEW_API_ENABLED }}
+      DASHBOARD_BFF_ENABLED: ${{ vars.DASHBOARD_BFF_ENABLED }}
+      RLS_ENFORCED: ${{ vars.RLS_ENFORCED }}
+      SECURITY_AUDIT_V2: ${{ vars.SECURITY_AUDIT_V2 }}
+      DOMAIN_V2: ${{ vars.DOMAIN_V2 }}
+      ORCHESTRATOR_V3: ${{ vars.ORCHESTRATOR_V3 }}
+      PROJECT_BRAIN_V4: ${{ vars.PROJECT_BRAIN_V4 }}
+      TELEGRAM_V2: ${{ vars.TELEGRAM_V2 }}
+      DASHBOARD_V3: ${{ vars.DASHBOARD_V3 }}
+      VITE_DASHBOARD_BFF_ENABLED: ${{ vars.VITE_DASHBOARD_BFF_ENABLED }}
+      VITE_DASHBOARD_V3: ${{ vars.VITE_DASHBOARD_V3 }}
+
+    steps:
+      - name: Check out the accepted C1 implementation
+        uses: actions/checkout@v4
+        with:
+          ref: 8af6a8a3dec589b66f843bdecb2fada400e84dfc
+          persist-credentials: false
+
+      - name: Verify immutable branch, SHA and preparation mode
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          [[ "${GITHUB_REF}" == "refs/heads/${EXPECTED_BRANCH}" ]]
+          [[ "$(git rev-parse HEAD)" == "${EXPECTED_IMPLEMENTATION_SHA}" ]]
+
+          for flag_name in \
+            NEW_API_ENABLED \
+            DASHBOARD_BFF_ENABLED \
+            RLS_ENFORCED \
+            SECURITY_AUDIT_V2 \
+            DOMAIN_V2 \
+            ORCHESTRATOR_V3 \
+            PROJECT_BRAIN_V4 \
+            TELEGRAM_V2 \
+            DASHBOARD_V3 \
+            VITE_DASHBOARD_BFF_ENABLED \
+            VITE_DASHBOARD_V3
+          do
+            [[ "${!flag_name:-}" != "true" ]] || {
+              echo "${flag_name} must not be enabled by staging preparation" >&2
+              exit 1
+            }
+          done
+
+          if [[ "${C1_STAGING_READY}" != "true" ]]
+          then
+            echo "Infrastructure preflight is PENDING until C1_STAGING_READY=true."
+            exit 0
+          fi
+
+          [[ "${C1_STAGING_PURPOSE}" == "isolated-c1-e2" ]]
+          [[ "${C1_STAGING_BRANCH}" == "${EXPECTED_BRANCH}" ]]
+          [[ "${C1_IMPLEMENTATION_SHA}" == "${EXPECTED_IMPLEMENTATION_SHA}" ]]
+          [[ "${SECURITY_STRICT_AUTH}" == "true" ]]
+          [[ "${SESSION_COOKIE_SECURE}" == "true" ]]
+          [[ "${TLS_HSTS_ENABLED}" == "false" ]]
+          [[ "${TLS_HSTS_MAX_AGE}" == "0" ]]
+
+          for flag_name in \
+            NEW_API_ENABLED \
+            DASHBOARD_BFF_ENABLED \
+            RLS_ENFORCED \
+            SECURITY_AUDIT_V2 \
+            DOMAIN_V2 \
+            ORCHESTRATOR_V3 \
+            PROJECT_BRAIN_V4 \
+            TELEGRAM_V2 \
+            DASHBOARD_V3 \
+            VITE_DASHBOARD_BFF_ENABLED \
+            VITE_DASHBOARD_V3
+          do
+            [[ "${!flag_name}" == "false" ]] || {
+              echo "${flag_name} must be false for the infrastructure preflight" >&2
+              exit 1
+            }
+          done
+
+      - name: Verify required environment values without printing them
+        if: ${{ vars.C1_STAGING_READY == 'true' }}
+        shell: bash
+        env:
+          C1_STAGING_SSH_PRIVATE_KEY: ${{ secrets.C1_STAGING_SSH_PRIVATE_KEY }}
+          C1_STAGING_SSH_KNOWN_HOSTS: ${{ secrets.C1_STAGING_SSH_KNOWN_HOSTS }}
+          C1_STAGING_DATABASE_URL: ${{ secrets.C1_STAGING_DATABASE_URL }}
+          C1_STAGING_SUPABASE_URL: ${{ secrets.C1_STAGING_SUPABASE_URL }}
+          C1_STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.C1_STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          C1_STAGING_SUPABASE_SERVICE_KEY: ${{ secrets.C1_STAGING_SUPABASE_SERVICE_KEY }}
+          C1_STAGING_REDIS_PASSWORD: ${{ secrets.C1_STAGING_REDIS_PASSWORD }}
+          C1_STAGING_WEBHOOK_SECRET: ${{ secrets.C1_STAGING_WEBHOOK_SECRET }}
+          C1_STAGING_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.C1_STAGING_BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -Eeuo pipefail
+
+          for variable_name in \
+            C1_STAGING_HOSTNAME \
+            C1_STAGING_SSH_HOST \
+            C1_STAGING_SSH_PORT \
+            C1_STAGING_SSH_USER \
+            C1_STAGING_APP_DIR
+          do
+            [[ -n "${!variable_name}" ]] || {
+              echo "Missing c1-staging variable: ${variable_name}" >&2
+              exit 1
+            }
+          done
+
+          for secret_name in \
+            C1_STAGING_SSH_PRIVATE_KEY \
+            C1_STAGING_SSH_KNOWN_HOSTS \
+            C1_STAGING_DATABASE_URL \
+            C1_STAGING_SUPABASE_URL \
+            C1_STAGING_SUPABASE_PUBLISHABLE_KEY \
+            C1_STAGING_SUPABASE_SERVICE_KEY \
+            C1_STAGING_REDIS_PASSWORD \
+            C1_STAGING_WEBHOOK_SECRET \
+            C1_STAGING_BACKUP_ENCRYPTION_PASSPHRASE
+          do
+            [[ -n "${!secret_name}" ]] || {
+              echo "Missing c1-staging secret: ${secret_name}" >&2
+              exit 1
+            }
+          done
+
+          [[ "${C1_STAGING_SSH_PORT}" =~ ^[0-9]{1,5}$ ]]
+          [[ "${C1_STAGING_APP_DIR}" == /opt/ubt-os-c1-staging ]]
+          [[ "${C1_STAGING_SUPABASE_URL}" == https://* ]]
+          [[ "${C1_STAGING_DATABASE_URL}" == postgres://* ||
+             "${C1_STAGING_DATABASE_URL}" == postgresql://* ]]
+          [[ "${C1_STAGING_DATABASE_URL}" == *"sslmode="* ]]
+          [[ "${#C1_STAGING_REDIS_PASSWORD}" -ge 32 ]]
+          [[ "${#C1_STAGING_WEBHOOK_SECRET}" -ge 32 ]]
+          [[ "${C1_STAGING_SUPABASE_PUBLISHABLE_KEY}" != \
+             "${C1_STAGING_SUPABASE_SERVICE_KEY}" ]]
+
+      - name: Configure pinned staging SSH identity
+        if: ${{ vars.C1_STAGING_READY == 'true' }}
+        shell: bash
+        env:
+          C1_STAGING_SSH_PRIVATE_KEY: ${{ secrets.C1_STAGING_SSH_PRIVATE_KEY }}
+          C1_STAGING_SSH_KNOWN_HOSTS: ${{ secrets.C1_STAGING_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          install -d "${HOME}/.ssh"
+          printf '%s\n' "${C1_STAGING_SSH_PRIVATE_KEY}" \
+            >"${HOME}/.ssh/c1_staging"
+          printf '%s\n' "${C1_STAGING_SSH_KNOWN_HOSTS}" \
+            >"${HOME}/.ssh/known_hosts"
+
+      - name: Read-only isolated host preflight
+        if: ${{ vars.C1_STAGING_READY == 'true' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ssh \
+            -i "${HOME}/.ssh/c1_staging" \
+            -p "${C1_STAGING_SSH_PORT}" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "${C1_STAGING_SSH_USER}@${C1_STAGING_SSH_HOST}" \
+            'set -Eeuo pipefail
+             [[ "$(cat /etc/ubt-os-environment)" == "c1-staging" ]]
+             . /etc/os-release
+             [[ "${ID}" == "ubuntu" ]]
+             case "${VERSION_ID}" in
+               22.04|24.04|26.04) ;;
+               *) echo "Unsupported Ubuntu version" >&2; exit 1 ;;
+             esac
+             command -v docker >/dev/null
+             docker version --format "{{.Server.Version}}" >/dev/null
+             docker compose version >/dev/null
+             [[ ! -e "'"${C1_STAGING_APP_DIR}"'/.env" ]]
+             df -Pk /opt | awk "NR == 2 && \$4 >= 20971520"
+             awk "/MemTotal/ { exit !(\$2 >= 3900000) }" /proc/meminfo
+             if ss -lntH | awk "{print \$4}" |
+               grep -E "(^|:)(3000|4000|5432|5678|6379|8080|8081)$" >/dev/null
+             then
+               echo "A control-plane port is already listening" >&2
+               exit 1
+             fi'
+
+      - name: Preflight result
+        run: |
+          if [[ "${C1_STAGING_READY}" == "true" ]]
+          then
+            echo "c1-staging is isolated and ready for an owner-approved dark deployment."
+          else
+            echo "Workflow contract passed; infrastructure preflight remains PENDING."
+          fi
+          echo "No deployment, migration, flag activation or Telegram setup was performed."

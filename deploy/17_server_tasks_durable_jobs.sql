@@ -1230,12 +1230,12 @@ BEGIN
     END IF;
 
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION assert_workspace_write_access_v2(UUID, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION
+        GRANT EXECUTE ON FUNCTION assert_workspace_write_access_v2(UUID, UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION
             list_user_workspaces_v2(UUID, TIMESTAMPTZ, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION create_task_v2(
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION create_task_v2(
             UUID,
             UUID,
             UUID,
@@ -1246,8 +1246,8 @@ BEGIN
             TEXT,
             JSONB
         )
-        OWNER TO service_role;
-        ALTER FUNCTION approve_task_v2(
+        TO service_role;
+        GRANT EXECUTE ON FUNCTION approve_task_v2(
             UUID,
             UUID,
             UUID,
@@ -1257,23 +1257,23 @@ BEGIN
             TEXT,
             TEXT
         )
-        OWNER TO service_role;
-        ALTER FUNCTION transition_task_v2(UUID, UUID, UUID, INTEGER, TEXT)
-            OWNER TO service_role;
-        ALTER FUNCTION archive_task_v2(UUID, UUID, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION job_backoff_seconds_v2(INTEGER, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION reap_expired_jobs_v2(INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION claim_job_v2(TEXT, INTEGER, TEXT)
-            OWNER TO service_role;
-        ALTER FUNCTION heartbeat_job_v2(UUID, UUID, INTEGER)
-            OWNER TO service_role;
-        ALTER FUNCTION complete_job_v2(UUID, UUID, JSONB)
-            OWNER TO service_role;
-        ALTER FUNCTION fail_job_v2(UUID, UUID, TEXT, TEXT)
-            OWNER TO service_role;
+        TO service_role;
+        GRANT EXECUTE ON FUNCTION transition_task_v2(UUID, UUID, UUID, INTEGER, TEXT)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION archive_task_v2(UUID, UUID, UUID, INTEGER)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION job_backoff_seconds_v2(INTEGER, INTEGER)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION reap_expired_jobs_v2(INTEGER)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION claim_job_v2(TEXT, INTEGER, TEXT)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION heartbeat_job_v2(UUID, UUID, INTEGER)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION complete_job_v2(UUID, UUID, JSONB)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION fail_job_v2(UUID, UUID, TEXT, TEXT)
+            TO service_role;
 
         GRANT ALL PRIVILEGES ON TABLE
             tasks,

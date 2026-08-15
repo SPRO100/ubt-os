@@ -18,6 +18,9 @@ from ubt_os.api.project_brain_contracts import (
     ExperimentLearningResponse,
     KnowledgeItemCreateRequest,
     KnowledgeItemResponse,
+    KnowledgeContextResponse,
+    KnowledgeLessonPromotionRequest,
+    KnowledgeLessonPromotionResponse,
     KnowledgeSearchResponse,
     KnowledgeSnapshotResponse,
     KnowledgeVerificationRequest,
@@ -113,7 +116,13 @@ async def record_knowledge(
     key: IdempotencyKey,
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> KnowledgeItemResponse:
-    await _role(request, user, workspace_id, write=True)
+    role = await _role(request, user, workspace_id, write=True)
+    if body.scope.value in {"GLOBAL", "NICHE"} and role != "owner":
+        raise ApiProblem(
+            403,
+            "knowledge_reusable_scope_denied",
+            "Reusable knowledge requires owner-approved promotion",
+        )
     item_id = _resource_id("knowledge-item", workspace_id, user.id, key)
     source_id = _resource_id("knowledge-source", workspace_id, user.id, key)
 
@@ -223,6 +232,78 @@ async def search_knowledge(
         items=rows,
         sources_included=include_sources,
     )
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/projects/{project_id}/knowledge/context",
+    response_model=KnowledgeContextResponse,
+)
+async def knowledge_context(
+    workspace_id: UUID,
+    project_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    query: Annotated[str, Query(min_length=2, max_length=500)],
+    language: Annotated[str | None, Query(max_length=20)] = None,
+    geo: Annotated[str | None, Query(max_length=20)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> KnowledgeContextResponse:
+    await _role(request, user, workspace_id, write=False)
+    result = await request.app.state.project_brain_store.retrieve_context(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        auth_user_id=user.id,
+        query=query.strip(),
+        language=language,
+        geo=geo,
+        limit=limit,
+        trace_id=trace_id_for(request),
+    )
+    return KnowledgeContextResponse.model_validate(result)
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/knowledge/lessons/promote",
+    response_model=KnowledgeLessonPromotionResponse,
+)
+async def promote_lesson(
+    workspace_id: UUID,
+    body: KnowledgeLessonPromotionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> KnowledgeLessonPromotionResponse:
+    role = await _role(request, user, workspace_id, write=True)
+    if role != "owner":
+        raise ApiProblem(
+            403,
+            "knowledge_lesson_promotion_denied",
+            "Reusable lesson promotion requires owner approval",
+        )
+    promotion_id = _resource_id("knowledge-lesson-promotion", workspace_id, user.id, key)
+
+    async def execute() -> dict[str, Any]:
+        return await request.app.state.project_brain_store.promote_lesson(
+            promotion_id=promotion_id,
+            workspace_id=workspace_id,
+            auth_user_id=user.id,
+            payload=body.model_dump(mode="json"),
+            idempotency_key=key,
+            trace_id=trace_id_for(request),
+        )
+
+    result = await _mutate(
+        request=request,
+        user=user,
+        workspace_id=workspace_id,
+        key=key,
+        operation_name="knowledge-lesson-promote",
+        payload=body.model_dump(mode="json"),
+        resource_type="knowledge-lesson-promotion",
+        resource_id=promotion_id,
+        operation=execute,
+    )
+    return KnowledgeLessonPromotionResponse.model_validate(result)
 
 
 @mutation_router.post(

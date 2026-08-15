@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from ubt_os.api.dependencies import (
     require_dashboard_session,
@@ -17,11 +17,20 @@ from ubt_os.api.orchestrator_contracts import (
     ActionProposalCreateRequest,
     ActionResponse,
     ApprovalDecisionRequest,
+    ConversationTurnRequest,
+    ConversationTurnResponse,
     MessageCreateRequest,
     PauseRequest,
     PauseStateResponse,
     ThreadCreateRequest,
+    ThreadDetailResponse,
+    ThreadKind,
     ThreadResponse,
+    ProjectActionDecisionRequest,
+    ProjectActionDecisionResponse,
+)
+from ubt_os.services.orchestrator_authorization import (
+    require_action_decision_role,
 )
 from ubt_os.services.security_audit import execute_audited_idempotent
 from ubt_os.services.supabase_auth import AuthenticatedUser
@@ -51,6 +60,10 @@ mutation_router = APIRouter(
 
 def _resource_id(kind: str, parent: UUID, actor: str, key: str) -> UUID:
     return uuid5(_CONTROL_NAMESPACE, f"{kind}\0{parent}\0{actor}\0{key}")
+
+
+def _project_decision_id(action_id: UUID, actor: str, key: str) -> UUID:
+    return uuid5(_CONTROL_NAMESPACE, f"{action_id}\0{actor}\0{key}")
 
 
 async def _role(
@@ -142,6 +155,63 @@ async def create_thread(
     return ThreadResponse.model_validate(result)
 
 
+@read_router.get(
+    "/workspaces/{workspace_id}/orchestrator/threads",
+    response_model=list[ThreadResponse],
+)
+async def list_threads(
+    workspace_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+    kind: ThreadKind | None = None,
+    project_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> list[ThreadResponse]:
+    await _role(request, user, workspace_id, write=False)
+    rows = await request.app.state.orchestrator_control_store.list_threads(
+        workspace_id=workspace_id,
+        kind=kind.value if kind else None,
+        project_id=project_id,
+        limit=limit,
+        trace_id=trace_id_for(request),
+    )
+    return [ThreadResponse.model_validate(row) for row in rows]
+
+
+@read_router.get(
+    "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}",
+    response_model=ThreadDetailResponse,
+)
+async def get_thread(
+    workspace_id: UUID,
+    thread_id: UUID,
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ThreadDetailResponse:
+    await _role(request, user, workspace_id, write=False)
+    store = request.app.state.orchestrator_control_store
+    thread = await store.get_thread(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        trace_id=trace_id_for(request),
+    )
+    messages = await store.list_messages(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        limit=500,
+        trace_id=trace_id_for(request),
+    )
+    actions = await store.list_actions(
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        limit=100,
+        trace_id=trace_id_for(request),
+    )
+    return ThreadDetailResponse.model_validate(
+        {"thread": thread, "messages": messages, "actions": actions}
+    )
+
+
 @mutation_router.post(
     "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}/messages",
 )
@@ -181,6 +251,57 @@ async def append_message(
 
 
 @mutation_router.post(
+    "/workspaces/{workspace_id}/orchestrator/threads/{thread_id}/turns",
+    response_model=ConversationTurnResponse,
+)
+async def process_turn(
+    workspace_id: UUID,
+    thread_id: UUID,
+    body: ConversationTurnRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ConversationTurnResponse:
+    await _role(request, user, workspace_id)
+    user_message_id = _resource_id("turn-user", thread_id, user.id, key)
+    assistant_message_id = _resource_id(
+        "turn-assistant",
+        thread_id,
+        user.id,
+        key,
+    )
+    action_id = _resource_id("turn-action", thread_id, user.id, key)
+    job_id = _resource_id("turn-action-job", action_id, user.id, key)
+
+    async def execute() -> dict[str, Any]:
+        result = await request.app.state.orchestrator_conversation_service.handle_turn(
+            workspace_id=workspace_id,
+            thread_id=thread_id,
+            user_message_id=user_message_id,
+            assistant_message_id=assistant_message_id,
+            action_id=action_id,
+            job_id=job_id,
+            body=body,
+            auth_user_id=user.id,
+            trace_id=trace_id_for(request),
+        )
+        return result.model_dump(mode="json")
+
+    result = await _mutate(
+        request=request,
+        user=user,
+        workspace_id=workspace_id,
+        key=key,
+        operation_name="conversation-turn",
+        payload={"thread_id": str(thread_id), **body.model_dump(mode="json")},
+        resource_type="conversation-turn",
+        resource_id=user_message_id,
+        operation=execute,
+    )
+    return ConversationTurnResponse.model_validate(result)
+
+
+@mutation_router.post(
     "/workspaces/{workspace_id}/orchestrator/actions",
     response_model=ActionResponse,
 )
@@ -192,7 +313,12 @@ async def propose_action(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> ActionResponse:
     await _role(request, user, workspace_id)
-    action_id = _resource_id("action", body.project_id, user.id, key)
+    action_id = _resource_id(
+        "action",
+        body.project_id or workspace_id,
+        user.id,
+        key,
+    )
     job_id = _resource_id("action-job", action_id, user.id, key)
 
     async def execute() -> dict[str, Any]:
@@ -205,10 +331,15 @@ async def propose_action(
             action_domain=body.action_domain,
             action_type=body.action_type,
             intent=body.intent,
+            rationale=body.rationale,
+            expected_effect=body.expected_effect,
             payload=body.payload,
             estimated_cost_minor=body.estimated_cost_minor,
+            estimated_cost_scale=body.estimated_cost_scale,
             currency=body.currency,
             risk_score=body.risk_score,
+            evidence=body.evidence,
+            rollback_plan=body.rollback_plan,
             auth_user_id=user.id,
             idempotency_key=str(action_id),
             trace_id=trace_id_for(request),
@@ -238,7 +369,13 @@ async def _decide(
     key: str,
     user: AuthenticatedUser,
 ) -> ActionResponse:
-    await _role(request, user, workspace_id)
+    role = await _role(request, user, workspace_id)
+    action = await request.app.state.orchestrator_control_store.get_action(
+        action_id=action_id,
+        workspace_id=workspace_id,
+        trace_id=trace_id_for(request),
+    )
+    require_action_decision_role(role, action)
     approval_id = _resource_id("approval", action_id, user.id, key)
     job_id = _resource_id("approval-job", action_id, user.id, key)
 
@@ -316,6 +453,141 @@ async def reject_action(
     )
 
 
+async def _decide_project_action(
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    decision: Literal["approved", "revised", "rejected"],
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: str,
+    user: AuthenticatedUser,
+) -> ProjectActionDecisionResponse:
+    role = await _role(request, user, workspace_id)
+    decision_id = _project_decision_id(action_id, user.id, key)
+
+    async def execute() -> dict[str, Any]:
+        # Keep scope and role checks inside the idempotent operation. A retry
+        # with the same key is served by Redis before this block; a retry
+        # after Redis eviction must continue to the durable RPC replay path.
+        action = await request.app.state.orchestrator_control_store.get_action(
+            action_id=action_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            trace_id=trace_id_for(request),
+        )
+        require_action_decision_role(role, action)
+        # The RPC owns the authoritative status/replay check under FOR
+        # UPDATE. Do not reject here: after Redis TTL/eviction a durable
+        # replay must reach the RPC even though the proposal is no longer
+        # needs_approval.
+        return await request.app.state.orchestrator_control_store.decide_project_scoped_action(
+            decision_id=decision_id,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            action_id=action_id,
+            auth_user_id=user.id,
+            decision=decision,
+            reason=body.reason,
+            expected_status=body.expected_status,
+            trace_id=trace_id_for(request),
+        )
+
+    result = await _mutate(
+        request=request,
+        user=user,
+        workspace_id=workspace_id,
+        key=key,
+        operation_name=f"project-action-{decision}",
+        payload={
+            "project_id": str(project_id),
+            "action_id": str(action_id),
+            "decision": decision,
+            **body.model_dump(mode="json"),
+        },
+        resource_type="project-action-decision",
+        resource_id=action_id,
+        operation=execute,
+    )
+    return ProjectActionDecisionResponse.model_validate(result)
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/approve",
+    response_model=ProjectActionDecisionResponse,
+)
+async def approve_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        action_id=action_id,
+        decision="approved",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/revise",
+    response_model=ProjectActionDecisionResponse,
+)
+async def revise_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        action_id=action_id,
+        decision="revised",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
+@mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/actions/{action_id}/reject",
+    response_model=ProjectActionDecisionResponse,
+)
+async def reject_project_action(
+    workspace_id: UUID,
+    project_id: UUID,
+    action_id: UUID,
+    body: ProjectActionDecisionRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActionDecisionResponse:
+    return await _decide_project_action(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        action_id=action_id,
+        decision="rejected",
+        body=body,
+        request=request,
+        key=key,
+        user=user,
+    )
+
+
 @read_router.get(
     "/workspaces/{workspace_id}/orchestrator/pause",
     response_model=PauseStateResponse,
@@ -345,8 +617,12 @@ async def set_pause_state(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> PauseStateResponse:
     role = await _role(request, user, workspace_id)
-    if not body.paused and role not in {"owner", "admin"}:
-        raise ApiProblem(403, "orchestrator_resume_denied", "Only owner or admin can resume execution")
+    if not body.paused and role != "owner":
+        raise ApiProblem(
+            403,
+            "orchestrator_resume_denied",
+            "Only owner can resume execution",
+        )
     state_id = _resource_id("pause-state", workspace_id, user.id, key)
 
     async def execute() -> dict[str, Any]:

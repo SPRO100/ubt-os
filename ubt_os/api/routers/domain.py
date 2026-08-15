@@ -20,8 +20,10 @@ from ubt_os.api.domain_contracts import (
     MarketCreateRequest,
     OfferCreateRequest,
     PolicyVersionCreateRequest,
+    ProjectActivateResponse,
     ProjectCreateRequest,
     SourceCreateRequest,
+    SubprojectCreateRequest,
     TaskApprovalResponse,
     TaskCreateRequest,
     TaskDecisionRequest,
@@ -91,6 +93,46 @@ async def _require_write(
         trace_id=trace_id_for(request),
         write=True,
     )
+
+
+async def _require_project_scope(
+    request: Request,
+    workspace_id: UUID,
+    project_id: UUID,
+) -> None:
+    """Fail closed when a real DomainStore can verify project ownership.
+
+    Lightweight API fakes used by repository contract tests may not expose the
+    optional check; production DomainStore always does.
+    """
+    checker = getattr(request.app.state.domain_store, "require_project_scope", None)
+    if checker is not None:
+        await checker(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            trace_id=trace_id_for(request),
+        )
+
+
+async def _require_owner_project_scope(
+    request: Request,
+    user: AuthenticatedUser,
+    workspace_id: UUID,
+    project_id: UUID,
+) -> None:
+    role = await request.app.state.domain_store.require_workspace_role(
+        workspace_id=workspace_id,
+        auth_user_id=user.id,
+        trace_id=trace_id_for(request),
+        write=True,
+    )
+    if role != "owner":
+        raise ApiProblem(
+            403,
+            "owner_required",
+            "Only the workspace owner may activate this project",
+        )
+    await _require_project_scope(request, workspace_id, project_id)
 
 
 async def _execute_mutation(
@@ -325,6 +367,44 @@ async def create_project(
 
 
 @mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/activate",
+    response_model=ProjectActivateResponse,
+    summary="Owner-only canonical draft-to-active project activation",
+)
+async def activate_project(
+    workspace_id: UUID,
+    project_id: UUID,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> ProjectActivateResponse:
+    await _require_owner_project_scope(request, user, workspace_id, project_id)
+    payload = {"project_id": str(project_id)}
+
+    async def execute() -> dict[str, Any]:
+        row = await request.app.state.domain_store.activate_project(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            auth_user_id=user.id,
+            trace_id=trace_id_for(request),
+        )
+        return ProjectActivateResponse.model_validate(row).model_dump(mode="json")
+
+    result = await _execute_operational_mutation(
+        request=request,
+        user=user,
+        key=key,
+        operation_name="project-activate",
+        payload=payload,
+        resource_type="project",
+        resource_id=project_id,
+        workspace_id=workspace_id,
+        operation=execute,
+    )
+    return ProjectActivateResponse.model_validate(result)
+
+
+@mutation_router.post(
     "/workspaces/{workspace_id}/projects/{project_id}/markets",
     response_model=DomainMutationResponse,
     summary="Create one localized project market",
@@ -338,6 +418,7 @@ async def create_market(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
+    await _require_project_scope(request, workspace_id, project_id)
     market_id = _resource_id(
         "market",
         actor_id=user.id,
@@ -378,6 +459,66 @@ async def create_market(
 
 
 @mutation_router.post(
+    "/workspaces/{workspace_id}/projects/{project_id}/subprojects",
+    response_model=DomainMutationResponse,
+    summary="Create one isolated project subproject",
+)
+async def create_subproject(
+    workspace_id: UUID,
+    project_id: UUID,
+    body: SubprojectCreateRequest,
+    request: Request,
+    key: IdempotencyKey,
+    user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
+) -> DomainMutationResponse:
+    await _require_write(request, user, workspace_id)
+    await _require_project_scope(request, workspace_id, project_id)
+    if body.project_policy_id is None or body.policy_version_id is None:
+        raise ApiProblem(422, "policy_reference_required", "Subprojects require an immutable policy and policy version")
+    subproject_id = _resource_id(
+        "subproject",
+        actor_id=user.id,
+        idempotency_key=key,
+        parent_id=project_id,
+    )
+    payload = body.model_dump(mode="json")
+
+    async def execute() -> dict[str, Any]:
+        await request.app.state.domain_store.create_row(
+            table="subprojects",
+            row={
+                "id": str(subproject_id),
+                "workspace_id": str(workspace_id),
+                "project_id": str(project_id),
+                "slug": body.slug,
+                "project_policy_id": str(body.project_policy_id) if body.project_policy_id else None,
+                "policy_version_id": str(body.policy_version_id) if body.policy_version_id else None,
+                **payload,
+            },
+            trace_id=trace_id_for(request),
+        )
+        return {
+            "status": "ok",
+            "resource_type": "subproject",
+            "resource_id": str(subproject_id),
+            "workspace_id": str(workspace_id),
+            "project_id": str(project_id),
+        }
+
+    return await _execute_mutation(
+        request=request,
+        user=user,
+        key=key,
+        operation_name="subproject-create",
+        payload={"project_id": str(project_id), **payload},
+        resource_type="subproject",
+        resource_id=subproject_id,
+        workspace_id=workspace_id,
+        operation=execute,
+    )
+
+
+@mutation_router.post(
     "/workspaces/{workspace_id}/sources",
     response_model=DomainMutationResponse,
     summary="Create one result source",
@@ -390,6 +531,8 @@ async def create_source(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
+    if body.project_id is not None:
+        await _require_project_scope(request, workspace_id, body.project_id)
     source_id = _resource_id(
         "source",
         actor_id=user.id,
@@ -441,6 +584,7 @@ async def create_offer(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
+    await _require_project_scope(request, workspace_id, body.project_id)
     offer_id = _resource_id(
         "offer",
         actor_id=user.id,
@@ -492,6 +636,7 @@ async def create_campaign(
     user: Annotated[AuthenticatedUser, Depends(require_dashboard_session)],
 ) -> DomainMutationResponse:
     await _require_write(request, user, workspace_id)
+    await _require_project_scope(request, workspace_id, body.project_id)
     campaign_id = _resource_id(
         "campaign",
         actor_id=user.id,

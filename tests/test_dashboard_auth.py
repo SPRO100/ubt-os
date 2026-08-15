@@ -78,10 +78,12 @@ class FakeDashboardAuth:
 def _client(
     auth: FakeDashboardAuth | None = None,
     settings: GatewaySettings | None = None,
+    domain_store: Any | None = None,
 ) -> TestClient:
     app = create_app(
         settings or _settings(),
         dashboard_auth=auth or FakeDashboardAuth(),
+        domain_store=domain_store,
     )
     return TestClient(app, base_url=TRUSTED_ORIGIN)
 
@@ -111,6 +113,10 @@ def test_login_sets_secure_httponly_cookies_without_exposing_tokens():
             "email": "owner@example.com",
         },
         "expires_in": 3600,
+        # DOMAIN_V2 defaults off in `_settings()`, so active_context is never
+        # resolved for this plain-login fixture; see
+        # test_session_reports_active_context_only_when_unambiguous below.
+        "active_context": None,
     }
     assert "access-token-secret" not in response.text
     assert "refresh-token-secret" not in response.text
@@ -199,6 +205,85 @@ def test_session_is_verified_with_supabase_on_each_read():
     assert response.json()["user"]["email"] == "owner@example.com"
     assert response.json()["expires_in"] is None
     assert auth.get_user_calls == ["access-token-secret"]
+
+
+class FakeContextDomainStore:
+    """Minimal DomainStore double exposing only the two active_context reads."""
+
+    def __init__(
+        self,
+        *,
+        workspaces: list[dict[str, Any]],
+        projects: list[dict[str, Any]],
+    ) -> None:
+        self.workspaces = workspaces
+        self.projects = projects
+
+    async def list_workspaces(self, **_kwargs: Any) -> list[dict[str, Any]]:
+        return self.workspaces
+
+    async def list_active_projects(self, **_kwargs: Any) -> list[dict[str, Any]]:
+        return self.projects
+
+
+def test_session_reports_active_context_only_when_unambiguous():
+    domain_v2_settings = _settings(DOMAIN_V2="true")
+
+    with _client(
+        FakeDashboardAuth(),
+        settings=domain_v2_settings,
+        domain_store=FakeContextDomainStore(
+            workspaces=[{"id": "11111111-1111-4111-8111-111111111111", "status": "active"}],
+            projects=[{"id": "33333333-3333-4333-8333-333333333333", "status": "active"}],
+        ),
+    ) as client:
+        assert _login(client).status_code == 200
+        resolved = client.get("/api/v1/auth/session")
+
+    with _client(
+        FakeDashboardAuth(),
+        settings=domain_v2_settings,
+        domain_store=FakeContextDomainStore(
+            workspaces=[
+                {"id": "11111111-1111-4111-8111-111111111111", "status": "active"},
+                {"id": "22222222-2222-4222-8222-222222222222", "status": "active"},
+            ],
+            projects=[{"id": "33333333-3333-4333-8333-333333333333", "status": "active"}],
+        ),
+    ) as client:
+        assert _login(client).status_code == 200
+        ambiguous_workspace = client.get("/api/v1/auth/session")
+
+    with _client(
+        FakeDashboardAuth(),
+        settings=domain_v2_settings,
+        domain_store=FakeContextDomainStore(
+            workspaces=[{"id": "11111111-1111-4111-8111-111111111111", "status": "active"}],
+            projects=[],
+        ),
+    ) as client:
+        assert _login(client).status_code == 200
+        no_active_project = client.get("/api/v1/auth/session")
+
+    # DOMAIN_V2 defaults off in `_settings()`; active_context must not be
+    # guessed from a domain store that Phase 2 routes cannot even reach yet.
+    with _client(
+        FakeDashboardAuth(),
+        domain_store=FakeContextDomainStore(
+            workspaces=[{"id": "11111111-1111-4111-8111-111111111111", "status": "active"}],
+            projects=[{"id": "33333333-3333-4333-8333-333333333333", "status": "active"}],
+        ),
+    ) as client:
+        assert _login(client).status_code == 200
+        flag_off = client.get("/api/v1/auth/session")
+
+    assert resolved.json()["active_context"] == {
+        "workspace_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "33333333-3333-4333-8333-333333333333",
+    }
+    assert ambiguous_workspace.json()["active_context"] is None
+    assert no_active_project.json()["active_context"] is None
+    assert flag_off.json()["active_context"] is None
 
 
 def test_missing_or_invalid_session_is_rejected():

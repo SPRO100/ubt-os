@@ -30,7 +30,13 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
     tables = _schema_object_names("TABLE")
     views = _schema_object_names("VIEW")
 
-    assert len(tables) == 131
+    # R1 adds isolated subprojects; R2 adds the Project Brain Core ledger.
+    # Migration 36 adds the canonical Account Edition binding table and its
+    # guarded identity objects; migration 40 adds the durable control-surface
+    # state store (control_surface_state, control_surface_reservations); the
+    # inventory therefore grows with the additive schema rather than silently
+    # hiding it.
+    assert len(tables) == 147
     assert {
         "accounts",
         "vertical_configs",
@@ -68,6 +74,11 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "learning_runs",
         "research_queue",
         "experiment_learning_events",
+        "r2_migration_28_ownership",
+        "brain_documents",
+        "brain_candidates",
+        "brain_data_gaps",
+        "brain_runs",
         "brand_profiles",
         "persona_profiles",
         "claims",
@@ -122,6 +133,9 @@ def test_schema_inventory_is_nonempty_and_rls_migration_is_future_safe():
         "exchange_rates",
         "cost_events",
         "project_economics_snapshots",
+        "r1_migration_27_ownership",
+        "control_surface_state",
+        "control_surface_reservations",
     } <= tables
     assert {
         "v_platform_engagement",

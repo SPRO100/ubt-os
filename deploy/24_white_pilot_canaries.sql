@@ -1142,24 +1142,24 @@ BEGIN
             white_pilot_canary_runs TO authenticated;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-        ALTER FUNCTION assert_white_pilot_manager_v9(UUID, UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION configure_white_pilot_v9(
+        GRANT EXECUTE ON FUNCTION assert_white_pilot_manager_v9(UUID, UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION configure_white_pilot_v9(
             UUID, UUID, UUID, UUID, INTEGER, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION ingest_white_pilot_lead_v9(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION ingest_white_pilot_lead_v9(
             UUID, UUID, UUID, TEXT, TEXT, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION record_backup_restore_rehearsal_v9(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION record_backup_restore_rehearsal_v9(
             UUID, UUID, UUID, TEXT, JSONB
-        ) OWNER TO service_role;
-        ALTER FUNCTION enhance_white_pilot_report_v9(UUID)
-            OWNER TO service_role;
-        ALTER FUNCTION evaluate_white_pilot_v9(
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION enhance_white_pilot_report_v9(UUID)
+            TO service_role;
+        GRANT EXECUTE ON FUNCTION evaluate_white_pilot_v9(
             UUID, UUID, UUID, UUID, TEXT
-        ) OWNER TO service_role;
-        ALTER FUNCTION get_white_pilot_program_gate_v9(UUID, UUID)
-            OWNER TO service_role;
+        ) TO service_role;
+        GRANT EXECUTE ON FUNCTION get_white_pilot_program_gate_v9(UUID, UUID)
+            TO service_role;
         GRANT ALL ON white_pilot_profiles, backup_restore_rehearsals,
             white_pilot_canary_runs TO service_role;
         GRANT EXECUTE ON FUNCTION configure_white_pilot_v9(

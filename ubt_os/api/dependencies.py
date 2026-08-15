@@ -256,3 +256,30 @@ async def require_authenticated(
         kind = "legacy-open"
     request.state.auth_kind = kind
     return AuthContext(kind=kind)
+
+
+async def require_authenticated_or_dashboard_session(
+    request: Request,
+    bearer: Annotated[HTTPAuthorizationCredentials | None, Security(_bearer)],
+    webhook_signature: Annotated[str | None, Security(_webhook_signature)],
+    access_token: Annotated[str | None, Security(_dashboard_session)],
+) -> AuthContext | AuthenticatedUser:
+    """Either the n8n/service HMAC-or-Bearer path, or the dashboard cookie.
+
+    A handful of routes (health/integrations, health/capabilities) predate
+    the BFF dashboard session and were only ever reachable with the legacy
+    Bearer token -- the browser never holds one (`AuthGate`/`canonicalClient.js`
+    use `credentials: 'same-origin'` only), so a signed-in owner could never
+    actually load them. This does not touch `require_authenticated`'s own
+    behavior or any of its existing callers; it only adds a fallback that
+    fires when that check fails and a dashboard session cookie is present.
+    """
+    try:
+        return await require_authenticated(request, bearer, webhook_signature)
+    except ApiProblem:
+        if not access_token:
+            raise
+        user = await request.app.state.dashboard_auth.get_user(access_token)
+        require_dashboard_user_allowed(request, user)
+        request.state.dashboard_user = user
+        return user

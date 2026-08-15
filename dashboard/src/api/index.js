@@ -5,6 +5,8 @@ const stripSlash = (u) => (u || "").replace(/\/+$/, "");
 
 export const DASHBOARD_BFF_ENABLED = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true";
 export const DASHBOARD_V3 = import.meta.env.VITE_DASHBOARD_V3 === "true";
+// V4 is opt-in and takes precedence over V3 when enabled; V3 stays the rollback.
+export const DASHBOARD_V4 = import.meta.env.VITE_DASHBOARD_V4 === "true";
 export const EXPANSION_V10 = import.meta.env.VITE_EXPANSION_V10 === "true";
 export const API_BASE = stripSlash(import.meta.env.VITE_API_BASE || "/api/v1");
 export const SUPABASE_URL = import.meta.env.VITE_DASHBOARD_BFF_ENABLED === "true"
@@ -391,6 +393,76 @@ export function scheduleReportV3(workspaceId, request) {
     workspacePath(workspaceId, "/reports"),
     "POST",
     request,
+  );
+}
+
+export async function fetchOrchestratorThreads(
+  workspaceId,
+  { kind = null, projectId = null, limit = 20 } = {},
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (kind) params.set("kind", kind);
+  if (projectId) params.set("project_id", projectId);
+  const response = await bffFetchWithSession(
+    `${workspacePath(workspaceId, "/orchestrator/threads")}?${params}`,
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export function createOrchestratorThread(workspaceId, request) {
+  return workspaceMutation(
+    workspacePath(workspaceId, "/orchestrator/threads"),
+    "POST",
+    request,
+  );
+}
+
+export async function fetchOrchestratorThread(workspaceId, threadId) {
+  const response = await bffFetchWithSession(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/threads/${encodeURIComponent(threadId)}`,
+    ),
+    {},
+    10000,
+  );
+  return requireJson(response);
+}
+
+export function sendOrchestratorTurn(
+  workspaceId,
+  threadId,
+  request,
+) {
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/threads/${encodeURIComponent(threadId)}/turns`,
+    ),
+    "POST",
+    request,
+    30000,
+  );
+}
+
+export function decideOrchestratorAction(
+  workspaceId,
+  actionId,
+  decision,
+  reason,
+) {
+  if (!["approve", "reject"].includes(decision)) {
+    throw new Error("Unsupported orchestrator decision");
+  }
+  return workspaceMutation(
+    workspacePath(
+      workspaceId,
+      `/orchestrator/actions/${encodeURIComponent(actionId)}/${decision}`,
+    ),
+    "POST",
+    { expected_status: "needs_approval", reason },
   );
 }
 

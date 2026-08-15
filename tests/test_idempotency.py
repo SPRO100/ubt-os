@@ -72,6 +72,30 @@ async def test_successful_mutation_is_executed_once_and_replayed():
 
 
 @pytest.mark.asyncio
+async def test_typed_decision_replay_is_marked_without_changing_legacy_shapes():
+    store = _store(FakeRedis())
+
+    async def operation() -> dict[str, Any]:
+        return {"status": "approved", "replayed": False}
+
+    first = await store.execute(
+        route="/api/v1/project-action",
+        key="decision-key-1",
+        payload={"reason": "same"},
+        operation=operation,
+    )
+    replay = await store.execute(
+        route="/api/v1/project-action",
+        key="decision-key-1",
+        payload={"reason": "same"},
+        operation=operation,
+    )
+
+    assert first["replayed"] is False
+    assert replay["replayed"] is True
+
+
+@pytest.mark.asyncio
 async def test_reused_key_with_different_payload_is_rejected():
     store = _store(FakeRedis())
 

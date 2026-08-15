@@ -185,4 +185,9 @@ class RedisIdempotencyStore:
                 "idempotency_unavailable",
                 "Mutation safety service is unavailable",
             )
+        # Decision-only responses expose replay state explicitly. Preserve
+        # existing mutation response shapes while marking cached decision
+        # replays for callers that opted into the typed field.
+        if "replayed" in response:
+            response = {**response, "replayed": True}
         return response

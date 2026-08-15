@@ -11,6 +11,7 @@ import httpx
 
 from ubt_os.api.errors import ApiProblem
 from ubt_os.api.settings import SupabaseDataSettings
+from ubt_os.services.publication_calendar import calendar_rpc_problem
 
 logger = logging.getLogger("ubt_os.services.supabase_data")
 
@@ -298,6 +299,15 @@ class SupabaseDataClient:
                     "trace_id": trace_id,
                 },
             )
+            try:
+                server_text = exc.response.text
+            except UnicodeError:
+                server_text = ""
+            domain_problem = calendar_rpc_problem(
+                function_name, status_code, server_text,
+            )
+            if domain_problem is not None:
+                raise domain_problem from None
             if status_code == 409:
                 raise ApiProblem(
                     409,

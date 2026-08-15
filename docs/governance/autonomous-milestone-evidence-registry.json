@@ -1,0 +1,125 @@
+{
+  "schemaVersion": "1.0",
+  "status": "ACTIVE_LOCK REGISTRY",
+  "rules": {
+    "sourceForR0.1": "current_r0.1_bootstrap",
+    "sourceForR1ToR9": "integration_base",
+    "nextMilestoneRule": "Before a milestone branch is created, the preceding accepted milestone must add and independently audit the next milestone LOCKED entry in the integration baseline.",
+    "selfDeclarationProhibited": true,
+    "criterionRemovalRequiresOwnerApproval": true,
+    "runtimeEvidenceCannotBeSubstituted": true
+  },
+  "milestones": {
+    "R0.1": {
+      "status": "LOCKED",
+      "source": "canonical v3/v4, owner R0.1 instructions and autonomous protocol activation gate",
+      "criteria": [
+        {"id": "R01-AC-01", "summary": "Canonical v3/v4 hashes are immutable.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/spec-baseline-readme.md"]}},
+        {"id": "R01-AC-02", "summary": "Traceability contains 91 unique requirement IDs.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/spec-traceability-matrix.md"]}},
+        {"id": "R01-AC-03", "summary": "RG-01 through RG-22 remain mandatory.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/repository-first-roadmap.md"]}},
+        {"id": "R01-AC-04", "summary": "DIR-001 through DIR-031 retain real closure criteria.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/deferred-infrastructure-register.md"]}},
+        {"id": "R01-AC-05", "summary": "Five owner roadmap gaps remain resolved without canonical changes.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/R0.1-roadmap-amendment.md"]}},
+        {"id": "R01-AC-06", "summary": "Dashboard package/member inventory is independently verified.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/evidence/R0.1/inventory-verification.md"]}},
+        {"id": "R01-AC-07", "summary": "All three independent audit classes complete on the exact head.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}},
+        {"id": "R01-AC-08", "summary": "Exact-head push/PR CI and trusted external attestations pass.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}},
+        {"id": "R01-AC-09", "summary": "The owner-approved repository platform-control mode is recorded truthfully and the exact-head gate enforces it.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/governance/R0.1-autonomous-platform-control-amendment.md"]}},
+        {"id": "R01-AC-10", "summary": "Three independent auditor sessions have distinct durable report targets; transport identity is not misrepresented as auditor identity.", "evidencePolicy": {"allowedTypes": ["external"], "exactExternalTargets": ["https://github.com/SPRO100/ubt-os/pull/63"]}}
+      ]
+    },
+    "R1": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R1 E1 acceptance and R0.1 Source Adapter amendment",
+      "criteria": [
+        {"id": "R1-AC-01", "summary": "Project/subproject hierarchy, API isolation and PostgreSQL/RLS cross-boundary rejection pass.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_project_isolation.py"]}},
+        {"id": "R1-AC-02", "summary": "Extensible CurrencyCode and explicit amount/scale money support USDT, USD and RUB.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_money.py"]}},
+        {"id": "R1-AC-03", "summary": "Mixed currencies remain separate without a confirmed exchange-rate snapshot and formatting is honest.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_money.py"]}},
+        {"id": "R1-AC-04", "summary": "Versioned typed monetization registry covers every mandatory model and correction state.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_monetization.py"]}},
+        {"id": "R1-AC-05", "summary": "Provider-neutral ports, closed registries, deterministic fakes and conformance suites pass.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_provider_ports.py"]}},
+        {"id": "R1-AC-06", "summary": "Complete Source Adapter capabilities, metadata, source kinds and fallback policy pass contract tests.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_source_adapter.py"]}},
+        {"id": "R1-AC-07", "summary": "Tenant-ready boundaries and extension points pass without implementing SaaS or billing.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_tenant_boundaries.py"]}},
+        {"id": "R1-AC-08", "summary": "Additive migrations, guarded rollback, authorization, audit, idempotency and compatibility gates pass without external side effects.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r1_migrations.py"]}}
+      ]
+    },
+    "R2": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R2 E1 acceptance and v3/v4 Project Brain requirements",
+      "criteria": [
+        {"id": "R2-AC-01", "summary": "Provider-neutral ResearchProvider, DocumentExtractor, EmbeddingProvider and KnowledgeIndex ports use typed normalized errors.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-02", "summary": "Project Brain PostgreSQL migration is additive, idempotent, RLS-scoped and has guarded rollback contracts.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py", "deploy/28_project_brain_core.sql", "deploy/28_project_brain_core.rollback.sql"]}},
+        {"id": "R2-AC-03", "summary": "Deterministic repository fakes cover changed, duplicate, stale, conflicting, malicious, unavailable and rate-limited outcomes; chunking, freshness, supersession and niche-passport contracts are typed.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-04", "summary": "Answers expose knowledge identifiers, provenance, confidence and honest data gaps.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-05", "summary": "Nightly state transitions are restart-safe and repeated keys do not duplicate runs or unchanged knowledge.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-06", "summary": "Policy-critical knowledge cannot activate without explicit approval and project boundaries prevent cross-project retrieval.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r2_project_brain_core.py"]}},
+        {"id": "R2-AC-07", "summary": "Core evidence remains repository-only and does not claim real research, scheduler, provider or runtime acceptance.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R2-completion-report.md"]}}
+      ]
+    },
+    "R3": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R3 E1 acceptance and v3/v4 Canonical Content Production requirements",
+      "criteria": [
+        {"id": "R3-AC-01", "summary": "Deterministic Blueprint to Master, Revision, Platform Variant and Account Edition lineage is immutable, traceable and project/workspace isolated.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-02", "summary": "Unsupported claims and policy-prohibited claims fail closed before provider work.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-03", "summary": "Closed typed provider registries, idempotency and retry prevent duplicate jobs, assets and cost events.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-04", "summary": "Text, media, video, storage and experiment ports remain provider-neutral; no free-text provider selection is permitted.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py", "ubt_os/core/content_production_core.py"]}},
+        {"id": "R3-AC-05", "summary": "VideoGenerationProvider observations normalize formats, duration, model, moderation, quality, speed, cost/currency and retryable errors.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py", "docs/architecture/video-generation-provider-contract.md"]}},
+        {"id": "R3-AC-06", "summary": "Partial provider failures are visible and retryable, while generated artifacts remain bounded and fake artifacts are never represented as external evidence.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r3_content_production_core.py"]}},
+        {"id": "R3-AC-07", "summary": "R3 remains repository-only: no real provider, credential, storage, publication, feature flag, deploy or E2/E3/E4 claim.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R3-completion-report.md"]}}
+      ]
+    },
+    "R4": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 C4/R4 E1 acceptance and v3/v4 Publication, Account Fleet and Calendar requirements",
+      "criteria": [
+        {"id": "R4-AC-01", "summary": "Typed provider-neutral PublicationAdapter contracts cover synchronous and asynchronous capability-aware adapters with normalized errors and no credentials.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py", "ubt_os/core/publication_core.py"]}},
+        {"id": "R4-AC-02", "summary": "Draft, schedule, queue, process, confirm, cancel and fail publication lifecycle states are explicit and restart-safe.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-03", "summary": "Published is impossible without a confirmed normalized platform post ID; remote request IDs remain distinct.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-04", "summary": "Retry, replay and duplicate delivery are idempotent and cannot create a second canonical publication.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-05", "summary": "Account, project, subproject and capability mismatches fail closed before adapter side effects.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-06", "summary": "Calendar intervals, stagger, daily caps, conflicts, pause and deterministic reschedule behavior are enforced.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-07", "summary": "Account Fleet size is configurable with no hardcoded account-count limit in domain, API or query paths.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-08", "summary": "Deterministic/property evidence covers 1, 10, 100 and 1,000 logical accounts without external accounts or publication.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-09", "summary": "Pagination, batching, quotas, caps and account health/safety states have bounded deterministic behavior at every tested fleet size.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-10", "summary": "Project/subproject isolation, duplicate/replay protection and bounded memory/query behavior hold across the Account Fleet and Calendar Core.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r4_publication_core.py"]}},
+        {"id": "R4-AC-11", "summary": "R4 evidence remains repository-only: deterministic fakes never claim real accounts, confirmed external posts, runtime capacity, E2/E3/E4 or production readiness.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R4-completion-report.md"]}}
+      ]
+    },
+    "R5": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 C5/R5 E1 acceptance and v3/v4 Attribution, Leads, Costs, Revenue and Profit requirements",
+      "criteria": [
+        {"id": "R5-AC-01", "summary": "Typed attribution events preserve workspace/project/market/campaign/source/offer/publication/creative-revision/platform-variant/account-edition lineage with configurable attribution windows, Last Qualified Click, direct and explicit unknown states, while excluding test, bot and internal clicks and retaining source-attribution explanations.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py", "ubt_os/core/attribution_economics_core.py"]}},
+        {"id": "R5-AC-02", "summary": "Click, lead, conversion, paid, payout, reversal and cost transitions are append-only, deduplicated and replay-safe with deterministic identifiers.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-03", "summary": "Capture and redirect contracts validate signed inputs, target allowlists, link status, click_id/minimal event data, UTM/creative normalization, bot/internal marking, abuse/rate limits and privacy boundaries; typed lead captures include Tourism INBOUND_MESSAGE_RECEIVED and Korea Auto APPLICATION_RECEIVED; redirects are bounded/non-blocking and unavailable or unknown outcomes never create false attribution or expose internal IDs.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-04", "summary": "USDT, USD and RUB use extensible CurrencyCode and explicit amount/scale; calculation, storage, API and honest Dashboard formatting are tested without invented precision, and mixed-currency totals stay separate unless a confirmed exchange-rate snapshot exists.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-05", "summary": "Costs, revenue, payouts, corrections, reversals, project-scoped allocations and global OPEX rules feed deterministic append-only profit views with explicit categories for provider usage, subscriptions and server/runtime costs; owner time is not allocated by default, and no invented currency precision is allowed.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-06", "summary": "A versioned typed provider-neutral monetization registry covers CPL, CPA, CPS, revenue share, CPC, CPM, fixed reward, direct lead, margin, subscription and custom models; each has contract tests for calculation, currency, attribution requirements, revenue/cost behavior, unknown/partial states and corrections/reversals, without affiliate-provider dependency.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-07", "summary": "Provider-neutral Source Adapter contracts cover campaign/offer import and synchronization, immutable terms/assets snapshots, allowed GEO/platform and monetization/status/currency mappings, link/sub-ID rules, conversion/payout/reversal ingestion and health without Whop/Keitaro/network-specific Core behavior.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py", "ubt_os/core/attribution_economics_core.py"]}},
+        {"id": "R5-AC-08", "summary": "Canonical source kinds (affiliate network, direct advertiser, own business, marketplace, content rewards, social monetization, manual and custom) and capability metadata cover API, webhook, S2S postback, scheduled import, CSV and manual fallback in deterministic S2S/Webhook → API → Scheduled import → CSV → Manual order with health, rate-limit, refresh and normalized-error states.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-09", "summary": "Project, subproject, campaign, source and offer isolation prevents cross-boundary attribution, cost and revenue leakage and keeps query behavior bounded.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-10", "summary": "Deterministic fakes and conformance tests cover corrections, reversals, duplicate/replay, unknown/partial states, source outage and confirmed-rate versus separated-currency behavior without real integrations.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r5_attribution_economics_core.py"]}},
+        {"id": "R5-AC-11", "summary": "R5 evidence remains repository-only: no real affiliate/source adapter, credentials, DNS/HTTPS capture, payout, exchange-rate provider, payment, deploy, feature flag or E2/E3/E4 claim.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R5-completion-report.md"]}}
+      ]
+    },
+    "R6": {
+      "status": "LOCKED",
+      "source": "repository-first-roadmap section 2 R6 / C6 Telegram Control Plane and Reports Core / C10 Dashboard V4; v3 §2.8, §18–§22 and v4 §13, §17",
+      "criteria": [
+        {"id": "R6-AC-01", "summary": "Transport-neutral typed message, identity, workspace/project context, confirmation, delivery and pagination contracts expose normalized errors and never use a provider-specific identifier as a domain authorization.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py", "ubt_os/core/control_surfaces_core.py"]}},
+        {"id": "R6-AC-02", "summary": "Browser and deterministic Telegram transport fake use one canonical thread, action, approval and report lifecycle and return identical canonical states without a second business path.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-03", "summary": "Workspace/project context changes are atomic; destructive confirmations are invalidated on context change and cannot cross project or subproject boundaries.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-04", "summary": "Duplicate updates, replayed messages, stale confirmation tokens and duplicate report requests are rejected or deduplicated deterministically.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-05", "summary": "Transport outage, responder unavailable and partial delivery produce retryable normalized states or DLQ records and never claim delivered, approved or executed success falsely.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-06", "summary": "Daily and weekly reports are deterministic snapshots over canonical repository data and expose confidence, missing data, no-data, stale/partial states, explicit USDT/USD/RUB boundaries and mixed-currency uncertainty.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py", "ubt_os/core/reporting_core.py"]}},
+        {"id": "R6-AC-07", "summary": "Owner/admin/editor/viewer authorization and project isolation apply equally to browser and fake Telegram surfaces; Telegram identity, chat ID or message text alone cannot grant access.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-08", "summary": "Dashboard V4 implementation is hash-gated by docs/design/dashboard-v4-reference-inventory.json and explicit owner-selected visual sources; seeded/visual data is labeled test-only and cannot be presented as live.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_dashboard.py", "dashboard/src/v4/**"]}},
+        {"id": "R6-AC-09", "summary": "Dashboard uses a strict typed canonical API client and renders Orchestrator First, Profit Center, Personal Cabinet, action lifecycle fields, empty/loading/error/partial/stale/unavailable states without direct provider or database access.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_dashboard.py", "dashboard/src/v4/**"]}},
+        {"id": "R6-AC-10", "summary": "Dashboard Core passes accessibility, responsive, reduced-motion, deterministic visual/build and forbidden-marker checks; no credentials, direct Supabase access, business localStorage or provider lock-in appears in the bundle.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_dashboard.py", "dashboard/src/v4/**"]}},
+        {"id": "R6-AC-11", "summary": "Canonical V3 rollback and disabled-flag paths remain intact; no real Telegram bot, webhook, cron, auth session, staging data, external provider, feature flag or runtime delivery is created or claimed.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py", "tests/test_r6_dashboard.py"]}},
+        {"id": "R6-AC-12", "summary": "R6 evidence is repository-only and traces V3/V4 requirements, RG-03/RG-06/RG-12/RG-18, DIR-004/DIR-006/DIR-007/DIR-022/DIR-029, with E2/E3/E4 and production readiness remaining unpassed/NO-GO.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["docs/completion/R6-completion-report.md"]}},
+        {"id": "R6-AC-13", "summary": "The single Telegram control-plane surface exposes the required canonical sections, active context, pause/stop controls, alerts for auth, publish, budget, conversion, source, policy, learning and backup failures, plus dashboard links; malicious commands and sensitive tokens are rejected or sanitized.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py"]}},
+        {"id": "R6-AC-14", "summary": "Control-surface mutations use server-owned authenticated typed API contracts with workspace context, validation, structured errors, trace IDs, idempotency keys, cursor pagination and capability permissions; clients cannot bypass policy or forge success, and durable canonical entities remain project-scoped.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_control_surfaces.py", "ubt_os/api/routers/**"]}},
+        {"id": "R6-AC-15", "summary": "Dashboard capability and maturity views are derived from provider-neutral capability snapshots and explicitly label unavailable, partial and pending external states without selecting or requiring a concrete provider.", "evidencePolicy": {"allowedTypes": ["automated"], "artifactPatterns": ["tests/test_r6_dashboard.py", "dashboard/src/v4/**"]}}
+      ]
+    }
+  }
+}
