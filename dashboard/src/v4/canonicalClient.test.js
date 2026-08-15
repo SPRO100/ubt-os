@@ -2139,22 +2139,31 @@ describe('create project (owner-only canonical project creation, `routers/domain
     expect(body.description).toBeNull()
   })
 
-  it('requires a workspace, name, goal and primary KPI without a request', async () => {
+  it('requires only a workspace and a name -- the one thing a first-time operator actually has', async () => {
     const fetchImpl = vi.fn()
     const client = createCanonicalClient({ fetchImpl })
     await expect(client.createProject({ ...CREATE_SCOPE, workspaceId: '' })).rejects.toBeInstanceOf(CanonicalClientError)
     await expect(client.createProject({ ...CREATE_SCOPE, name: '  ' })).rejects.toBeInstanceOf(CanonicalClientError)
-    await expect(client.createProject({ ...CREATE_SCOPE, goal: '' })).rejects.toBeInstanceOf(CanonicalClientError)
-    await expect(client.createProject({ ...CREATE_SCOPE, primaryKpi: '' })).rejects.toBeInstanceOf(CanonicalClientError)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it('rejects conversion events that normalize to nothing (e.g. only punctuation) without a request', async () => {
-    const fetchImpl = vi.fn()
-    await expect(
-      createCanonicalClient({ fetchImpl }).createProject({ ...CREATE_SCOPE, conversionEvents: ' , ,,' }),
-    ).rejects.toBeInstanceOf(CanonicalClientError)
-    expect(fetchImpl).not.toHaveBeenCalled()
+  it('defaults goal, primary KPI and conversion events instead of blocking on fields a new project has no answer for yet', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    await createCanonicalClient({ fetchImpl }).createProject({
+      workspaceId: 'workspace-1', name: 'Запуск в РФ', idempotencyKey: 'project-create-1234567',
+      // goal / primaryKpi / conversionEvents deliberately omitted
+    })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.initial_policy.goal).toBe('Запуск в РФ')
+    expect(body.initial_policy.primary_kpi).toBe('revenue')
+    expect(body.initial_policy.conversion_events).toEqual(['LEAD'])
+  })
+
+  it('also defaults conversion events that normalize to nothing (e.g. only punctuation)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    await createCanonicalClient({ fetchImpl }).createProject({ ...CREATE_SCOPE, conversionEvents: ' , ,,' })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.initial_policy.conversion_events).toEqual(['LEAD'])
   })
 
   it('rejects an idempotency key outside the server-declared 8-200 bound', async () => {

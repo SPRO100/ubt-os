@@ -12,6 +12,7 @@
 import { useMemo } from 'react'
 import Shell from './Shell'
 import Today from './sections/Today'
+import Projects from './sections/Projects'
 import StrategyLab from './sections/StrategyLab'
 import Approvals from './sections/Approvals'
 import ContentPipeline from './sections/ContentPipeline'
@@ -71,8 +72,6 @@ export default function CanonicalV4App({
       demoData={demoData}
       onSelectProject={handlers.onSelectProject || null}
       onSelectSubproject={handlers.onSelectSubproject || null}
-      onCreateProject={handlers.onCreateProject || null}
-      createProjectOutcome={createProjectOutcome}
     >
       {section => (
         <>
@@ -95,6 +94,14 @@ export default function CanonicalV4App({
               onApproveRecommendation={handlers.onApproveRecommendation || null}
               onReviseRecommendation={handlers.onReviseRecommendation || null}
               onRejectRecommendation={handlers.onRejectRecommendation || null}
+            />
+          ) : null}
+
+          {section === 'projects' ? (
+            <Projects
+              context={data.context}
+              onCreateProject={handlers.onCreateProject || null}
+              createProjectOutcome={createProjectOutcome}
             />
           ) : null}
 

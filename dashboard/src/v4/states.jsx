@@ -95,6 +95,14 @@ export function Envelope({ value, children }) {
   if (!value) {
     return <StateBlock state={DataState.LOADING} />
   }
+  // `StateBlock` only ever *displays* its children for ready/partial/stale
+  // (see the `state === ... ? children : null` line above) -- but a
+  // function child must not even be *called* outside that set, because
+  // `value.data` is `null` for every other state (unavailable/error/empty/
+  // loading) and a caller destructuring it immediately (the common,
+  // reasonable shape for a render-prop) crashes before StateBlock gets the
+  // chance to discard the result.
+  const isShown = value.state === DataState.READY || value.state === DataState.PARTIAL || value.state === DataState.STALE
   return (
     <StateBlock
       state={value.state}
@@ -102,7 +110,7 @@ export function Envelope({ value, children }) {
       uncertainty={value.uncertainty || []}
       testOnly={value.isTestOnly === true}
     >
-      {typeof children === 'function' ? children(value.data) : children}
+      {isShown ? (typeof children === 'function' ? children(value.data) : children) : null}
     </StateBlock>
   )
 }

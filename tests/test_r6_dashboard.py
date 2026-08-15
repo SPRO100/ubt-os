@@ -121,10 +121,17 @@ def test_dashboard_v4_ships_the_canonical_sections_and_client() -> None:
 
 
 def test_dashboard_v4_covers_every_section_of_the_canonical_intent() -> None:
-    """The owner's canonical intent lists eleven areas; each needs a screen."""
+    """The owner's canonical intent lists eleven areas plus Projects; each needs a screen.
+
+    The owner explicitly asked for project creation to live in the left-nav
+    as its own section (previously a header popover whose validation was
+    easy to miss, which read as "the button doesn't work") -- so the
+    canonical count is twelve, not the original eleven.
+    """
     names = set(_v4_sources())
     for section in (
         "Today.jsx",
+        "Projects.jsx",
         "StrategyLab.jsx",
         "Approvals.jsx",
         "ContentPipeline.jsx",
@@ -138,7 +145,7 @@ def test_dashboard_v4_covers_every_section_of_the_canonical_intent() -> None:
     ):
         assert section in names, f"missing canonical V4 section: {section}"
     shell = (V4 / "Shell.jsx").read_text(encoding="utf-8")
-    assert shell.count("id: '") == 11
+    assert shell.count("id: '") == 12
 
 
 def test_dashboard_v4_offers_all_three_canonical_decisions() -> None:
