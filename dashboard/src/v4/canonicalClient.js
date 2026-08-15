@@ -773,15 +773,19 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
     async createProject({ workspaceId, name, goal, primaryKpi, conversionEvents, description, idempotencyKey, signal = null }) {
       requireNonEmptyString(workspaceId, 'invalid_request', 'creating a project requires a workspace')
       requireNonEmptyString(name, 'invalid_request', 'a project requires a name')
-      requireNonEmptyString(goal, 'invalid_request', 'a project requires a goal')
-      requireNonEmptyString(primaryKpi, 'invalid_request', 'a project requires a primary KPI')
+      // Only the name is a genuine ask for a first-time operator -- the rest
+      // of `ProjectPolicyDocument` (goal/primary_kpi/conversion_events) is
+      // real server-required data (`ProjectCreateRequest` in
+      // domain_contracts.py), but nobody creating their very first project
+      // has a KPI or a conversion-event taxonomy ready yet. Filling in an
+      // honest, visibly-a-placeholder default here means "create project"
+      // only ever blocks on the one field a user actually has an answer
+      // for; a later policy edit (a separate, existing action) is where
+      // real values replace these.
       const events = String(conversionEvents || '')
         .split(',')
         .map(slugifyEventKey)
         .filter(Boolean)
-      if (events.length === 0) {
-        throw new CanonicalClientError('invalid_request', 'a project requires at least one conversion event')
-      }
       if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
         throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
       }
@@ -796,9 +800,9 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
           name: name.trim(),
           description: description && description.trim() ? description.trim() : null,
           initial_policy: {
-            goal: goal.trim(),
-            primary_kpi: slugifyKey(primaryKpi),
-            conversion_events: events,
+            goal: goal && goal.trim() ? goal.trim() : name.trim(),
+            primary_kpi: primaryKpi && primaryKpi.trim() ? slugifyKey(primaryKpi) : 'revenue',
+            conversion_events: events.length ? events : ['LEAD'],
           },
           policy_reason: 'Initial project policy',
         },

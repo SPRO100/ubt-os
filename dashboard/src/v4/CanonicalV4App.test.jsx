@@ -20,7 +20,7 @@ describe('shell', () => {
     for (const section of SECTIONS) {
       expect(screen.getByRole('button', { name: new RegExp(section.label) })).toBeTruthy()
     }
-    expect(SECTIONS).toHaveLength(11)
+    expect(SECTIONS).toHaveLength(12)
   })
 
   it('falls back to Today for an unknown hash', () => {
@@ -38,7 +38,7 @@ describe('shell', () => {
     renderApp({}, {}, 'profit')
     expect(screen.getByRole('heading', { level: 1, name: 'Profit Center' })).toBeTruthy()
     expect(screen.getByText('Выручка, затраты и атрибуция')).toBeTruthy()
-    expect(screen.getByText('11 разделов')).toBeTruthy()
+    expect(screen.getByText('12 разделов')).toBeTruthy()
   })
 
   it('skips the tall page-header title on Today (the brief is its own heading) but keeps it everywhere else', () => {
@@ -117,65 +117,57 @@ describe('project and subproject switcher', () => {
   })
 })
 
-describe('create project (owner-only canonical project creation form)', () => {
-  it('does not offer the control when no handler was supplied', () => {
-    renderApp()
-    expect(screen.queryByRole('button', { name: '+ Новый проект' })).toBeNull()
+describe('Проекты section (canonical project creation, moved out of the context-strip popover)', () => {
+  it('is reachable from the left nav under its own section, not a popover', () => {
+    renderApp({}, {}, 'projects')
+    expect(screen.getByRole('heading', { level: 1, name: 'Проекты' })).toBeTruthy()
+    expect(screen.getByLabelText('Название проекта')).toBeTruthy()
   })
 
   it('is still reachable when the context has not resolved -- exactly the state a first project is created from', () => {
-    renderApp({ context: envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }) }, { onCreateProject: vi.fn() })
-    expect(screen.getByRole('button', { name: '+ Новый проект' })).toBeTruthy()
-  })
-
-  it('toggles the form open and closed without sending anything', () => {
-    const onCreateProject = vi.fn()
-    renderApp({}, { onCreateProject })
-    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    renderApp({ context: envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }) }, {}, 'projects')
     expect(screen.getByLabelText('Название проекта')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
-    expect(screen.queryByLabelText('Название проекта')).toBeNull()
-    expect(onCreateProject).not.toHaveBeenCalled()
   })
 
-  it('names every missing field rather than silently disabling submit', () => {
+  it('only blocks submit on a missing name -- goal/KPI/conversion events are optional, defaulted server-side', () => {
     const onCreateProject = vi.fn()
-    renderApp({}, { onCreateProject })
-    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    renderApp({}, { onCreateProject }, 'projects')
     fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }))
     expect(screen.getByRole('alert').textContent).toContain('название')
-    expect(screen.getByRole('alert').textContent).toContain('цель')
     expect(onCreateProject).not.toHaveBeenCalled()
   })
 
-  it('submits the exact typed fields once every required one is filled', () => {
+  it('submits with just a name -- the advanced fields stay collapsed and unfilled', () => {
     const onCreateProject = vi.fn()
-    renderApp({}, { onCreateProject })
-    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    renderApp({}, { onCreateProject }, 'projects')
     fireEvent.change(screen.getByLabelText('Название проекта'), { target: { value: 'Запуск в РФ' } })
-    fireEvent.change(screen.getByLabelText('Цель проекта'), { target: { value: 'Расти на рынке РФ' } })
-    fireEvent.change(screen.getByLabelText('Главная метрика успеха'), { target: { value: 'выручка' } })
-    fireEvent.change(screen.getByLabelText('События конверсии (через запятую)'), { target: { value: 'лид, покупка' } })
     fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }))
     expect(onCreateProject).toHaveBeenCalledWith({
-      name: 'Запуск в РФ',
-      goal: 'Расти на рынке РФ',
-      primaryKpi: 'выручка',
-      conversionEvents: 'лид, покупка',
-      description: '',
+      name: 'Запуск в РФ', goal: '', primaryKpi: '', conversionEvents: '', description: '',
     })
   })
 
-  it('shows a successful creation only from the server-confirmed response, with the real resource id', () => {
+  it('reveals the optional advanced fields on request and includes them when filled', () => {
+    const onCreateProject = vi.fn()
+    renderApp({}, { onCreateProject }, 'projects')
+    fireEvent.change(screen.getByLabelText('Название проекта'), { target: { value: 'Запуск в РФ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Дополнительные поля (необязательно)' }))
+    fireEvent.change(screen.getByLabelText('Цель проекта (по умолчанию — название)'), { target: { value: 'Расти на рынке РФ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }))
+    expect(onCreateProject).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Запуск в РФ', goal: 'Расти на рынке РФ' }),
+    )
+  })
+
+  it('shows a successful creation only from the server-confirmed response', () => {
     const { container } = render(
       <CanonicalV4App
         data={testOnlyDashboard()}
         handlers={{ onCreateProject: vi.fn() }}
         createProjectOutcome={{ state: 'succeeded', projectId: 'project-real-1' }}
-        initialSection="today"
+        initialSection="projects"
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
     expect(container.querySelector('[data-outcome="succeeded"]')).toBeTruthy()
   })
 
@@ -185,10 +177,9 @@ describe('create project (owner-only canonical project creation form)', () => {
         data={testOnlyDashboard()}
         handlers={{ onCreateProject: vi.fn() }}
         createProjectOutcome={{ state: 'failed', reason: 'workspace_role_forbidden' }}
-        initialSection="today"
+        initialSection="projects"
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
     const outcome = container.querySelector('[data-outcome="failed"]')
     expect(outcome).toBeTruthy()
     expect(outcome.textContent).toContain('workspace_role_forbidden')

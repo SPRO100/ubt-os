@@ -10,7 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ubt_os import __version__
-from ubt_os.api.dependencies import require_authenticated, require_new_api_enabled
+from ubt_os.api.dependencies import (
+    require_authenticated,
+    require_authenticated_or_dashboard_session,
+    require_new_api_enabled,
+)
 from ubt_os.api.errors import (
     ApiProblem,
     api_problem_handler,
@@ -447,6 +451,15 @@ def create_app(
         ],
     )
     protected.include_router(health.protected_router, tags=["health"])
+    dashboard_health = APIRouter(
+        prefix="/api/v1",
+        dependencies=[
+            Depends(require_new_api_enabled),
+            Depends(require_authenticated_or_dashboard_session),
+        ],
+    )
+    dashboard_health.include_router(health.dashboard_router, tags=["health"])
+    app.include_router(dashboard_health)
     protected.include_router(system.router, tags=["system"])
     protected.include_router(orchestrator.router, tags=["orchestrator"])
 

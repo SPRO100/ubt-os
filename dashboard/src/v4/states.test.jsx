@@ -10,7 +10,7 @@
  * testOnly or uncertainty -- must never carry it.
  */
 import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DataState } from './contracts'
 import { Envelope } from './states'
 
@@ -101,5 +101,22 @@ describe('StateBlock / Envelope success signalling', () => {
     const { container } = render(<Envelope value={null} />)
     expect(container.querySelector('.v4-state--clean')).toBeFalsy()
     expect(container.querySelector('.v4-state[data-state="loading"]')).toBeTruthy()
+  })
+
+  it('never calls a function child for a non-ready state -- `data` is null there, and a render-prop that destructures it immediately must not crash', () => {
+    const spy = vi.fn(() => <p>should never render</p>)
+    for (const state of [DataState.LOADING, DataState.UNAVAILABLE, DataState.ERROR]) {
+      const value = state === DataState.LOADING ? null : { state, data: null, uncertainty: [], reason: 'because' }
+      const { unmount } = render(<Envelope value={value}>{spy}</Envelope>)
+      unmount()
+    }
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('does call the function child, with the real data, once the envelope is ready', () => {
+    const spy = vi.fn(() => <p>shown</p>)
+    const value = { state: DataState.READY, data: { hello: 'world' }, uncertainty: [] }
+    render(<Envelope value={value}>{spy}</Envelope>)
+    expect(spy).toHaveBeenCalledWith({ hello: 'world' })
   })
 })
