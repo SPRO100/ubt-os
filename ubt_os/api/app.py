@@ -45,6 +45,9 @@ from ubt_os.api.routers import (
     white_pilots,
 )
 from ubt_os.api.settings import GatewaySettings
+from ubt_os.core.control_surfaces_core import ControlSurfaceEngine
+from ubt_os.core.control_surface_supabase_store import SupabaseControlSurfaceStateStore
+from ubt_os.services.control_surface_resolver import ProductionControlSurfaceResolver
 from ubt_os.services.health import DependencyHealth, check_dependencies
 from ubt_os.services.attribution import AttributionStore
 from ubt_os.services.attribution_adapters import AttributionAdapterRegistry
@@ -115,6 +118,7 @@ def create_app(
     expansion_store: ExpansionStore | None = None,
     media_providers: MediaProviders | None = None,
     media_operation_store: MediaOperationStore | None = None,
+    control_surface_resolver: ProductionControlSurfaceResolver | None = None,
 ) -> FastAPI:
     gateway_settings = GatewaySettings.from_env() if settings is None else settings
     owns_idempotency_store = idempotency_store is None
@@ -180,6 +184,24 @@ def create_app(
     app.state.security_audit_writer = audit_writer
     app.state.telegram_identity_store = identity_store
     app.state.domain_store = domain_store or DomainStore(data_client)
+    # `control_surface_resolver` stays unset (None) exactly like every other
+    # unconfigured integration when Supabase credentials are absent -- the
+    # router's own `resolver is None` fail-closed branch already handles
+    # that honestly (`control_surface_resolver_unavailable`), unchanged.
+    app.state.control_surface_resolver = control_surface_resolver or (
+        ProductionControlSurfaceResolver(
+            ControlSurfaceEngine(
+                store=SupabaseControlSurfaceStateStore(
+                    supabase_url=gateway_settings.supabase_data.supabase_url or "",
+                    service_key=gateway_settings.supabase_data.service_key,
+                    timeout_seconds=gateway_settings.supabase_data.timeout_seconds,
+                )
+            ),
+            app.state.domain_store,
+        )
+        if gateway_settings.supabase_data.configured
+        else None
+    )
     app.state.durable_job_store = durable_job_store or DurableJobStore(data_client)
     app.state.orchestrator_control_store = (
         orchestrator_control_store or OrchestratorControlStore(data_client)
