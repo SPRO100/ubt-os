@@ -24,7 +24,7 @@ from ubt_os.services.supabase_auth import AuthenticatedUser
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/control-surfaces",
-    dependencies=[Depends(require_trusted_origin), Depends(require_new_api_enabled)],
+    dependencies=[Depends(require_new_api_enabled)],
 )
 
 
@@ -260,7 +260,11 @@ async def thread(
     )
 
 
-@router.post("/thread/messages", response_model=ControlSurfaceThreadResponse)
+@router.post(
+    "/thread/messages",
+    response_model=ControlSurfaceThreadResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def post_thread_message(
     workspace_id: UUID,
     body: ControlSurfaceThreadMessageRequest,
@@ -292,7 +296,11 @@ async def post_thread_message(
     return await resolver.post_thread_message(body=body, auth_user=user, trace_id=body.trace_id)
 
 
-@router.post("/mutations", response_model=ControlSurfaceMutationResponse)
+@router.post(
+    "/mutations",
+    response_model=ControlSurfaceMutationResponse,
+    dependencies=[Depends(require_trusted_origin)],
+)
 async def mutate(
     workspace_id: UUID,
     body: ControlSurfaceMutationRequest,
