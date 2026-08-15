@@ -32,8 +32,18 @@ CREATE TABLE IF NOT EXISTS control_surface_reservations (
     PRIMARY KEY (partition, entity_key)
 );
 
-REVOKE ALL ON control_surface_state FROM PUBLIC;
-REVOKE ALL ON control_surface_reservations FROM PUBLIC;
+-- 13_enable_rls.sql's own migration is dynamic (it walks pg_class), but
+-- only at the moment it runs -- it already ran once on this database before
+-- this migration existed, so it will not retroactively cover these two new
+-- tables. Every migration after 13 enables RLS on its own new tables
+-- directly (see 36_account_edition_identity.sql); this one follows suit.
+ALTER TABLE control_surface_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_surface_state FORCE ROW LEVEL SECURITY;
+ALTER TABLE control_surface_reservations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE control_surface_reservations FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON control_surface_state FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON control_surface_reservations FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON control_surface_state TO service_role;
 GRANT SELECT, INSERT ON control_surface_reservations TO service_role;
 
