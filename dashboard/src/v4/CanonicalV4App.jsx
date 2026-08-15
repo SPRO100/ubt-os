@@ -32,6 +32,7 @@ export default function CanonicalV4App({
   decision = null,
   recommendationDecision = null,
   createMediaOperationOutcome = null,
+  createProjectOutcome = null,
   createCalendarMasterOutcome = null,
   createCalendarOverrideOutcome = null,
   createCalendarTransitionOutcome = null,
@@ -70,6 +71,8 @@ export default function CanonicalV4App({
       demoData={demoData}
       onSelectProject={handlers.onSelectProject || null}
       onSelectSubproject={handlers.onSelectSubproject || null}
+      onCreateProject={handlers.onCreateProject || null}
+      createProjectOutcome={createProjectOutcome}
     >
       {section => (
         <>

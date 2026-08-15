@@ -56,6 +56,10 @@ const ROUTES = Object.freeze({
   // `GET /workspaces/{workspace_id}` (`routers/domain.py`) -- the only real
   // source of the caller's own role in this workspace.
   workspace: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}`,
+  // `POST /workspaces/{workspace_id}/projects` (`routers/domain.py`,
+  // `create_project`) -- canonical project creation with immutable initial
+  // policy. `DOMAIN_V2`-gated, same as `workspace` above.
+  projects: workspaceId => `${API_ROOT}/workspaces/${encodeURIComponent(workspaceId)}/projects`,
   // Account Fleet canonical read model (PR #166, `routers/publication.py`) --
   // a distinct, newly-added route family from the legacy
   // `control-surfaces/fleet` the `fleet()` method above reads. That binding
@@ -310,6 +314,56 @@ function requireNonEmptyString(value, code, message) {
   if (typeof value !== 'string' || !value.trim()) {
     throw new CanonicalClientError(code, message)
   }
+}
+
+// Translit + normalize free text into the server's `_SLUG_PATTERN`
+// (`^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$`) -- lowercase, hyphen-separated,
+// 3-80 chars, first/last char alphanumeric. Falls back to a short
+// timestamp-derived slug for input that normalizes to nothing (e.g. a name
+// that is entirely punctuation or non-Latin symbols the transliteration
+// table below doesn't cover).
+const CYRILLIC_TRANSLIT = Object.freeze({
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+  й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+  у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '',
+  э: 'e', ю: 'yu', я: 'ya',
+})
+
+function transliterate(value) {
+  return String(value)
+    .toLowerCase()
+    .split('')
+    .map(char => (Object.prototype.hasOwnProperty.call(CYRILLIC_TRANSLIT, char) ? CYRILLIC_TRANSLIT[char] : char))
+    .join('')
+}
+
+function slugify(value) {
+  const base = transliterate(value)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  const padded = base.length >= 3 ? base : `${base}${base ? '-' : ''}project-${Date.now().toString(36)}`
+  return padded.slice(0, 80).replace(/-+$/g, '') || `project-${Date.now().toString(36)}`
+}
+
+// `_KEY_PATTERN` (`^[a-z][a-z0-9_.-]{1,79}$`) -- used for `primary_kpi`.
+function slugifyKey(value) {
+  const base = transliterate(value)
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  const withLeadingLetter = /^[a-z]/.test(base) ? base : `metric_${base}`
+  return (withLeadingLetter || 'metric').slice(0, 80).replace(/_+$/g, '') || 'metric'
+}
+
+// `_EVENT_KEY_PATTERN` (`^[A-Z][A-Z0-9_]{1,99}$`) -- used per entry of
+// `conversion_events`.
+function slugifyEventKey(value) {
+  const base = transliterate(value)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  if (!base) return ''
+  const withLeadingLetter = /^[A-Z]/.test(base) ? base : `EVENT_${base}`
+  return withLeadingLetter.slice(0, 100).replace(/_+$/g, '')
 }
 
 /**
@@ -697,6 +751,57 @@ export function createCanonicalClient({ fetchImpl = null } = {}) {
         fetchImpl,
         extraHeaders: { 'Idempotency-Key': idempotencyKey },
         body: { expected_status: 'needs_approval', reason: reason.trim() },
+      })
+      if (result.state !== DataState.READY) return result
+      return envelope(DataState.READY, { traceId: result.traceId, data: result.data })
+    },
+
+    /**
+     * Create a project with an immutable initial policy
+     * (`ProjectCreateRequest`/`routers/domain.py`, `create_project`). The
+     * server's `slug`/`primary_kpi`/`conversion_events` fields are each
+     * pattern-constrained (`_SLUG_PATTERN`, `_KEY_PATTERN`,
+     * `_EVENT_KEY_PATTERN` in `domain_contracts.py`) in a way a first-time
+     * user has no reason to know about, so this normalizes the free-text
+     * form fields the same way every time rather than surfacing a 422 for
+     * "Запуск в РФ" or "лид,покупка". The rest of `ProjectPolicyDocument`
+     * (platforms, accounts, formats, brand/persona/claims rules) is left at
+     * its empty default -- a real policy edit is a separate, later action
+     * through `PolicyVersionCreateRequest`, not something this minimal
+     * creation form should have to also collect up front.
+     */
+    async createProject({ workspaceId, name, goal, primaryKpi, conversionEvents, description, idempotencyKey, signal = null }) {
+      requireNonEmptyString(workspaceId, 'invalid_request', 'creating a project requires a workspace')
+      requireNonEmptyString(name, 'invalid_request', 'a project requires a name')
+      requireNonEmptyString(goal, 'invalid_request', 'a project requires a goal')
+      requireNonEmptyString(primaryKpi, 'invalid_request', 'a project requires a primary KPI')
+      const events = String(conversionEvents || '')
+        .split(',')
+        .map(slugifyEventKey)
+        .filter(Boolean)
+      if (events.length === 0) {
+        throw new CanonicalClientError('invalid_request', 'a project requires at least one conversion event')
+      }
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+        throw new CanonicalClientError('invalid_idempotency_key', 'idempotency key is out of bounds')
+      }
+      const slug = slugify(name)
+      const result = await request(ROUTES.projects(workspaceId), {
+        method: 'POST',
+        signal,
+        fetchImpl,
+        extraHeaders: { 'Idempotency-Key': idempotencyKey },
+        body: {
+          slug,
+          name: name.trim(),
+          description: description && description.trim() ? description.trim() : null,
+          initial_policy: {
+            goal: goal.trim(),
+            primary_kpi: slugifyKey(primaryKpi),
+            conversion_events: events,
+          },
+          policy_reason: 'Initial project policy',
+        },
       })
       if (result.state !== DataState.READY) return result
       return envelope(DataState.READY, { traceId: result.traceId, data: result.data })

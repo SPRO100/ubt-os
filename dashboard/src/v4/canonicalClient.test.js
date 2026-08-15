@@ -2095,6 +2095,96 @@ describe('project action decision (approve/revise/reject, PR #141/#142 contract)
   })
 })
 
+describe('create project (owner-only canonical project creation, `routers/domain.py::create_project`)', () => {
+  const CREATE_SCOPE = {
+    workspaceId: 'workspace-1',
+    name: 'Запуск в РФ',
+    goal: 'Расти в рынке РФ',
+    primaryKpi: 'Выручка',
+    conversionEvents: 'лид, покупка',
+    idempotencyKey: 'project-create-1234567',
+  }
+
+  function creationResponse() {
+    return { status: 'ok', resource_type: 'project', resource_id: 'project-1', workspace_id: 'workspace-1', version: 1 }
+  }
+
+  it('posts to the workspace-scoped projects route with the idempotency key as a header', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    await createCanonicalClient({ fetchImpl }).createProject(CREATE_SCOPE)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('/api/v1/workspaces/workspace-1/projects')
+    expect(init.headers['Idempotency-Key']).toBe('project-create-1234567')
+  })
+
+  it('transliterates and normalizes free-text Russian input into the server\'s pattern-constrained fields', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    await createCanonicalClient({ fetchImpl }).createProject(CREATE_SCOPE)
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.slug).toMatch(/^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/)
+    expect(body.name).toBe('Запуск в РФ')
+    expect(body.initial_policy.primary_kpi).toMatch(/^[a-z][a-z0-9_.-]{1,79}$/)
+    expect(body.initial_policy.goal).toBe('Расти в рынке РФ')
+    expect(body.initial_policy.conversion_events).toHaveLength(2)
+    for (const event of body.initial_policy.conversion_events) {
+      expect(event).toMatch(/^[A-Z][A-Z0-9_]{1,99}$/)
+    }
+    expect(body.policy_reason).toBe('Initial project policy')
+  })
+
+  it('omits description entirely rather than sending an empty string', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    await createCanonicalClient({ fetchImpl }).createProject({ ...CREATE_SCOPE, description: '   ' })
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body)
+    expect(body.description).toBeNull()
+  })
+
+  it('requires a workspace, name, goal and primary KPI without a request', async () => {
+    const fetchImpl = vi.fn()
+    const client = createCanonicalClient({ fetchImpl })
+    await expect(client.createProject({ ...CREATE_SCOPE, workspaceId: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createProject({ ...CREATE_SCOPE, name: '  ' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createProject({ ...CREATE_SCOPE, goal: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+    await expect(client.createProject({ ...CREATE_SCOPE, primaryKpi: '' })).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects conversion events that normalize to nothing (e.g. only punctuation) without a request', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createProject({ ...CREATE_SCOPE, conversionEvents: ' , ,,' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an idempotency key outside the server-declared 8-200 bound', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      createCanonicalClient({ fetchImpl }).createProject({ ...CREATE_SCOPE, idempotencyKey: 'short' }),
+    ).rejects.toBeInstanceOf(CanonicalClientError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('passes a successful creation through with its resource id intact', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, creationResponse()))
+    const result = await createCanonicalClient({ fetchImpl }).createProject(CREATE_SCOPE)
+    expect(result.state).toBe(DataState.READY)
+    expect(result.data.resource_id).toBe('project-1')
+  })
+
+  it('reports a replayed idempotency key with a different payload (409) as partial', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(409, { error: { code: 'idempotency_conflict' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createProject(CREATE_SCOPE)
+    expect(result.state).toBe(DataState.PARTIAL)
+  })
+
+  it('reports a caller without write access (403) as unavailable, not a false success', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(403, { error: { code: 'workspace_role_forbidden' } }))
+    const result = await createCanonicalClient({ fetchImpl }).createProject(CREATE_SCOPE)
+    expect(result.state).toBe(DataState.UNAVAILABLE)
+  })
+})
+
 describe('canonical media dispatch (caption/TTS/stock video/uniqualize/delete/cleanup, PR #147 contract)', () => {
   const MEDIA_SCOPE = { workspaceId: 'workspace-1', projectId: 'project-1', idempotencyKey: 'media-key-12345' }
 

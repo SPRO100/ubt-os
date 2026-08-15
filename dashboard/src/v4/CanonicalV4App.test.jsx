@@ -117,6 +117,84 @@ describe('project and subproject switcher', () => {
   })
 })
 
+describe('create project (owner-only canonical project creation form)', () => {
+  it('does not offer the control when no handler was supplied', () => {
+    renderApp()
+    expect(screen.queryByRole('button', { name: '+ Новый проект' })).toBeNull()
+  })
+
+  it('is still reachable when the context has not resolved -- exactly the state a first project is created from', () => {
+    renderApp({ context: envelope(DataState.UNAVAILABLE, { reason: 'no_active_project' }) }, { onCreateProject: vi.fn() })
+    expect(screen.getByRole('button', { name: '+ Новый проект' })).toBeTruthy()
+  })
+
+  it('toggles the form open and closed without sending anything', () => {
+    const onCreateProject = vi.fn()
+    renderApp({}, { onCreateProject })
+    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    expect(screen.getByLabelText('Название проекта')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(screen.queryByLabelText('Название проекта')).toBeNull()
+    expect(onCreateProject).not.toHaveBeenCalled()
+  })
+
+  it('names every missing field rather than silently disabling submit', () => {
+    const onCreateProject = vi.fn()
+    renderApp({}, { onCreateProject })
+    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }))
+    expect(screen.getByRole('alert').textContent).toContain('название')
+    expect(screen.getByRole('alert').textContent).toContain('цель')
+    expect(onCreateProject).not.toHaveBeenCalled()
+  })
+
+  it('submits the exact typed fields once every required one is filled', () => {
+    const onCreateProject = vi.fn()
+    renderApp({}, { onCreateProject })
+    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    fireEvent.change(screen.getByLabelText('Название проекта'), { target: { value: 'Запуск в РФ' } })
+    fireEvent.change(screen.getByLabelText('Цель проекта'), { target: { value: 'Расти на рынке РФ' } })
+    fireEvent.change(screen.getByLabelText('Главная метрика успеха'), { target: { value: 'выручка' } })
+    fireEvent.change(screen.getByLabelText('События конверсии (через запятую)'), { target: { value: 'лид, покупка' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }))
+    expect(onCreateProject).toHaveBeenCalledWith({
+      name: 'Запуск в РФ',
+      goal: 'Расти на рынке РФ',
+      primaryKpi: 'выручка',
+      conversionEvents: 'лид, покупка',
+      description: '',
+    })
+  })
+
+  it('shows a successful creation only from the server-confirmed response, with the real resource id', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateProject: vi.fn() }}
+        createProjectOutcome={{ state: 'succeeded', projectId: 'project-real-1' }}
+        initialSection="today"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    expect(container.querySelector('[data-outcome="succeeded"]')).toBeTruthy()
+  })
+
+  it('reports a failed creation with the server reason, not a fabricated one', () => {
+    const { container } = render(
+      <CanonicalV4App
+        data={testOnlyDashboard()}
+        handlers={{ onCreateProject: vi.fn() }}
+        createProjectOutcome={{ state: 'failed', reason: 'workspace_role_forbidden' }}
+        initialSection="today"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '+ Новый проект' }))
+    const outcome = container.querySelector('[data-outcome="failed"]')
+    expect(outcome).toBeTruthy()
+    expect(outcome.textContent).toContain('workspace_role_forbidden')
+  })
+})
+
 describe('Today', () => {
   it('opens with the orchestrator brief: the thread and the recommendation', () => {
     const { container } = renderApp()
