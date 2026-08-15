@@ -277,6 +277,43 @@ def test_projection_requires_a_session() -> None:
     assert response.status_code in {401, 403}
 
 
+def test_projection_answers_a_same_origin_read_with_no_origin_header() -> None:
+    """A same-origin browser GET often carries no `Origin` header at all.
+
+    The trusted-origin check is a CSRF guard for state-changing requests; a
+    read-only GET must not depend on it, or every same-origin dashboard load
+    fails closed with a false `untrusted_origin` before the session is even
+    checked (ARL: control-surfaces reads 403'd in production with a valid
+    session because the router applied the origin dependency to every route,
+    reads included).
+    """
+    engine = ControlSurfaceEngine()
+    resolver = _EngineResolver(engine, projects=frozenset({"project-a"}))
+    with _client(resolver) as client:
+        response = client.get(_url())  # deliberately no Origin header
+
+    assert response.status_code == 200
+    assert response.json()["authorized"] is True
+
+
+def test_mutations_still_require_a_trusted_origin() -> None:
+    """Unlike the reads, the mutation path is a CSRF-sensitive write."""
+    with _client() as client:
+        response = client.post(
+            f"/api/v1/workspaces/{WORKSPACE}/control-surfaces/mutations",
+            json={
+                "workspace_id": WORKSPACE,
+                "project_id": "project-a",
+                "command": "action.propose",
+                "action_type": "publication.publish",
+                "request_id": "no-origin-1",
+            },
+        )  # deliberately no Origin header
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "untrusted_origin"
+
+
 def test_projection_tells_the_screen_what_the_caller_may_decide() -> None:
     """An editor should not be offered an approval the server will refuse."""
     engine = ControlSurfaceEngine()
