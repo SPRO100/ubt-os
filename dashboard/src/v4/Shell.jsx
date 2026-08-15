@@ -11,6 +11,7 @@
  */
 import { useMemo, useState } from 'react'
 import { DataState } from './contracts'
+import { Field } from './ui'
 
 export const SECTIONS = Object.freeze([
   { id: 'today', label: 'Оркестратор', hint: 'Утренний брифинг, рекомендация и решения на сегодня' },
@@ -125,19 +126,170 @@ function ContextField({ label, children }) {
 }
 
 /**
+ * Inline project creation form, collapsed behind a toggle button next to the
+ * project switcher. Free-text: the caller (`V4Root.createProject`) is the
+ * one that normalizes into the server's pattern-constrained fields
+ * (slug/primary_kpi/conversion_events) via `canonicalClient.createProject` --
+ * this component only collects what a first-time operator can describe in
+ * plain Russian and reports a named outcome, never a fabricated success.
+ */
+function CreateProjectForm({ onCreate, outcome, onDone }) {
+  const [name, setName] = useState('')
+  const [goal, setGoal] = useState('')
+  const [primaryKpi, setPrimaryKpi] = useState('')
+  const [conversionEvents, setConversionEvents] = useState('')
+  const [description, setDescription] = useState('')
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false)
+  const busy = Boolean(outcome) && outcome.state === 'sending'
+
+  const problems = []
+  if (!name.trim()) problems.push('название')
+  if (!goal.trim()) problems.push('цель')
+  if (!primaryKpi.trim()) problems.push('ключевую метрику')
+  if (!conversionEvents.split(',').map(value => value.trim()).filter(Boolean).length) {
+    problems.push('хотя бы одно событие конверсии')
+  }
+
+  return (
+    <form
+      className="v4-create-project"
+      aria-busy={busy ? 'true' : 'false'}
+      onSubmit={event => {
+        event.preventDefault()
+        setAttemptedSubmit(true)
+        if (busy || !onCreate || problems.length > 0) return
+        onCreate({ name, goal, primaryKpi, conversionEvents, description })
+      }}
+    >
+      <Field label="Название проекта">
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={name}
+          onChange={event => setName(event.target.value)}
+          placeholder="Напр. Запуск в РФ"
+          disabled={busy}
+        />
+      </Field>
+      <Field label="Цель проекта">
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={goal}
+          onChange={event => setGoal(event.target.value)}
+          placeholder="Что этот проект должен сделать"
+          disabled={busy}
+        />
+      </Field>
+      <Field label="Главная метрика успеха">
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={primaryKpi}
+          onChange={event => setPrimaryKpi(event.target.value)}
+          placeholder="Напр. выручка"
+          disabled={busy}
+        />
+      </Field>
+      <Field label="События конверсии (через запятую)">
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={conversionEvents}
+          onChange={event => setConversionEvents(event.target.value)}
+          placeholder="Напр. лид, покупка"
+          disabled={busy}
+        />
+      </Field>
+      <Field label="Описание (необязательно)">
+        <input
+          className="v4-thread__input"
+          type="text"
+          value={description}
+          onChange={event => setDescription(event.target.value)}
+          placeholder="Короткое описание"
+          disabled={busy}
+        />
+      </Field>
+
+      <div className="v4-thread__composer">
+        <button type="submit" className="v4-thread__send" disabled={busy} aria-busy={busy ? 'true' : 'false'}>
+          Создать проект
+        </button>
+        <button type="button" className="v4-settings-button" onClick={onDone} disabled={busy}>
+          Отмена
+        </button>
+      </div>
+
+      {attemptedSubmit && problems.length > 0 ? (
+        <p className="v4-row__meta" role="alert">
+          Заполните: {problems.join(', ')}.
+        </p>
+      ) : null}
+      {busy ? (
+        <p className="v4-row__meta" role="status" aria-live="polite">
+          Создание…
+        </p>
+      ) : null}
+      {outcome && outcome.state === 'succeeded' ? (
+        <p className="v4-row__meta" role="status" aria-live="polite" data-outcome="succeeded">
+          Проект создан. Выберите его в списке выше.
+        </p>
+      ) : null}
+      {outcome && outcome.state === 'duplicate' ? (
+        <p className="v4-row__meta" role="status" aria-live="polite" data-outcome="duplicate">
+          Такой проект уже создавался — новый не добавлен.
+        </p>
+      ) : null}
+      {outcome && outcome.state === 'failed' ? (
+        <p className="v4-row__meta" role="alert" data-outcome="failed">
+          Не удалось создать проект: <code>{outcome.reason}</code>
+        </p>
+      ) : null}
+    </form>
+  )
+}
+
+/**
  * Project and subproject switcher.
  *
  * Switching context is a server-owned decision in the core — it invalidates
  * pending confirmations — so this control reports the choice upward and never
  * changes what is displayed on its own.
  */
-function ContextStrip({ context, projects, demoData = false, onSelectProject, onSelectSubproject }) {
+function ContextStrip({
+  context,
+  projects,
+  demoData = false,
+  onSelectProject,
+  onSelectSubproject,
+  onCreateProject,
+  createProjectOutcome,
+}) {
+  const [creatingProject, setCreatingProject] = useState(false)
   const value = context && context.state === DataState.READY ? context.data : null
+  // Only rendered while the form is closed: once open, the form's own
+  // "Отмена" button is the sole way to close it -- two same-labelled buttons
+  // (this one relabelled plus the form's) would be ambiguous to both a
+  // screen reader and `getByRole`.
+  const createProjectButton = onCreateProject && !creatingProject ? (
+    <button type="button" className="v4-settings-button" onClick={() => setCreatingProject(true)} aria-expanded="false">
+      + Новый проект
+    </button>
+  ) : null
   if (!value) {
     return (
       <div className="v4-context-strip">
         <ContextField label="Активный проект">—</ContextField>
         <span className="v4-pill v4-pill--warn">Контекст не загружен</span>
+        {createProjectButton}
+        {creatingProject ? (
+          <CreateProjectForm
+            onCreate={onCreateProject}
+            outcome={createProjectOutcome}
+            onDone={() => setCreatingProject(false)}
+          />
+        ) : null}
       </div>
     )
   }
@@ -212,6 +364,15 @@ function ContextStrip({ context, projects, demoData = false, onSelectProject, on
       >
         <span aria-hidden="true">⚙</span> Настройки
       </button>
+
+      {createProjectButton}
+      {creatingProject ? (
+        <CreateProjectForm
+          onCreate={onCreateProject}
+          outcome={createProjectOutcome}
+          onDone={() => setCreatingProject(false)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -224,6 +385,8 @@ export default function Shell({
   demoData = false,
   onSelectProject = null,
   onSelectSubproject = null,
+  onCreateProject = null,
+  createProjectOutcome = null,
   children,
 }) {
   const [section, setSection] = useState(() => (SECTION_IDS.has(initialSection) ? initialSection : 'today'))
@@ -267,6 +430,8 @@ export default function Shell({
           demoData={demoData}
           onSelectProject={onSelectProject}
           onSelectSubproject={onSelectSubproject}
+          onCreateProject={onCreateProject}
+          createProjectOutcome={createProjectOutcome}
         />
         <main id="v4-main" className="v4-main" tabIndex={-1} aria-label={current.label}>
           {/* The orchestrator brief already carries its own heading and

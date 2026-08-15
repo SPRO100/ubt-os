@@ -396,6 +396,12 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
   // and a refused/duplicate create must show on the Media Operations form,
   // never bleed into an unrelated decision's own outcome banner.
   const [createMediaOperationOutcome, setCreateMediaOperationOutcome] = useState(null)
+  // Creating a project is workspace-scoped, not project-scoped -- it must
+  // stay reachable even when there is no single unambiguous active project
+  // (`scope` below is null), which is exactly the state a first project or a
+  // second project gets created from. Its own outcome slot, same reasoning
+  // as `createMediaOperationOutcome` above.
+  const [createProjectOutcome, setCreateProjectOutcome] = useState(null)
   // Kept as two separate states, not one: a failed override create must show
   // on the override form, never bleed into the master form's own outcome
   // banner, and vice versa -- same reasoning as the split above.
@@ -750,6 +756,52 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       setReload(value => value + 1)
     }
   }, [canonical, scope])
+
+  /**
+   * Create a project (`create_project`, `routers/domain.py`). Unlike every
+   * other mutation here, this one only needs `workspaceId` -- `scope` also
+   * requires an already-resolved active project, which is exactly what may
+   * not exist yet when this form is the thing an operator reaches for.
+   *
+   * There is deliberately no local project list to append the new row to
+   * (none is read anywhere in this file yet -- the dashboard still only ever
+   * shows the server's single resolved `active_context`), so a successful
+   * create cannot select the new project automatically. Once a second active
+   * project exists, `active_context.project_id` correctly goes back to
+   * `null` (the server's own "don't guess" rule) until a real project
+   * switcher is built; `setReload` at least re-reads the session so that
+   * change is reflected immediately rather than looking stale.
+   */
+  const createProject = useMemo(() => {
+    if (!workspaceId) return null
+    return async ({ name, goal, primaryKpi, conversionEvents, description }) => {
+      setCreateProjectOutcome({ state: 'sending' })
+      try {
+        const result = await canonical.createProject({
+          workspaceId,
+          name,
+          goal,
+          primaryKpi,
+          conversionEvents,
+          description,
+          idempotencyKey: `project-create-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`.slice(0, 200),
+        })
+        if (result.state === DataState.READY) {
+          setCreateProjectOutcome({ state: 'succeeded', projectId: result.data && result.data.resource_id })
+        } else if (result.state === DataState.PARTIAL) {
+          setCreateProjectOutcome({ state: 'duplicate', reason: result.reason || 'duplicate_job' })
+        } else {
+          setCreateProjectOutcome({ state: 'failed', reason: result.reason || 'project_create_failed' })
+        }
+      } catch (error) {
+        setCreateProjectOutcome({
+          state: 'failed',
+          reason: (error && error.code) || 'project_create_failed',
+        })
+      }
+      setReload(value => value + 1)
+    }
+  }, [canonical, workspaceId])
 
   /**
    * Create a master schedule entry
@@ -1607,6 +1659,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       }
     }
     if (createMediaOperation) base = { ...base, onCreateMediaOperation: createMediaOperation }
+    if (createProject) base = { ...base, onCreateProject: createProject }
     if (createCalendarMaster) base = { ...base, onCreateCalendarMaster: createCalendarMaster }
     if (createCalendarOverride) base = { ...base, onCreateCalendarOverride: createCalendarOverride }
     if (createCalendarTransition) base = { ...base, onCreateCalendarTransition: createCalendarTransition }
@@ -1626,6 +1679,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
     }
   }, [
     createMediaOperation,
+    createProject,
     createCalendarMaster,
     createCalendarOverride,
     createCalendarTransition,
@@ -1653,6 +1707,7 @@ export default function V4Root({ client = null, initialSection = 'today' }) {
       decision={decision}
       recommendationDecision={recommendationDecision}
       createMediaOperationOutcome={createMediaOperationOutcome}
+      createProjectOutcome={createProjectOutcome}
       createCalendarMasterOutcome={createCalendarMasterOutcome}
       createCalendarOverrideOutcome={createCalendarOverrideOutcome}
       createCalendarTransitionOutcome={createCalendarTransitionOutcome}
