@@ -3,16 +3,16 @@
 
 # Core AI
 anthropic==0.111.0
-litellm==1.84.10
+litellm==1.97.0
 
 # Database
 supabase==2.31.0
 
 # Async & HTTP
 httpx==0.28.1
-redis[asyncio]==8.0.0
-fastapi==0.140.0
-uvicorn==0.51.0
+redis[asyncio]==8.1.0
+fastapi==0.141.1
+uvicorn==0.52.4
 
 # Telegram
 telethon==1.44.0
@@ -28,5 +28,5 @@ cryptography==49.0.0
 edge-tts==7.2.8
 
 # Utilities
-python-dotenv==1.2.2
-typing_extensions==4.15.0
+python-dotenv==1.2.3
+typing_extensions==4.16.0
