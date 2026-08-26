@@ -146,7 +146,8 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
 | Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`). Не подтверждено вживую — сервис ждёт рестарта |
-| Session Recovery Pipeline (bounded, fail-closed cookie-consent auto-recovery) | IMPLEMENTED, TESTED; DEPLOY PENDING | ADR 0032; AutoSocial `81d2eed` (`session-recovery.js`, `instagram-recovery.js`), content-os `79e8cbe` (Dashboard observability); 28+6 new tests, full suites pass. Not confirmed live — same restart blocker as above; controlled 4-account E2E not yet run |
+| Session Recovery Pipeline — state machine, fail-closed safety, batch isolation | DEPLOYED, TESTED | ADR 0032; AutoSocial `81d2eed`, content-os `79e8cbe`. Confirmed via a real 4-account E2E (2026-08-26): correct classification, no security bypass, no infinite loop (REDIRECT_LOOP triggered correctly twice), Persona stayed healthy, accounts fully isolated |
+| Session Recovery Pipeline — actual cookie-consent auto-recovery action | PARTIAL / NOT YET WORKING | Same E2E: 0/4 real accounts reached READY. 2 clicked the correct button but the state didn't advance after re-verify (redirect-loop, not yet root-caused); 1 found no recognized button at all. Not fixed in this checkpoint - needs separate investigation |
 | `content-os` ↔ `AutoSocial` session-status contract | IMPLEMENTED, TESTED; DEPLOY PENDING | `SessionStatus`/`ImportRecordResult`/`ImportReport` типы включают `challenge_required`/`CHALLENGE_REQUIRED`; publish-readiness gate, Dashboard tone/label, import summary и session filter обновлены (content-os commit `14a7973`, 755/755 тестов, `tsc --noEmit` чист). Не подтверждено вживую — сервис ждёт рестарта |
 | Supplier file import: format/platform detection | DEPLOYED, TESTED | `detector.js` + adapters (`instagram-colon`, `tiktok-pipe7`, `youtube-supplier`, `csv`, `credentials-auto`); 318 AutoSocial-тестов, 307 pass (11 pre-existing unrelated fails в `tiktok-blocking-overlays.test.js`) |
 | Supplier file import: JSON cookie bundle detection | DEPLOYED, TESTED | `field-detect.js`, `tokenizer.js`, `credentials-auto.js` (2026-08-26) |
@@ -188,27 +189,42 @@ Readiness → Session Recovery**
      (подтверждено реальным 4-аккаунтным batch update-session тестом
      2026-08-26 — cookies успешно импортированы для всех 4).
   6. **Session Recovery Pipeline**: детерминированная, bounded state
-     machine между Session Verification и READY, распознающая и безопасно
-     авто-разрешающая рутинные состояния (cookie consent), никогда не
-     трогающая security/policy-чувствительные (см.
+     machine между Session Verification и READY, безопасно авто-
+     разрешающая рутинные состояния (cookie consent), никогда не трогающая
+     security/policy-чувствительные (см.
      `docs/adr/0032-session-recovery-pipeline.md`). **Код реализован,
      протестирован (28 новых AutoSocial-тестов + 6 content-os-тестов, полный
-     набор проходит: AutoSocial 337/348 — 11 pre-existing unrelated fails;
-     content-os 761/761), закоммичен и запушен** (AutoSocial `81d2eed`,
-     content-os `79e8cbe`). **НЕ подтверждено в production** — см.
-     "PRODUCTION" ниже.
-  7. Controlled 4-account real recovery E2E (используя уже импортированные
-     тестовые Instagram-аккаунты, без реальной публикации, без replace
-     credentials). **Не выполнен** — заблокирован тем же production-deploy,
-     что и пункт 6.
-- Текущий blocker (production, не код): `autosocial-dashboard.service`
-  активен (systemd, `User=claude`), но код на диске обновился уже ПОСЛЕ
-  последнего рестарта — процесс держит старую версию `pipeline.js`/
-  `instagram-verify.js` в памяти. `content-os.service` активен и здоров
-  (предыдущая проблема с unmanaged root-owned процессом устранена
-  оператором), но аналогично не подхватил сегодняшний commit без рестарта.
-  Точные команды — см. `README.md`, "Next" ниже.
-- После завершения (рестарт + подтверждённый 4-account E2E): перейти к
+     набор проходит), закоммичен, запушен и задеплоен** (AutoSocial
+     `81d2eed`, content-os `79e8cbe`; оба сервиса перезапущены оператором
+     2026-08-26 18:57 CEST, деплой подтверждён совпадением `git rev-parse
+     HEAD` с работающим процессом). **Safety-свойства подтверждены живым
+     E2E** (см. пункт 7) — fail-closed, no bypass, no infinite loop, batch
+     isolation все сработали корректно на реальных аккаунтах.
+  7. Controlled 4-account real recovery E2E. **Выполнен 2026-08-26 18:58
+     CEST**, на реальных аккаунтах `bianca381662`, `brenda9875428`,
+     `bruna118564`, `bruna731302` (точный batch из update-session-инцидента
+     2026-08-26). Результат: **0 из 4 достигли READY.**
+     `bianca381662` — `LOGIN_REQUIRED` (Instagram сам вернул
+     `ERR_TOO_MANY_REDIRECTS` ещё до того, как появилась страница для
+     классификации). `brenda9875428` и `bruna118564` — recovery реально
+     кликнул по корректно найденной кнопке ("Decline optional cookies"), но
+     после re-verify состояние осталось тем же (`COOKIE_CONSENT_REQUIRED`
+     на том же URL) → корректно остановлено как `REDIRECT_LOOP` (защита от
+     infinite loop сработала штатно). `bruna731302` — на странице не
+     нашлось ни одной распознаваемой cookie-consent кнопки →
+     `RECOVERY_EXHAUSTED`. Persona оставалась здоровой на всех 4
+     (`stopped`, `found: true`); ни одна публикация, ни один
+     password/2FA/recovery-settings не были затронуты; ни один аккаунт не
+     заблокировал восстановление другого. **Safety доказана. Функциональная
+     цель (реально довести cookie-consent аккаунт до READY) — НЕ доказана**
+     на этом прогоне; вероятная причина — таймінг между click и re-verify
+     или Instagram использует более чем один шаг для "Decline", не
+     подтверждено, требует отдельного расследования.
+- **DoD для Account Infrastructure milestone НЕ выполнен.** Пункты 1–5
+  закрыты. Пункт 6 (код) закрыт и задеплоен. Пункт 7 (реальный результат)
+  показывает, что recovery action ещё не работает на практике — milestone
+  остаётся IN PROGRESS, не COMPLETE.
+- После исправления recovery action и повторного успешного E2E: перейти к
   "Next" ниже — не к Traffic Router, не к Offer.
 
 ## Roadmap
@@ -224,12 +240,13 @@ Readiness → Session Recovery**
    `content-os` schema + миграция, без потери текущих проектов.
 3. **ACCOUNT INFRASTRUCTURE** — IN PROGRESS (= Current Milestone выше).
 4. **SESSION READINESS** — IN PROGRESS. Fail-closed verification и
-   CHALLENGE_REQUIRED полностью проведены по всем путям и задеплоены;
-   Session Recovery Pipeline (детерминированная bounded state machine,
-   безопасно авто-разрешающая cookie-consent, никогда не трогающая
-   security/policy состояния — ADR 0032) реализована и протестирована, но
-   ещё не задеплоена и не подтверждена реальным E2E (см. Current
-   Milestone). Зависимость: Account Infrastructure.
+   CHALLENGE_REQUIRED полностью проведены по всем путям и задеплоены.
+   Session Recovery Pipeline (ADR 0032) задеплоена; её safety-контур
+   (fail-closed, no bypass, no infinite loop, batch isolation) подтверждён
+   реальным 4-account E2E 2026-08-26, но сама recovery-функциональность
+   (реально довести cookie-consent-аккаунт до READY) на этом прогоне не
+   сработала (0/4) — см. Current Milestone для точных находок и следующих
+   шагов. Зависимость: Account Infrastructure.
 5. **PUBLISHING** — IN PROGRESS. TikTok и Instagram browser-publish
    существуют и частично подтверждены реальными тестами; не production-
    hardened на масштаб (единичные аккаунты, не batch/scale).
@@ -262,23 +279,30 @@ Readiness → Session Recovery**
 
 Ровно следующий шаг после Current Milestone (не второй roadmap):
 
-Session Recovery Pipeline закрыт в коде 2026-08-26 (AutoSocial `81d2eed`,
-content-os `79e8cbe`, оба запушены и протестированы). Остаётся только
-production-подтверждение:
+Production deploy подтверждён, safety-контур Session Recovery Pipeline
+подтверждён реальным E2E 2026-08-26. Осталось закрыть саму recovery-
+функциональность:
 
-1. Оператор (root/systemd-права нужны, у агента их нет):
-   `sudo systemctl restart autosocial-dashboard.service` — подхватывает
-   и предыдущий CHALLENGE_REQUIRED-фикс, и сегодняшний Session Recovery
-   Pipeline одним рестартом.
-2. Оператор аналогично: `sudo systemctl restart content-os.service` —
-   подхватывает сегодняшний Dashboard observability commit.
-3. Повторить controlled 4-account recovery E2E на тех же реальных
-   импортированных Instagram test-аккаунтах (без публикации, без замены
-   credentials) и зафиксировать точный финальный статус каждого аккаунта в
-   этом README и в `docs/project-state.yaml`.
-4. Только после (1)–(3) подтверждают READY — переходить к реальному
-   Publish, с отдельным явным подтверждением оператора на каждое реальное
-   действие.
+1. Расследовать, почему клик по "Decline optional cookies" на реальном
+   Instagram cookie-consent экране не меняет состояние при re-verify
+   (`brenda9875428`, `bruna118564` — оба дали `REDIRECT_LOOP`). Кандидаты:
+   таймінг между click и re-verify (`skipNavigation:true` может читать URL
+   до завершения client-side навигации), либо у Instagram больше одного
+   шага для "Decline" в этом конкретном flow. Не гадать — сначала
+   диагностика (например: скриншот/DOM сразу после клика) до следующей
+   попытки изменения кода.
+2. Расследовать, почему на `bruna731302` не нашлось ни одной
+   распознаваемой cookie-consent кнопки (возможно другой A/B-вариант
+   разметки Instagram).
+3. `bianca381662` — отдельный случай: `ERR_TOO_MANY_REDIRECTS` до того, как
+   появилась любая страница для классификации. Может быть session-специфичной
+   проблемой (проверить прокси/сеть этого конкретного Persona-профиля),
+   не обязательно багом recovery pipeline.
+4. После исправления — повторить controlled 4-account E2E на тех же
+   аккаунтах и подтвердить хотя бы часть из них READY, прежде чем считать
+   Account Infrastructure milestone завершённым.
+5. Только когда аккаунты реально READY — переходить к реальному Publish, с
+   отдельным явным подтверждением оператора на каждое реальное действие.
 
 ## Do Not Start Yet
 

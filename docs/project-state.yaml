@@ -23,23 +23,31 @@ current_milestone:
   name: "Account Infrastructure: Supplier Import -> Persona -> Cookies -> Session Readiness -> Session Recovery"
   status: IN_PROGRESS
   dod_code_status: >
-    CHALLENGE_REQUIRED end-to-end: fixed, tested, pushed, DEPLOYED and
-    confirmed (AutoSocial 4bfb0ed, content-os 14a7973). Real supplier-file
-    SAFE PREVIEW: confirmed via the real 4-account update-session batch
-    (2026-08-26) - cookies imported for all 4. Session Recovery Pipeline
-    (ADR 0032): implemented, tested (28 new AutoSocial tests + 6 new
-    content-os tests, full suites pass), pushed 2026-08-26
-    (AutoSocial 81d2eed, content-os 79e8cbe). NOT yet confirmed running in
-    production - controlled 4-account recovery E2E not yet run.
+    Items 1-5 (import detection, safe preview, CHALLENGE_REQUIRED
+    end-to-end, real SAFE PREVIEW) are done and deployed. Session Recovery
+    Pipeline (ADR 0032, AutoSocial 81d2eed, content-os 79e8cbe) is deployed
+    and its SAFETY properties (fail-closed, no security bypass, no infinite
+    loop, batch isolation) are CONFIRMED by a real 4-account E2E on
+    2026-08-26 18:58 CEST. Its FUNCTIONAL goal (actually recovering a
+    cookie-consent account to READY) is NOT confirmed - 0/4 real accounts
+    reached READY on this run. Milestone is NOT complete.
+  e2e_result_2026_08_26:
+    accounts_tested: [bianca381662, brenda9875428, bruna118564, bruna731302]
+    ready_count: 0
+    findings:
+      - "bianca381662: LOGIN_REQUIRED - ERR_TOO_MANY_REDIRECTS before any page could be classified (possibly account/proxy-specific, not necessarily a recovery pipeline bug)"
+      - "brenda9875428, bruna118564: cookie-consent button correctly found and clicked (\"Decline optional cookies\"), but state did not advance on re-verify -> correctly stopped as REDIRECT_LOOP (safety worked; recovery action did not)"
+      - "bruna731302: no recognized cookie-consent control found on the page -> RECOVERY_EXHAUSTED"
+    persona_health: "healthy for all 4 (stopped, found:true) after the check"
+    isolation: "confirmed - all 4 processed independently, no account blocked another"
   blocked_by:
-    - "autosocial-dashboard.service is active but has not been restarted since 81d2eed - the running process still has the pre-recovery-pipeline code in memory"
-    - "content-os.service is active and healthy (the earlier unmanaged-process issue was fixed by the operator) but likewise has not picked up 79e8cbe without a restart"
-    - "controlled 4-account recovery E2E cannot run meaningfully until both services are restarted"
+    - "recovery click->re-verify does not currently advance real Instagram cookie-consent state (2/4 accounts) - root cause not yet investigated (timing vs. multi-step flow, unconfirmed)"
+    - "cookie-consent button pattern set does not match at least one real page variant (1/4 accounts)"
 
 next:
-  - "Operator: sudo systemctl restart autosocial-dashboard.service"
-  - "Operator: sudo systemctl restart content-os.service"
-  - "Run the controlled 4-account recovery E2E on the same real imported Instagram test accounts and record the exact final state of each"
+  - "Investigate why the click on brenda9875428/bruna118564 did not change state before re-verify (diagnostics first, no blind code changes)"
+  - "Investigate why bruna731302's consent page exposed no recognized button"
+  - "Re-run the controlled 4-account E2E after a fix and confirm at least some accounts reach READY before considering this milestone complete"
 
 do_not_start_yet:
   - traffic_router_implementation
@@ -54,7 +62,7 @@ do_not_start_yet:
 repositories:
   - name: SPRO100/ubt-os
     local_path: /opt/ubt-os
-    last_verified_commit: "0cd2ff37498be6f79b17f30f72b24ea1f6da4c62"
+    last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
     last_verified_commit: "79e8cbebbd42112f2d01c094126b4c641c2e5e44"
