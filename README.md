@@ -1,242 +1,389 @@
-<div align="center">
+# UBT-OS
 
-# UBT OS
+## Mission
 
-### AI‑операционная система для контентных проектов
+UBT-OS — целевая система: единый operating system / control plane для
+управления трафиковыми проектами. Оператор управляет **проектом**, а не
+вручную отдельными аккаунтами и публикациями.
 
-**От стратегии и производственного плана — до контента, контроля качества,
-публикации и аналитики в одном защищённом контуре.**
+Производственная цепочка верхнего уровня:
 
-[![CI](https://github.com/SPRO100/ubt-os/actions/workflows/ci.yml/badge.svg)](https://github.com/SPRO100/ubt-os/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![Dashboard](https://img.shields.io/badge/Dashboard-React-61DAFB?logo=react&logoColor=black)
-![PostgreSQL](https://img.shields.io/badge/Data-PostgreSQL-4169E1?logo=postgresql&logoColor=white)
-![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-111827)
-
-**13 AI‑агентов · 8 платформ · единый Telegram‑пульт · Live Dashboard · Self‑hosted**
-
-</div>
-
----
-
-## Управляйте контентным производством как системой
-
-UBT OS объединяет разрозненные операции в один контролируемый процесс.
-Вы задаёте цель, бюджет и правила проекта, а система помогает подготовить
-план, распределить задачи между специализированными AI‑агентами, проверить
-результат и показать прогресс в Dashboard.
-
-| Задача | Результат |
-|---|---|
-| Запуск проекта | Цели, KPI, рынки, правила бренда и границы автономности |
-| Производство контента | Сценарии, видео, озвучка, субтитры и варианты форматов |
-| Контроль качества | Проверка claims, compliance и бренд‑ограничений |
-| Управление решениями | Approvals для дорогих и рискованных действий |
-| Работа с аккаунтами | Прогрев, оценка состояния и безопасные лимиты |
-| Публикация | Подготовка материалов и доставка на поддерживаемые платформы |
-| Оперативный контроль | Контекст проекта, алерты и отчёты в одном Telegram‑боте |
-| Аналитика | Переходы, обращения, заявки, расходы, CPL и операционные отчёты |
-| Команда и лимиты | Роли сотрудников, квоты использования и прозрачные границы workspace |
-| Надёжность | Durable jobs, retry, dead-letter queue и emergency pause |
-
----
-
-## Один понятный рабочий цикл
-
-1. **Опишите проект** — цель, аудиторию, рынки, KPI и допустимый бюджет.
-2. **Утвердите правила** — платформы, форматы, claims и запрещённые действия.
-3. **Получите план** — оркестратор формирует задачи и объясняет решения.
-4. **Подтвердите важное** — рискованные и дорогие операции ждут approval.
-5. **Запустите производство** — агенты выполняют только разрешённые этапы.
-6. **Контролируйте результат** — статусы, алерты и отчёты доступны в Dashboard и Telegram.
-7. **Используйте накопленные знания** — выводы сохраняются для следующих циклов.
-
----
-
-## Возможности
-
-### Контент
-
-- сценарии для short-form video и YouTube;
-- UGC‑видео и карусели;
-- автоматическая озвучка;
-- субтитры и подготовка медиа;
-- адаптация материалов под платформы и аккаунты;
-- humanization текста перед выпуском.
-
-### Безопасность и compliance
-
-- многоуровневая проверка контента;
-- policy‑границы для каждого проекта;
-- отдельные уровни автономности;
-- обязательные approvals;
-- emergency pause без потери очереди и истории;
-- аудит действий и объяснение решений.
-
-### Операционное управление
-
-- один Telegram‑бот с безопасным переключением контекста проекта;
-- понятные алерты с причиной и рекомендуемым действием;
-- ежедневные, еженедельные и внеплановые отчёты;
-- server-side задачи вместо состояния в браузере;
-- очередь заданий, переживающая перезапуск;
-- lease, heartbeat и ограниченные retry;
-- история попыток и dead-letter queue;
-- idempotency для защиты от повторного запуска;
-- контроль параллельного выполнения.
-- роли owner, admin, editor и viewer с защищёнными границами доступа;
-- измерение использования и настраиваемые квоты без скрытого биллинга.
-
-### Аналитика и знания
-
-- нативные метрики публикаций;
-- прямой сбор обращений и заявок через формы, бота и webhook;
-- first-party tracking с честным отображением неизвестной атрибуции;
-- расходы и cost per lead отдельно по валютам;
-- оценка состояния аккаунтов;
-- ежедневный синтез результатов;
-- структурированная база знаний;
-- отслеживание гипотез и наблюдений;
-- данные для последующих решений и экспериментов.
-
----
-
-## Поддерживаемые площадки
-
-`TikTok` · `Instagram` · `Facebook` · `YouTube` · `Pinterest` ·
-`Threads` · `X` · `LinkedIn`
-
-Доступность конкретных операций зависит от официальных API, подключённых
-провайдеров, разрешений аккаунта и правил выбранной площадки.
-
----
-
-## Для кого
-
-- performance- и affiliate‑команд;
-- контентных студий;
-- digital‑агентств;
-- владельцев сетки тематических проектов;
-- in‑house marketing команд;
-- предпринимателей, которым нужен управляемый AI‑production.
-- сервисных бизнесов, которые измеряют входящие обращения и заявки.
-
-UBT OS особенно полезна там, где одновременно важны скорость производства,
-контроль бюджета, воспроизводимость процессов и прозрачная история решений.
-
----
-
-## Что отличает UBT OS
-
-- **Ваш контур.** Self‑hosted развёртывание и server-side хранение секретов.
-- **Контекст проекта.** Данные, правила и задачи разделены по workspace/project.
-- **Контролируемая автономность.** Система не получает больше полномочий, чем вы разрешили.
-- **Объяснимые действия.** Policy, approval, попытки и результат сохраняются.
-- **Защита от сбоев.** Задания не исчезают при перезапуске процесса.
-- **Постепенное внедрение.** Возможности можно включать поэтапно.
-- **Без привязки к одному провайдеру.** Интеграции находятся за отдельными адаптерами.
-
----
-
-## Dashboard
-
-Единый интерфейс показывает:
-
-- обзор Today и целостную картину Project 360;
-- проекты, кампании и рынки;
-- текущие задачи и ожидающие решения;
-- состояние очередей и ошибки;
-- контент и историю публикаций;
-- аккаунты и сигналы риска;
-- метрики и операционные отчёты;
-- базу знаний;
-- состояние инфраструктуры.
-- команду workspace, доступность платформ, domain groups и usage quotas.
-
-Оператор видит активный контекст и понимает, к какому проекту относится
-каждая задача или рекомендация.
-
----
-
-## Архитектура
-
-```text
-Dashboard / API / Integrations
-              │
-      Policy-aware Orchestrator
-              │
-   ┌──────────┼──────────┐
-   │          │          │
-Content    Compliance   Operations
-Agents       Gate        Workers
-   │          │          │
-   └──────────┼──────────┘
-              │
- PostgreSQL · Redis · Media Storage
-              │
- Analytics · Audit · Project Knowledge
+```
+PROJECT
+  → STRATEGY
+  → PRODUCTION PLAN
+  → ACCOUNTS
+  → CONTENT
+  → QUALITY CONTROL
+  → PUBLISHING
+  → TRACKING
+  → ANALYTICS
+  → DECISIONS / OPTIMIZATION
+  → следующий производственный цикл
 ```
 
-Основной стек: Python, FastAPI, PostgreSQL/Supabase, Redis, React, Vite,
-n8n и Docker Compose.
+Ниже — не декларация готовности. Каждый блок этой цепочки отдельно
+оценён по факту (код, тесты, git state, production-архитектура) в разделе
+"Current Production State".
 
----
+**Foundry — отдельный проект и не входит в UBT-OS.** См. ADR 0031.
 
-## Быстрый старт для разработки
+## System Overview — два контура (важно прочитать перед любой задачей)
 
-```bash
-git clone https://github.com/SPRO100/ubt-os.git
-cd ubt-os
-cp .env.template .env
-pip install -r deploy/requirements-dev.txt
-pytest tests -q
+В этом репозитории сосуществуют **два разных, не объединённых контура**.
+Смешать их — самая частая ошибка, которую этот README должен предотвратить.
+
+### 1. Production Stack (реально работает, реальные данные)
+
+`CONTENT-OS` + `AutoSocial` + `Persona Studio` — три отдельных сервиса,
+работающих под systemd на этом хосте, обслуживающие реальные Instagram/
+TikTok аккаунты. Это система, с которой велась вся практическая работа
+последних checkpoint-сессий (GitHub-синхронизация, Persona Studio fork,
+Account Import V1). У неё простая, ограниченная модель: `projects`,
+`accounts`, `publications` — без Offer, без tracking links, без Traffic
+Router.
+
+### 2. Core / repository-first track (`ubt_os/`, спроектирован, НЕ развёрнут)
+
+Python-пакет `ubt_os/` (174 файла, ~49k строк) с обширной архитектурой:
+workspaces, projects, markets, campaigns, sources, offers, fleet accounts,
+publication adapters, first-party attribution, tracking links (`/r/{slug}`),
+economics. Покрыт репозиторными тестами (1404 passed по последнему полному
+прогону) и 25 ADR (`docs/adr/0001`–`0025`). Но собственная governance этого
+контура прямо и неоднократно фиксирует:
+
+> Production is `NO-GO`. E1 (repository) evidence does not close or
+> replace E2/E3/E4 (runtime) evidence.
+
+— см. `CLAUDE.md`, `docs/governance/repository-first-governing-spec.md`,
+`docs/completion/final-repository-release-candidate-report-2026-08-12.md`.
+На этом хосте нет ни одного systemd-сервиса, ни одного слушающего порта,
+соответствующего `docker-compose.yml` этого контура (postgres/redis/
+litellm/nginx/api/workers) — проверено 2026-08-26.
+
+**Практическое следствие:** этот Core-контур уже во многом спроектировал
+то, что Phase 3–6 текущей задачи просит зафиксировать как решение (Project/
+Offer, tracking links, attribution, Keitaro-as-optional — см. ADR 0016,
+0021, 0022). Новые ADR 0026–0030 в этом репозитории **переносят те же
+принципы на Production Stack** как целевую модель, а не изобретают их
+заново — но реализация в `content-os`/`AutoSocial` почти везде отсутствует
+(см. таблицу ниже).
+
+## Core Architecture
+
+```
+UBT-OS (этот репозиторий)
+  — верхнеуровневая архитектура, roadmap, ADR, project state
+      ↓
+CONTENT-OS  (/opt/content-os → SPRO100/content-os)
+  — control plane: проекты, контент, ассеты, Orchestrator, approvals,
+    publishing router, Dashboard
+      ↓
+AutoSocial  (/opt/autosocial → SPRO100/AutoSocial)
+  — execution plane: браузерная автоматизация публикации, аккаунты,
+    session verification, supplier import
+      ↓
+Persona Studio  (/opt/persona-studio → SPRO100/persona-studio,
+                 upstream TechQaiser/persona-studio)
+  — browser identity/profile/session runtime, CDP
+      ↓
+Instagram / TikTok / YouTube / (в перспективе другие платформы)
 ```
 
-Dashboard:
+Подробная component-level архитектура — см.
+`docs/github-checkpoint-2026-08-26-content-autosocial-persona.md` (точечный
+снимок на момент своей сессии; актуальные проверенные коммиты — в
+`docs/project-state.yaml`, который и обновляется чаще).
 
-```bash
-cd dashboard
-npm ci
-npm run dev
+## Project Model
+
+Принятое архитектурное решение (ADR 0026):
+
+- **Project** — основная бизнес-сущность верхнего уровня: собственная
+  Strategy, Production Plan, N Instagram/TikTok/YouTube-аккаунтов,
+  собственный Content pool, Publications, Tracking, Analytics, Decisions.
+- **Project != Offer.** `PROJECT → ACTIVE OFFER` — оффер можно сменить, не
+  перестраивая аккаунтную инфраструктуру.
+- Статус в production-стеке: `projects`/`accounts` есть в `content-os`;
+  отдельной сущности `Offer` — нет. **PARTIAL.**
+
+## Component Responsibilities
+
+Роли сверены с реальным кодом (не придуманы):
+
+- **UBT-OS** — верхнеуровневая архитектура/roadmap/ADR/project state.
+  Не содержит production runtime логики для аккаунтов/публикаций.
+- **CONTENT-OS** (Next.js, SQLite/Drizzle, systemd `content-os.service`,
+  порт 7652) — operator-facing control plane: проекты, контент, ассеты,
+  publishing router (`publishing.preflight`/`publishing.publish`),
+  approvals, Orchestrator, Learning Engine. Никогда не реализует
+  browser-автоматизацию самостоятельно — вызывает AutoSocial по HTTP
+  (`src/server/integrations/autosocial.ts`, loopback-only).
+- **AutoSocial** (Node, systemd `autosocial-dashboard.service`, порт 3000,
+  bind 127.0.0.1) — единственная реализация: аккаунтная модель
+  (`accounts-state.json`), supplier-file import (`src/importers/`),
+  session verification (per-platform verifiers, единственный verifier на
+  платформу), реальная browser-публикация (`*-uploader.js`). Использует
+  Persona Studio для identity/session, никогда не поднимает Chromium в
+  обход неё для аккаунтов с `personaProfileId`.
+- **Persona Studio** (Python, systemd `persona-api.service`, порт 8787,
+  upstream `TechQaiser/persona-studio`, форкнут в `SPRO100/persona-studio`
+  с одним production-патчем `419f876f`) — browser fingerprint/profile/
+  identity runtime, CDP attach. Не знает о проектах/контенте/платформах
+  верхнего уровня.
+
+## Current Production State
+
+Легенда статусов — см. "Status Legend" внизу.
+
+| Блок | Статус | Доказательство |
+|---|---|---|
+| Content-OS Dashboard | DEPLOYED | `content-os.service` активен, порт 7652 |
+| AutoSocial integration (preflight/publish router) | DEPLOYED | `publishing-router.service.ts`, `autosocial.ts`; `autosocial-dashboard.service` активен |
+| Persona account/profile integration | DEPLOYED | `/api/persona/*` routes, использовалось в реальных сессиях |
+| Project model (`projects`, `accounts`) | DEPLOYED | `content-os` schema, реальные проекты в production |
+| Offer / Active Offer / Fallback Offer | PLANNED | нет таблицы, нет кода (ADR 0026, 0027) |
+| Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
+| Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
+| Instagram CHALLENGE_REQUIRED (`scraping_warning`) | PARTIAL | реализовано для "Check session" и "Update Session" (`session-check.js`, `pipeline.js#updateExistingAccountSession`, коммит `9a3af8f`); **НЕ реализовано** для основного пути нового импорта (`pipeline.js#processRecord`, строка ~423) — см. ADR 0030 |
+| `content-os` ↔ `AutoSocial` session-status contract | PARTIAL/DRIFT | `content-os`'s `SessionStatus` TS-тип ещё не включает `"challenge_required"` |
+| Supplier file import: format/platform detection | DEPLOYED, TESTED | `detector.js` + adapters (`instagram-colon`, `tiktok-pipe7`, `youtube-supplier`, `csv`, `credentials-auto`); 318 AutoSocial-тестов, 307 pass (11 pre-existing unrelated fails в `tiktok-blocking-overlays.test.js`) |
+| Supplier file import: JSON cookie bundle detection | DEPLOYED, TESTED | `field-detect.js`, `tokenizer.js`, `credentials-auto.js` (2026-08-26) |
+| Safe preview (masked credentials, no raw secrets) | DEPLOYED, TESTED | `normalize.js#toSafePreview`, `upload-store.js` (in-memory, TTL, never touches disk) |
+| Batch import, duplicate handling, Update Session | DEPLOYED, TESTED | `pipeline.js` (`SKIPPED_DUPLICATE`, `canUpdateSession`) |
+| Persona provisioning + rollback | DEPLOYED, TESTED | `pipeline.js#processRecord` (create → link → cookie import → rollback on failure) |
+| Cookie import into Persona (incl. expiry fix) | DEPLOYED, TESTED | `cookie-adapter.js` |
+| TikTok session verification | DEPLOYED | `tiktok-verify.js`, real E2E publish test confirmed in an earlier session |
+| Publishing (TikTok, Instagram via browser automation) | PARTIAL | route resolution/approval/idempotency exist; only one confirmed real Instagram E2E publish to date, subsequently hardened after a session-detection false positive |
+| Content pipeline (generation, QC) | PARTIAL | production_batches/variant_plans/recipes tables exist in `content-os`; not audited in this checkpoint in depth |
+| Production Plan | PLANNED | не найдено отдельной сущности в production-стеке |
+| Tracking (clicks/conversions/revenue/ROI) | PLANNED | нет таблиц, нет кода (ADR 0028, 0029) |
+| Analytics beyond platform-native metrics | PARTIAL | `publication_metrics`/`publication_analyses` существуют для platform-native метрик; project-level ROI/analytics отсутствует |
+| Decision Engine / autonomous optimization | PLANNED | явно вне scope (см. "Do Not Start Yet") |
+| Core / repository-first track (`ubt_os/`) | REPOSITORY-COMPLETE, PRODUCTION NO-GO | собственная governance; не развёрнут на этом хосте (проверено: нет systemd-сервисов, нет слушающих портов docker-compose стека) |
+
+## Current Milestone
+
+**Account Infrastructure: Supplier Import → Persona → Cookies → Session
+Readiness**
+
+- Зачем: без надёжного импорта аккаунтов и честной session-readiness
+  ничего выше по цепочке (Content, Publishing, Tracking) не может
+  безопасно работать на реальных аккаунтах.
+- Затронутые компоненты: `AutoSocial` (`src/importers/*`, `pipeline.js`,
+  `instagram-verify.js`), `content-os` (Automation UI, `autosocial.ts`
+  integration client).
+- Definition of Done:
+  1. Supplier-файл с реальной структурой (username/password/email/JSON
+     cookie bundle) распознаётся автоматически, без "Column 1/Column 2".
+     **Done** (2026-08-26, commit `651bed7`).
+  2. Safe preview без raw secrets. **Done** (существовало ранее, сохранено).
+  3. CHALLENGE_REQUIRED — first-class статус, никогда не READY, никогда
+     не бесконечный retry. **Done только частично** — есть для Check/Update
+     Session, отсутствует для нового импорта (`processRecord`). **Не
+     закрыто.**
+  4. `content-os` знает о `challenge_required` в своём типе `SessionStatus`.
+     **Не закрыто** (drift, см. таблицу выше).
+  5. Реальный supplier-файл оператора успешно проходит SAFE PREVIEW через
+     UI после развёртывания. **Ожидает** — требуется рестарт
+     `autosocial-dashboard.service` оператором и повторная загрузка файла.
+- Текущий blocker: пункты 3–4 DoD не закрыты; операторский рестарт сервиса
+  для проверки пункта 5 ещё не подтверждён.
+- После завершения: перейти к "Next" ниже — не к Traffic Router.
+
+## Roadmap
+
+Статусы: COMPLETE / IN PROGRESS / PLANNED / BLOCKED.
+
+1. **FOUNDATION** — COMPLETE. Три production-сервиса развёрнуты и
+   синхронизированы с GitHub (`content-os`, `AutoSocial`,
+   `persona-studio` fork), canonical restart/verification процедуры
+   задокументированы.
+2. **PROJECT MODEL** — IN PROGRESS. `Project`/`Account` есть; `Offer`
+   отсутствует (ADR 0026). Зависимость: нет. Doe: Offer-сущность в
+   `content-os` schema + миграция, без потери текущих проектов.
+3. **ACCOUNT INFRASTRUCTURE** — IN PROGRESS (= Current Milestone выше).
+4. **SESSION READINESS** — IN PROGRESS. Fail-closed verification
+   реализована для Instagram; CHALLENGE_REQUIRED частично проведён по
+   всем путям (см. Current Milestone). Зависимость: Account
+   Infrastructure.
+5. **PUBLISHING** — IN PROGRESS. TikTok и Instagram browser-publish
+   существуют и частично подтверждены реальными тестами; не production-
+   hardened на масштаб (единичные аккаунты, не batch/scale).
+   Зависимость: Session Readiness.
+6. **CONTENT PIPELINE** — PLANNED/PARTIAL. Таблицы для production batches/
+   вариантов/рецептов существуют в `content-os`; end-to-end генерация/QC
+   не проверялась в рамках этого checkpoint. Зависимость: нет жёсткой, но
+   логически следует после Publishing для замкнутого цикла.
+7. **QUALITY CONTROL** — PLANNED. Явной отдельной QC-подсистемы (claims/
+   compliance/brand rules) в production-стеке не найдено.
+8. **PRODUCTION PLAN** — PLANNED. Отдельной сущности не найдено.
+9. **TRAFFIC ROUTER / OFFER MANAGEMENT** — PLANNED (ADR 0026, 0027).
+   Зависимость: Project Model (Offer-сущность должна существовать
+   первой).
+10. **TRACKING** — PLANNED (ADR 0028, 0029). Зависимость: Traffic Router
+    (постоянные ссылки должны существовать, чтобы было что трекать).
+11. **CONVERSIONS / POSTBACK** — PLANNED. Зависимость: Tracking.
+12. **ANALYTICS** (project-level ROI, не только platform-native метрики)
+    — PLANNED. Зависимость: Tracking + Conversions.
+13. **DECISION ENGINE / OPTIMIZATION** — PLANNED. Зависимость: Analytics.
+14. **AUTONOMOUS PRODUCTION LOOP** — PLANNED, самый дальний горизонт.
+    Зависимость: всё вышеперечисленное.
+
+Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
+сути с исходной гипотезой задачи; единственное существенное уточнение —
+явное выделение шага "Project Model" перед "Account Infrastructure" как
+отдельного, ещё не закрытого шага, а не предположения.
+
+## Next
+
+Ровно следующий шаг после Current Milestone (не второй roadmap):
+
+1. Закрыть DoD-пункт 3: провести `result.challenge` через
+   `pipeline.js#processRecord`, не только через `updateExistingAccountSession`.
+2. Закрыть DoD-пункт 4: добавить `"challenge_required"` в `content-os`'s
+   `SessionStatus` type (`src/server/integrations/autosocial.ts`) и всюду,
+   где он потребляется.
+3. Оператор перезапускает `autosocial-dashboard.service` и повторно
+   загружает реальный supplier-файл для финальной проверки SAFE PREVIEW.
+4. Только после (1)–(3) — реальный Import подтверждённого аккаунта, с
+   отдельным явным подтверждением оператора на каждое реальное действие.
+
+## Do Not Start Yet
+
+Спроектировано, но зависит от незавершённых milestones — не начинать без
+отдельного явного поручения:
+
+- Реализация Traffic Router (redirect-сервис, click-таблицы) — зависит от
+  Project Model (Offer).
+- Автоматическое переключение Active Offer → Fallback Offer — зависит от
+  Traffic Router + Tracking + Analytics.
+- Fallback Offer как работающая фича (не только зарезервированное поле).
+- Internal Tracker / Tracking Provider реализация — зависит от Traffic
+  Router.
+- Полная conversion analytics / project-level ROI — зависит от Tracking.
+- Autonomous optimization / Decision Engine — зависит от Analytics.
+- Масштабирование аккаунтов (batch onboarding N аккаунтов) — зависит от
+  Account Infrastructure being fully closed (см. Current Milestone).
+- Слияние/перенос Core-контура (`ubt_os/`) в production — отдельное
+  owner-решение, не подразумевается этим checkpoint.
+- Любой обход Instagram/TikTok security или anti-automation механизмов —
+  запрещено архитектурно, не только "пока не начато" (ADR 0030).
+
+## Traffic & Offer Architecture
+
+См. ADR 0026, ADR 0027. Целевая схема:
+
+```
+Project A
+├ Instagram × N — постоянная tracking-ссылка на аккаунт
+├ TikTok × N     — постоянная tracking-ссылка на аккаунт
+├ YouTube × N    — постоянная tracking-ссылка на аккаунт
+└ Active Offer A → (в будущем) Fallback Offer
 ```
 
-Полный локальный стек:
+Traffic Router меняет destination централизованно на уровне Project при
+смене Active Offer — ссылки в профилях не меняются.
 
-```bash
-docker compose up -d
+## Tracking Architecture
+
+См. ADR 0028, ADR 0029. Baseline для bio-трафика:
+
+```
+Project → Platform → Account → Tracking Link → Click → Conversion → Revenue → ROI
 ```
 
-Перед production‑запуском настройте секреты, TLS, backup, trusted origins,
-пользовательский allowlist и выполните инструкции из `docs/runbooks/`.
+Отдельно, всегда где доступно от платформы:
 
----
+```
+Creative → Publication → Views → Likes → Comments → Shares → other metrics
+```
 
-## Качество и защита
+Creative-level conversion attribution — только там, где технически
+обоснованно, никогда не обещается по умолчанию.
 
-Каждое изменение проходит автоматические проверки:
+## Repository Map
 
-- Python tests, ruff и mypy;
-- PostgreSQL migration и RLS integration;
-- Bandit и dependency audit;
-- Dashboard lint, tests и production build;
-- проверку BFF bundle на утечку credential/control-plane markers;
-- валидацию production nginx configuration.
+| Компонент | Локально | GitHub | Upstream |
+|---|---|---|---|
+| UBT-OS | `/opt/ubt-os` | `SPRO100/ubt-os` | — |
+| CONTENT-OS | `/opt/content-os` | `SPRO100/content-os` | — |
+| AutoSocial | `/opt/autosocial` | `SPRO100/AutoSocial` | `Katzca/AutoSocial` (read-only, никогда не push) |
+| Persona Studio | `/opt/persona-studio` | `SPRO100/persona-studio` | `TechQaiser/persona-studio` (read-only, push только с отдельным разрешением) |
 
-Секреты не должны храниться в репозитории или frontend bundle.
+Подробности синхронизации и проверенные коммиты — см.
+`docs/github-checkpoint-2026-08-26-content-autosocial-persona.md`.
 
----
+## Production / Deployment Notes
 
-## Важное ограничение
+- `content-os.service` — CONTENT-OS Dashboard, порт 7652.
+- `autosocial-dashboard.service` — AutoSocial, порт 3000, bind 127.0.0.1.
+- `persona-api.service` — Persona Studio engine API, порт 8787, bind
+  127.0.0.1.
+- Канонический рестарт — только через `systemctl`; агент без `sudo` должен
+  остановиться и сообщить точную команду оператору, не использовать
+  unmanaged `npm start`/`python -m` запуск в обход systemd.
+- Git push — через SSH identity, зарегистрированную под алиасом
+  `github-spro100` (см. `~/.ssh/config`), никогда напрямую в upstream-
+  репозитории.
 
-UBT OS автоматизирует операции, но не гарантирует доход, охваты или отсутствие
-ограничений со стороны платформ. Владелец проекта отвечает за выбранную
-стратегию, бюджеты, юридические требования, права на материалы и итоговое
-решение о публикации.
+## Architecture Decisions
 
-<div align="center">
+Новые решения этого checkpoint (2026-08-26) — полный текст в `docs/adr/`:
 
-### UBT OS
+- [ADR 0026](docs/adr/0026-project-model-production-stack.md) — Project ≠
+  Offer, Project → Active Offer.
+- [ADR 0027](docs/adr/0027-permanent-tracking-links-traffic-router.md) —
+  постоянные tracking-ссылки аккаунтов, Traffic Router, Active/Fallback
+  Offer slots.
+- [ADR 0028](docs/adr/0028-tracking-provider-abstraction.md) — Internal
+  Tracker baseline, Keitaro — optional provider.
+- [ADR 0029](docs/adr/0029-attribution-granularity-baseline.md) — Account-
+  level attribution baseline для bio-трафика; Creative-level только где
+  технически обоснованно.
+- [ADR 0030](docs/adr/0030-security-challenge-states-fail-closed.md) —
+  security/challenge состояния (напр. Instagram `scraping_warning`)
+  никогда не READY, fail closed, no auto-retry.
+- [ADR 0031](docs/adr/0031-foundry-exclusion.md) — Foundry не входит в
+  UBT-OS.
 
-**Больше управляемого производства. Меньше ручной рутины и непрозрачных решений.**
+Существующие 25 ADR Core-контура (`docs/adr/0001`–`0025`) остаются в силе
+для контура `ubt_os/` и не отменяются этим checkpoint.
 
-</div>
+## Agent Operating Rules
+
+Перед крупной задачей агент (Claude/Codex) должен:
+
+1. Прочитать этот README.
+2. Определить CURRENT MILESTONE и убедиться, относится ли задача к нему.
+3. Не начинать NEXT или future milestone без явного указания оператора.
+4. После существенного завершённого checkpoint — обновить статус в
+   Roadmap/Current Milestone (не оставлять README устаревшим).
+5. Не объявлять milestone COMPLETE без выполненного Definition of Done.
+6. Не менять архитектурные решения молча — новое решение = новый ADR.
+7. Если реальный код расходится с README — остановиться и явно сообщить о
+   drift, а не тихо подогнать документацию под код или наоборот.
+8. Не смешивать UBT-OS с Foundry или другими посторонними проектами
+   (ADR 0031).
+9. Не коммитить секреты (credentials, cookies, tokens, session data,
+   supplier files) ни в один из четырёх репозиториев.
+10. Различать Production Stack и Core track (см. "System Overview") —
+    работа над одним не означает автоматический прогресс другого.
+
+Этот README помогает агенту работать, но не заменяет отдельные ADR и
+детальные docs — низкоуровневые детали живут в `docs/`, отсюда — только
+ссылки.
+
+## Status Legend
+
+- **IMPLEMENTED** — код существует и делает то, что заявлено.
+- **TESTED** — покрыто автоматическими тестами, которые реально проходят.
+- **DEPLOYED** — работает как реальный production-сервис (systemd active,
+  реальный трафик/данные).
+- **PARTIAL** — часть функциональности реализована, часть — нет; конкретика
+  указана рядом.
+- **PLANNED** — архитектурно решено, код не написан или не подключён.
+- **BLOCKED** — реализация начата, но не может быть завершена без внешнего
+  условия (доступ, решение оператора, инфраструктура).
+- **COMPLETE / IN PROGRESS** — используется для статусов milestone в
+  Roadmap, это статус ЦЕЛИком блока, а не отдельного файла.

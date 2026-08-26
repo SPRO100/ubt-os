@@ -1,0 +1,75 @@
+# Machine-readable project state for Claude/Codex. Human-readable source of
+# truth remains README.md - this file exists only to reduce drift between
+# agent sessions on a small set of facts that are easy to state wrong from
+# memory. Keep it minimal; do not turn this into a second roadmap.
+
+architecture_version: "2026-08-26-checkpoint"
+last_verified: "2026-08-26"
+
+tracks:
+  production_stack:
+    description: "The actually-deployed, actually-running system"
+    components: [content-os, autosocial, persona-studio]
+    status: DEPLOYED
+  core_repository_first:
+    description: "ubt_os/ Python package - repository-complete, production NO-GO"
+    status: REPOSITORY_COMPLETE_NOT_DEPLOYED
+    note: >
+      Do not assume this track's code is running anywhere. No matching
+      systemd services or listening ports found on this host as of
+      2026-08-26. See CLAUDE.md and docs/governance/repository-first-governing-spec.md.
+
+current_milestone:
+  name: "Account Infrastructure: Supplier Import -> Persona -> Cookies -> Session Readiness"
+  status: IN_PROGRESS
+  blocked_by:
+    - "pipeline.js#processRecord does not classify Instagram scraping_warning as CHALLENGE_REQUIRED (only updateExistingAccountSession does)"
+    - "content-os SessionStatus type missing challenge_required"
+    - "operator has not yet confirmed a post-restart real-file SAFE PREVIEW test"
+
+next:
+  - "Wire result.challenge through pipeline.js#processRecord"
+  - "Add challenge_required to content-os SessionStatus type"
+  - "Operator restarts autosocial-dashboard.service and re-tests real supplier file"
+
+do_not_start_yet:
+  - traffic_router_implementation
+  - automatic_offer_switching
+  - fallback_offer_automation
+  - internal_tracker_implementation
+  - full_conversion_analytics
+  - autonomous_optimization
+  - account_scaling
+  - core_track_production_merge
+
+repositories:
+  - name: SPRO100/ubt-os
+    local_path: /opt/ubt-os
+    last_verified_commit: "0cd2ff37498be6f79b17f30f72b24ea1f6da4c62"
+  - name: SPRO100/content-os
+    local_path: /opt/content-os
+    last_verified_commit: "51f795825a6ab893027beb341a6282fc8e1f724e"
+  - name: SPRO100/AutoSocial
+    local_path: /opt/autosocial
+    upstream: Katzca/AutoSocial
+    last_verified_commit: "d1caef12034ff4bb6b61b9d557961d68fcc295e6"
+  - name: SPRO100/persona-studio
+    local_path: /opt/persona-studio
+    upstream: TechQaiser/persona-studio
+    last_verified_commit: "419f876f5f6d7b9750a6830de3305295169fdc06"
+
+completed_milestones:
+  - FOUNDATION
+
+planned_milestones:
+  - PROJECT_MODEL
+  - QUALITY_CONTROL
+  - PRODUCTION_PLAN
+  - TRAFFIC_ROUTER_OFFER_MANAGEMENT
+  - TRACKING
+  - CONVERSIONS_POSTBACK
+  - ANALYTICS
+  - DECISION_ENGINE_OPTIMIZATION
+  - AUTONOMOUS_PRODUCTION_LOOP
+
+foundry_is_part_of_ubt_os: false
