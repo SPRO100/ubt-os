@@ -138,15 +138,15 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 
 | Блок | Статус | Доказательство |
 |---|---|---|
-| Content-OS Dashboard | DEPLOYED | `content-os.service` активен, порт 7652 |
-| AutoSocial integration (preflight/publish router) | DEPLOYED | `publishing-router.service.ts`, `autosocial.ts`; `autosocial-dashboard.service` активен |
+| Content-OS Dashboard | DEPLOYED, но с production-hygiene drift | порт 7652 отвечает, но `content-os.service` (systemd) фактически `inactive` — трафик обслуживает отдельный root-owned `next start` процесс вне systemd. Обнаружено 2026-08-26, не связано с этим checkpoint; требует операторского приведения под systemd (см. "Current Milestone") |
+| AutoSocial integration (preflight/publish router) | DEPLOYED | `publishing-router.service.ts`, `autosocial.ts`; `autosocial-dashboard.service` активен под systemd, но после 2026-08-26 нуждается в рестарте, чтобы забрать код из commit `4bfb0ed` |
 | Persona account/profile integration | DEPLOYED | `/api/persona/*` routes, использовалось в реальных сессиях |
 | Project model (`projects`, `accounts`) | DEPLOYED | `content-os` schema, реальные проекты в production |
 | Offer / Active Offer / Fallback Offer | PLANNED | нет таблицы, нет кода (ADR 0026, 0027) |
 | Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
-| Instagram CHALLENGE_REQUIRED (`scraping_warning`) | PARTIAL | реализовано для "Check session" и "Update Session" (`session-check.js`, `pipeline.js#updateExistingAccountSession`, коммит `9a3af8f`); **НЕ реализовано** для основного пути нового импорта (`pipeline.js#processRecord`, строка ~423) — см. ADR 0030 |
-| `content-os` ↔ `AutoSocial` session-status contract | PARTIAL/DRIFT | `content-os`'s `SessionStatus` TS-тип ещё не включает `"challenge_required"` |
+| Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Теперь реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`, 2026-08-26); 2 regression-теста. Не подтверждено вживую — сервис ждёт рестарта |
+| `content-os` ↔ `AutoSocial` session-status contract | IMPLEMENTED, TESTED; DEPLOY PENDING | `SessionStatus`/`ImportRecordResult`/`ImportReport` типы включают `challenge_required`/`CHALLENGE_REQUIRED`; publish-readiness gate, Dashboard tone/label, import summary и session filter обновлены (content-os commit `14a7973`, 755/755 тестов, `tsc --noEmit` чист). Не подтверждено вживую — сервис ждёт рестарта |
 | Supplier file import: format/platform detection | DEPLOYED, TESTED | `detector.js` + adapters (`instagram-colon`, `tiktok-pipe7`, `youtube-supplier`, `csv`, `credentials-auto`); 318 AutoSocial-тестов, 307 pass (11 pre-existing unrelated fails в `tiktok-blocking-overlays.test.js`) |
 | Supplier file import: JSON cookie bundle detection | DEPLOYED, TESTED | `field-detect.js`, `tokenizer.js`, `credentials-auto.js` (2026-08-26) |
 | Safe preview (masked credentials, no raw secrets) | DEPLOYED, TESTED | `normalize.js#toSafePreview`, `upload-store.js` (in-memory, TTL, never touches disk) |
@@ -179,16 +179,30 @@ Readiness**
      **Done** (2026-08-26, commit `651bed7`).
   2. Safe preview без raw secrets. **Done** (существовало ранее, сохранено).
   3. CHALLENGE_REQUIRED — first-class статус, никогда не READY, никогда
-     не бесконечный retry. **Done только частично** — есть для Check/Update
-     Session, отсутствует для нового импорта (`processRecord`). **Не
-     закрыто.**
-  4. `content-os` знает о `challenge_required` в своём типе `SessionStatus`.
-     **Не закрыто** (drift, см. таблицу выше).
+     не бесконечный retry, на ОБОИХ путях (новый импорт и Update Session).
+     **Код исправлен, протестирован и запушен** (AutoSocial commit
+     `4bfb0ed`, `pipeline.js#processRecord` теперь читает `result.challenge`
+     так же, как `updateExistingAccountSession` уже делал; 2 новых
+     regression-теста). **НЕ подтверждено в production** — см. "PRODUCTION"
+     ниже: `autosocial-dashboard.service` ещё не перезапущен и держит
+     старый код в памяти процесса.
+  4. `content-os` знает о `challenge_required` в своём типе `SessionStatus`,
+     и это первоклассно проведено через publish-readiness gate
+     (`checkAutoSocialReadiness`), Dashboard tone/label, import summary,
+     session filter. **Код исправлен, протестирован (755/755 content-os
+     тестов, включая новый CHALLENGE_REQUIRED readiness-тест; `tsc --noEmit`
+     чист) и запушен** (content-os commit `14a7973`). **НЕ подтверждено в
+     production** — см. "PRODUCTION" ниже.
   5. Реальный supplier-файл оператора успешно проходит SAFE PREVIEW через
-     UI после развёртывания. **Ожидает** — требуется рестарт
-     `autosocial-dashboard.service` оператором и повторная загрузка файла.
-- Текущий blocker: пункты 3–4 DoD не закрыты; операторский рестарт сервиса
-  для проверки пункта 5 ещё не подтверждён.
+     UI после развёртывания. **Остаётся последним открытым пунктом DoD.**
+     Заблокирован на двух операторских действиях (см. "PRODUCTION" ниже),
+     ни одно из которых ещё не выполнено.
+- Текущий blocker (production, не код): 1) `autosocial-dashboard.service`
+  запущен, но со старым кодом в памяти — нужен рестарт; 2)
+  `content-os.service` (systemd) фактически неактивен — Dashboard сейчас
+  обслуживается отдельным, НЕ управляемым systemd процессом `next start`
+  (root-owned, PID увидим в момент проверки), тоже со старым кодом.
+  Обнаружено при выполнении этой задачи, не вызвано ею.
 - После завершения: перейти к "Next" ниже — не к Traffic Router.
 
 ## Roadmap
@@ -239,13 +253,19 @@ Readiness**
 
 Ровно следующий шаг после Current Milestone (не второй roadmap):
 
-1. Закрыть DoD-пункт 3: провести `result.challenge` через
-   `pipeline.js#processRecord`, не только через `updateExistingAccountSession`.
-2. Закрыть DoD-пункт 4: добавить `"challenge_required"` в `content-os`'s
-   `SessionStatus` type (`src/server/integrations/autosocial.ts`) и всюду,
-   где он потребляется.
-3. Оператор перезапускает `autosocial-dashboard.service` и повторно
-   загружает реальный supplier-файл для финальной проверки SAFE PREVIEW.
+DoD-пункты 3 и 4 закрыты в коде 2026-08-26 (AutoSocial `4bfb0ed`, content-os
+`14a7973`, оба запушены и протестированы). Остаётся только production-
+подтверждение:
+
+1. Оператор (root/systemd-права нужны, у агента их нет):
+   `sudo systemctl restart autosocial-dashboard.service`.
+2. Оператор приводит Content-OS Dashboard под systemd вместо текущего
+   unmanaged root-owned `next start` процесса — например
+   `sudo systemctl restart content-os.service` (после подтверждения, что
+   именно эта unit-конфигурация — то, что должно обслуживать порт 7652).
+3. Оператор повторно загружает реальный supplier-файл через Content OS →
+   Аккаунты → Автоматизация и подтверждает SAFE PREVIEW (это закрывает
+   DoD-пункт 5, единственный оставшийся).
 4. Только после (1)–(3) — реальный Import подтверждённого аккаунта, с
    отдельным явным подтверждением оператора на каждое реальное действие.
 
