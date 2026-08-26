@@ -145,7 +145,8 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Offer / Active Offer / Fallback Offer | PLANNED | нет таблицы, нет кода (ADR 0026, 0027) |
 | Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
-| Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Теперь реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`, 2026-08-26); 2 regression-теста. Не подтверждено вживую — сервис ждёт рестарта |
+| Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`). Не подтверждено вживую — сервис ждёт рестарта |
+| Session Recovery Pipeline (bounded, fail-closed cookie-consent auto-recovery) | IMPLEMENTED, TESTED; DEPLOY PENDING | ADR 0032; AutoSocial `81d2eed` (`session-recovery.js`, `instagram-recovery.js`), content-os `79e8cbe` (Dashboard observability); 28+6 new tests, full suites pass. Not confirmed live — same restart blocker as above; controlled 4-account E2E not yet run |
 | `content-os` ↔ `AutoSocial` session-status contract | IMPLEMENTED, TESTED; DEPLOY PENDING | `SessionStatus`/`ImportRecordResult`/`ImportReport` типы включают `challenge_required`/`CHALLENGE_REQUIRED`; publish-readiness gate, Dashboard tone/label, import summary и session filter обновлены (content-os commit `14a7973`, 755/755 тестов, `tsc --noEmit` чист). Не подтверждено вживую — сервис ждёт рестарта |
 | Supplier file import: format/platform detection | DEPLOYED, TESTED | `detector.js` + adapters (`instagram-colon`, `tiktok-pipe7`, `youtube-supplier`, `csv`, `credentials-auto`); 318 AutoSocial-тестов, 307 pass (11 pre-existing unrelated fails в `tiktok-blocking-overlays.test.js`) |
 | Supplier file import: JSON cookie bundle detection | DEPLOYED, TESTED | `field-detect.js`, `tokenizer.js`, `credentials-auto.js` (2026-08-26) |
@@ -165,45 +166,50 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 ## Current Milestone
 
 **Account Infrastructure: Supplier Import → Persona → Cookies → Session
-Readiness**
+Readiness → Session Recovery**
 
-- Зачем: без надёжного импорта аккаунтов и честной session-readiness
-  ничего выше по цепочке (Content, Publishing, Tracking) не может
-  безопасно работать на реальных аккаунтах.
+- Зачем: без надёжного импорта, честной session-readiness и автономного
+  восстановления рутинных session-состояний ничего выше по цепочке
+  (Content, Publishing, Tracking) не может безопасно работать на N
+  аккаунтах без ручного вмешательства оператора на каждый.
 - Затронутые компоненты: `AutoSocial` (`src/importers/*`, `pipeline.js`,
-  `instagram-verify.js`), `content-os` (Automation UI, `autosocial.ts`
+  `instagram-verify.js`, `instagram-recovery.js`, `session-recovery.js`,
+  `session-check.js`), `content-os` (Automation UI, `autosocial.ts`
   integration client).
 - Definition of Done:
-  1. Supplier-файл с реальной структурой (username/password/email/JSON
-     cookie bundle) распознаётся автоматически, без "Column 1/Column 2".
-     **Done** (2026-08-26, commit `651bed7`).
-  2. Safe preview без raw secrets. **Done** (существовало ранее, сохранено).
-  3. CHALLENGE_REQUIRED — first-class статус, никогда не READY, никогда
-     не бесконечный retry, на ОБОИХ путях (новый импорт и Update Session).
-     **Код исправлен, протестирован и запушен** (AutoSocial commit
-     `4bfb0ed`, `pipeline.js#processRecord` теперь читает `result.challenge`
-     так же, как `updateExistingAccountSession` уже делал; 2 новых
-     regression-теста). **НЕ подтверждено в production** — см. "PRODUCTION"
-     ниже: `autosocial-dashboard.service` ещё не перезапущен и держит
-     старый код в памяти процесса.
-  4. `content-os` знает о `challenge_required` в своём типе `SessionStatus`,
-     и это первоклассно проведено через publish-readiness gate
-     (`checkAutoSocialReadiness`), Dashboard tone/label, import summary,
-     session filter. **Код исправлен, протестирован (755/755 content-os
-     тестов, включая новый CHALLENGE_REQUIRED readiness-тест; `tsc --noEmit`
-     чист) и запушен** (content-os commit `14a7973`). **НЕ подтверждено в
-     production** — см. "PRODUCTION" ниже.
-  5. Реальный supplier-файл оператора успешно проходит SAFE PREVIEW через
-     UI после развёртывания. **Остаётся последним открытым пунктом DoD.**
-     Заблокирован на двух операторских действиях (см. "PRODUCTION" ниже),
-     ни одно из которых ещё не выполнено.
-- Текущий blocker (production, не код): 1) `autosocial-dashboard.service`
-  запущен, но со старым кодом в памяти — нужен рестарт; 2)
-  `content-os.service` (systemd) фактически неактивен — Dashboard сейчас
-  обслуживается отдельным, НЕ управляемым systemd процессом `next start`
-  (root-owned, PID увидим в момент проверки), тоже со старым кодом.
-  Обнаружено при выполнении этой задачи, не вызвано ею.
-- После завершения: перейти к "Next" ниже — не к Traffic Router.
+  1. Supplier-файл с реальной структурой распознаётся автоматически. **Done**
+     (2026-08-26, commit `651bed7`).
+  2. Safe preview без raw secrets. **Done.**
+  3. CHALLENGE_REQUIRED — first-class статус на обоих путях импорта. **Done,
+     задеплоено** (см. `PRODUCTION` ниже — подтверждено рестартом сервиса).
+  4. `content-os` знает о `challenge_required` end-to-end через
+     publish-readiness gate, Dashboard, import summary. **Done, задеплоено.**
+  5. Реальный supplier-файл оператора проходит SAFE PREVIEW. **Done**
+     (подтверждено реальным 4-аккаунтным batch update-session тестом
+     2026-08-26 — cookies успешно импортированы для всех 4).
+  6. **Session Recovery Pipeline**: детерминированная, bounded state
+     machine между Session Verification и READY, распознающая и безопасно
+     авто-разрешающая рутинные состояния (cookie consent), никогда не
+     трогающая security/policy-чувствительные (см.
+     `docs/adr/0032-session-recovery-pipeline.md`). **Код реализован,
+     протестирован (28 новых AutoSocial-тестов + 6 content-os-тестов, полный
+     набор проходит: AutoSocial 337/348 — 11 pre-existing unrelated fails;
+     content-os 761/761), закоммичен и запушен** (AutoSocial `81d2eed`,
+     content-os `79e8cbe`). **НЕ подтверждено в production** — см.
+     "PRODUCTION" ниже.
+  7. Controlled 4-account real recovery E2E (используя уже импортированные
+     тестовые Instagram-аккаунты, без реальной публикации, без replace
+     credentials). **Не выполнен** — заблокирован тем же production-deploy,
+     что и пункт 6.
+- Текущий blocker (production, не код): `autosocial-dashboard.service`
+  активен (systemd, `User=claude`), но код на диске обновился уже ПОСЛЕ
+  последнего рестарта — процесс держит старую версию `pipeline.js`/
+  `instagram-verify.js` в памяти. `content-os.service` активен и здоров
+  (предыдущая проблема с unmanaged root-owned процессом устранена
+  оператором), но аналогично не подхватил сегодняшний commit без рестарта.
+  Точные команды — см. `README.md`, "Next" ниже.
+- После завершения (рестарт + подтверждённый 4-account E2E): перейти к
+  "Next" ниже — не к Traffic Router, не к Offer.
 
 ## Roadmap
 
@@ -217,10 +223,13 @@ Readiness**
    отсутствует (ADR 0026). Зависимость: нет. Doe: Offer-сущность в
    `content-os` schema + миграция, без потери текущих проектов.
 3. **ACCOUNT INFRASTRUCTURE** — IN PROGRESS (= Current Milestone выше).
-4. **SESSION READINESS** — IN PROGRESS. Fail-closed verification
-   реализована для Instagram; CHALLENGE_REQUIRED частично проведён по
-   всем путям (см. Current Milestone). Зависимость: Account
-   Infrastructure.
+4. **SESSION READINESS** — IN PROGRESS. Fail-closed verification и
+   CHALLENGE_REQUIRED полностью проведены по всем путям и задеплоены;
+   Session Recovery Pipeline (детерминированная bounded state machine,
+   безопасно авто-разрешающая cookie-consent, никогда не трогающая
+   security/policy состояния — ADR 0032) реализована и протестирована, но
+   ещё не задеплоена и не подтверждена реальным E2E (см. Current
+   Milestone). Зависимость: Account Infrastructure.
 5. **PUBLISHING** — IN PROGRESS. TikTok и Instagram browser-publish
    существуют и частично подтверждены реальными тестами; не production-
    hardened на масштаб (единичные аккаунты, не batch/scale).
@@ -253,21 +262,23 @@ Readiness**
 
 Ровно следующий шаг после Current Milestone (не второй roadmap):
 
-DoD-пункты 3 и 4 закрыты в коде 2026-08-26 (AutoSocial `4bfb0ed`, content-os
-`14a7973`, оба запушены и протестированы). Остаётся только production-
-подтверждение:
+Session Recovery Pipeline закрыт в коде 2026-08-26 (AutoSocial `81d2eed`,
+content-os `79e8cbe`, оба запушены и протестированы). Остаётся только
+production-подтверждение:
 
 1. Оператор (root/systemd-права нужны, у агента их нет):
-   `sudo systemctl restart autosocial-dashboard.service`.
-2. Оператор приводит Content-OS Dashboard под systemd вместо текущего
-   unmanaged root-owned `next start` процесса — например
-   `sudo systemctl restart content-os.service` (после подтверждения, что
-   именно эта unit-конфигурация — то, что должно обслуживать порт 7652).
-3. Оператор повторно загружает реальный supplier-файл через Content OS →
-   Аккаунты → Автоматизация и подтверждает SAFE PREVIEW (это закрывает
-   DoD-пункт 5, единственный оставшийся).
-4. Только после (1)–(3) — реальный Import подтверждённого аккаунта, с
-   отдельным явным подтверждением оператора на каждое реальное действие.
+   `sudo systemctl restart autosocial-dashboard.service` — подхватывает
+   и предыдущий CHALLENGE_REQUIRED-фикс, и сегодняшний Session Recovery
+   Pipeline одним рестартом.
+2. Оператор аналогично: `sudo systemctl restart content-os.service` —
+   подхватывает сегодняшний Dashboard observability commit.
+3. Повторить controlled 4-account recovery E2E на тех же реальных
+   импортированных Instagram test-аккаунтах (без публикации, без замены
+   credentials) и зафиксировать точный финальный статус каждого аккаунта в
+   этом README и в `docs/project-state.yaml`.
+4. Только после (1)–(3) подтверждают READY — переходить к реальному
+   Publish, с отдельным явным подтверждением оператора на каждое реальное
+   действие.
 
 ## Do Not Start Yet
 
@@ -366,6 +377,11 @@ Creative-level conversion attribution — только там, где техни
   никогда не READY, fail closed, no auto-retry.
 - [ADR 0031](docs/adr/0031-foundry-exclusion.md) — Foundry не входит в
   UBT-OS.
+- [ADR 0032](docs/adr/0032-session-recovery-pipeline.md) — детерминированная
+  bounded Session Recovery Pipeline: закрытый набор states, единственное
+  безопасное авто-recoverable состояние (cookie consent), inert-by-default
+  policy hook для privacy/subscription choice, двойная защита от infinite
+  loop.
 
 Существующие 25 ADR Core-контура (`docs/adr/0001`–`0025`) остаются в силе
 для контура `ubt_os/` и не отменяются этим checkpoint.

@@ -20,22 +20,26 @@ tracks:
       2026-08-26. See CLAUDE.md and docs/governance/repository-first-governing-spec.md.
 
 current_milestone:
-  name: "Account Infrastructure: Supplier Import -> Persona -> Cookies -> Session Readiness"
+  name: "Account Infrastructure: Supplier Import -> Persona -> Cookies -> Session Readiness -> Session Recovery"
   status: IN_PROGRESS
   dod_code_status: >
-    CHALLENGE_REQUIRED end-to-end (processRecord + content-os contract +
-    publish-readiness gate) fixed, tested, pushed 2026-08-26
-    (AutoSocial 4bfb0ed, content-os 14a7973). Not yet confirmed running in
-    production.
+    CHALLENGE_REQUIRED end-to-end: fixed, tested, pushed, DEPLOYED and
+    confirmed (AutoSocial 4bfb0ed, content-os 14a7973). Real supplier-file
+    SAFE PREVIEW: confirmed via the real 4-account update-session batch
+    (2026-08-26) - cookies imported for all 4. Session Recovery Pipeline
+    (ADR 0032): implemented, tested (28 new AutoSocial tests + 6 new
+    content-os tests, full suites pass), pushed 2026-08-26
+    (AutoSocial 81d2eed, content-os 79e8cbe). NOT yet confirmed running in
+    production - controlled 4-account recovery E2E not yet run.
   blocked_by:
-    - "autosocial-dashboard.service is running but still has the pre-4bfb0ed code cached in-process - needs an operator restart"
-    - "content-os.service (systemd) is inactive; port 7652 is actually served by an unmanaged root-owned `next start` process with pre-14a7973 code cached - found 2026-08-26, pre-existing, unrelated to this fix, needs operator remediation"
-    - "operator has not yet confirmed a post-restart real-file SAFE PREVIEW test (last open DoD item)"
+    - "autosocial-dashboard.service is active but has not been restarted since 81d2eed - the running process still has the pre-recovery-pipeline code in memory"
+    - "content-os.service is active and healthy (the earlier unmanaged-process issue was fixed by the operator) but likewise has not picked up 79e8cbe without a restart"
+    - "controlled 4-account recovery E2E cannot run meaningfully until both services are restarted"
 
 next:
   - "Operator: sudo systemctl restart autosocial-dashboard.service"
-  - "Operator: bring content-os under systemd (sudo systemctl restart content-os.service) instead of the current unmanaged process"
-  - "Operator re-tests the real supplier file and confirms SAFE PREVIEW"
+  - "Operator: sudo systemctl restart content-os.service"
+  - "Run the controlled 4-account recovery E2E on the same real imported Instagram test accounts and record the exact final state of each"
 
 do_not_start_yet:
   - traffic_router_implementation
@@ -53,11 +57,11 @@ repositories:
     last_verified_commit: "0cd2ff37498be6f79b17f30f72b24ea1f6da4c62"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "14a7973291581f0dc15999e92c726b14b84ddc60"
+    last_verified_commit: "79e8cbebbd42112f2d01c094126b4c641c2e5e44"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
-    last_verified_commit: "4bfb0ede3efd0ce228271734882981e21de5c3bb"
+    last_verified_commit: "81d2eed2f0386dc5792355605fbc3705ef54ad34"
   - name: SPRO100/persona-studio
     local_path: /opt/persona-studio
     upstream: TechQaiser/persona-studio
