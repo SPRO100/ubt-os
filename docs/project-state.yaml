@@ -4,7 +4,7 @@
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
 architecture_version: "2026-08-26-checkpoint"
-last_verified: "2026-08-26"
+last_verified: "2026-08-27"
 
 tracks:
   production_stack:
@@ -43,6 +43,33 @@ current_milestone:
   blocked_by:
     - "recovery click->re-verify does not currently advance real Instagram cookie-consent state (2/4 accounts) - root cause not yet investigated (timing vs. multi-step flow, unconfirmed)"
     - "cookie-consent button pattern set does not match at least one real page variant (1/4 accounts)"
+  verification_hardening_2026_08_27:
+    adr: "docs/adr/0034-positive-evidence-ready-fail-closed-verification.md"
+    summary: >
+      Two further real incidents found during a second and third controlled
+      recovery experiment on the SAME 2026-08-26 accounts: bruna118564
+      navigated to a genuine /accounts/suspended/ Instagram enforcement page
+      that matched no known gate and fell through to a false-positive READY;
+      brenda9875428's net::ERR_TOO_MANY_REDIRECTS navigation exception was
+      unconditionally folded into LOGIN_REQUIRED without ever having seen a
+      login page. Both are the same "default-open" classification defect.
+    fix: >
+      READY now requires positive evidence (authenticated <nav> shell OR a
+      confirmed identity match) instead of defaulting to READY when no known
+      gate matched. New terminal states ACCOUNT_SUSPENDED and UNKNOWN
+      replace the old unproven guesses. content-os's publish-readiness gate
+      gained a fail-closed backstop for any future/unrecognized
+      SessionStatus value.
+    status: "IMPLEMENTED, TESTED, DEPLOYED, PRODUCTION-VALIDATED"
+    deployed_commits: { autosocial: "439dbcd5106969e0c5296400f21083fdf2c48822", content-os: "a95cb7b3e575a78411395256fd5ebf3c55bcd823" }
+    production_recheck_2026_08_27:
+      bruna118564: "sessionState now ACCOUNT_SUSPENDED (was falsely READY) - never publish-eligible"
+      brenda9875428: "sessionState now UNKNOWN (was unproven LOGIN_REQUIRED) - never publish-eligible"
+    scope_note: >
+      This closes the classification-correctness question only. It does NOT
+      resolve the separate, still-open cookie-consent recovery-action
+      effectiveness gap tracked above (blocked_by) - those two questions are
+      independent.
 
 next:
   - "Investigate why the click on brenda9875428/bruna118564 did not change state before re-verify (diagnostics first, no blind code changes)"
@@ -67,11 +94,11 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "79e8cbebbd42112f2d01c094126b4c641c2e5e44"
+    last_verified_commit: "a95cb7b3e575a78411395256fd5ebf3c55bcd823"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
-    last_verified_commit: "81d2eed2f0386dc5792355605fbc3705ef54ad34"
+    last_verified_commit: "439dbcd5106969e0c5296400f21083fdf2c48822"
   - name: SPRO100/persona-studio
     local_path: /opt/persona-studio
     upstream: TechQaiser/persona-studio
