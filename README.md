@@ -144,6 +144,7 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Project model (`projects`, `accounts`) | DEPLOYED | `content-os` schema, реальные проекты в production |
 | Offer / Active Offer / Fallback Offer | PLANNED | нет таблицы, нет кода (ADR 0026, 0027) |
 | Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
+| Offer & Link Routing (Tracking Campaign/URL, Platform Link Capabilities, TikTok Destination Links) | PLANNED | архитектура зафиксирована, нет кода ни в `content-os`, ни в `AutoSocial` (ADR 0033) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
 | Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`). Не подтверждено вживую — сервис ждёт рестарта |
 | Session Recovery Pipeline — state machine, fail-closed safety, batch isolation | DEPLOYED, TESTED | ADR 0032; AutoSocial `81d2eed`, content-os `79e8cbe`. Confirmed via a real 4-account E2E (2026-08-26): correct classification, no security bypass, no infinite loop (REDIRECT_LOOP triggered correctly twice), Persona stayed healthy, accounts fully isolated |
@@ -258,11 +259,19 @@ Readiness → Session Recovery**
 7. **QUALITY CONTROL** — PLANNED. Явной отдельной QC-подсистемы (claims/
    compliance/brand rules) в production-стеке не найдено.
 8. **PRODUCTION PLAN** — PLANNED. Отдельной сущности не найдено.
-9. **TRAFFIC ROUTER / OFFER MANAGEMENT** — PLANNED (ADR 0026, 0027).
-   Зависимость: Project Model (Offer-сущность должна существовать
-   первой).
-10. **TRACKING** — PLANNED (ADR 0028, 0029). Зависимость: Traffic Router
-    (постоянные ссылки должны существовать, чтобы было что трекать).
+9. **OFFER & LINK ROUTING** — PLANNED (ADR 0026, 0027, 0033). Расширенная
+   canonical-цепочка `Project → Offer → Tracking Campaign → Tracking URL
+   → Platform → Account → Creative/Publication → Click → Conversion →
+   Revenue`, включая capability-based platform link model (TikTok
+   Destination Links и др., §7–8 ADR 0033) и Link Routing (централизованная
+   смена Active Offer без ручного редактирования N аккаунтов). Зависимость:
+   Project Model (Offer-сущность должна существовать первой), Account
+   Infrastructure, Publishing (нужна стабильная publication identity для
+   creative-level звена цепочки).
+10. **TRACKING** — PLANNED (ADR 0028, 0029, 0033). Tracking Provider
+    Adapter (Keitaro — optional, не core domain model) и conversion
+    ingestion. Зависимость: Offer & Link Routing (постоянные ссылки и
+    Tracking Campaign/URL должны существовать, чтобы было что трекать).
 11. **CONVERSIONS / POSTBACK** — PLANNED. Зависимость: Tracking.
 12. **ANALYTICS** (project-level ROI, не только platform-native метрики)
     — PLANNED. Зависимость: Tracking + Conversions.
@@ -316,8 +325,14 @@ Production deploy подтверждён, safety-контур Session Recovery P
 - Fallback Offer как работающая фича (не только зарезервированное поле).
 - Internal Tracker / Tracking Provider реализация — зависит от Traffic
   Router.
+- Реализация Platform Link Capabilities detection (включая TikTok
+  Destination Link availability check) — PLANNED архитектура (ADR 0033
+  §7–8), не начинается без отдельного поручения.
+- Автоматическое редактирование Profile Website — не реализуется (ADR
+  0033 §9).
 - Полная conversion analytics / project-level ROI — зависит от Tracking.
-- Autonomous optimization / Decision Engine — зависит от Analytics.
+- Autonomous optimization / Decision Engine — зависит от Analytics (ADR
+  0033 §11).
 - Масштабирование аккаунтов (batch onboarding N аккаунтов) — зависит от
   Account Infrastructure being fully closed (см. Current Milestone).
 - Слияние/перенос Core-контура (`ubt_os/`) в production — отдельное
@@ -327,22 +342,44 @@ Production deploy подтверждён, safety-контур Session Recovery P
 
 ## Traffic & Offer Architecture
 
-См. ADR 0026, ADR 0027. Целевая схема:
+См. ADR 0026, ADR 0027, **ADR 0033** (расширенная capability-based
+архитектура — canonical для этого раздела). Целевая схема:
 
 ```
 Project A
-├ Instagram × N — постоянная tracking-ссылка на аккаунт
+├ Offer A
 ├ TikTok × N     — постоянная tracking-ссылка на аккаунт
+├ Instagram × N  — постоянная tracking-ссылка на аккаунт
 ├ YouTube × N    — постоянная tracking-ссылка на аккаунт
-└ Active Offer A → (в будущем) Fallback Offer
+└ Content / Creatives
+
+Project B — независимый Offer, независимая Tracking Campaign,
+            независимый account pool
+```
+
+Полная цепочка (ADR 0033 §1):
+
+```
+PROJECT → OFFER → TRACKING CAMPAIGN → TRACKING URL → PLATFORM → ACCOUNT
+  → CREATIVE/PUBLICATION → CLICK → CONVERSION → REVENUE
 ```
 
 Traffic Router меняет destination централизованно на уровне Project при
-смене Active Offer — ссылки в профилях не меняются.
+смене Active Offer — ссылки в профилях не меняются, где технически
+возможно резолвить через tracker. Где платформа требует изменить именно
+profile URL, система в перспективе обнаруживает это и планирует
+обновление (ADR 0033 §5, §9) — не реализовано сейчас.
+
+Не все аккаунты одинаково поддерживают размещение ссылки — см.
+**Platform Link Capabilities** (`PROFILE_WEBSITE`, `DESTINATION_LINK`,
+`VIDEO_LINK`, `COMMENT_ANCHOR`, `BUSINESS_PAGE`, `UNKNOWN/UNAVAILABLE`,
+ADR 0033 §7) и **TikTok Destination Links** как capability-gated, не
+гарантированную возможность (ADR 0033 §8). Capability detection —
+fail-closed: недоказанная доступность не означает попытку использования.
 
 ## Tracking Architecture
 
-См. ADR 0028, ADR 0029. Baseline для bio-трафика:
+См. ADR 0028, ADR 0029, **ADR 0033**. Baseline для bio-трафика:
 
 ```
 Project → Platform → Account → Tracking Link → Click → Conversion → Revenue → ROI
@@ -355,7 +392,23 @@ Creative → Publication → Views → Likes → Comments → Shares → other m
 ```
 
 Creative-level conversion attribution — только там, где технически
-обоснованно, никогда не обещается по умолчанию.
+обоснованно, никогда не обещается по умолчанию (ADR 0029). TikTok
+Destination Links — конкретный пример механизма, где creative-level
+attribution технически возможна (ADR 0033 §10); финальный mapping в
+Keitaro (sub-ID или эквивалент) требует отдельного исследования перед
+фиксацией дизайна на этапе реализации.
+
+Tracker (Keitaro или эквивалент) остаётся optional adapter позади
+Tracking Provider Adapter, никогда не core domain model (ADR 0028, ADR
+0033 §6):
+
+```
+UBT-OS → Tracking Provider Adapter → Keitaro (или другой провайдер)
+```
+
+Дальний horizon поверх этого слоя — Analytics/Optimization Loop
+(WINNERS/LOSERS, ADR 0033 §11): архитектура зарезервирована, автономные
+решения не реализуются.
 
 ## Repository Map
 
@@ -406,6 +459,13 @@ Creative-level conversion attribution — только там, где техни
   безопасное авто-recoverable состояние (cookie consent), inert-by-default
   policy hook для privacy/subscription choice, двойная защита от infinite
   loop.
+- [ADR 0033](docs/adr/0033-offer-link-routing-architecture.md) — Offer &
+  Link Routing (2026-08-27): расширяет ADR 0026–0029 полной цепочкой
+  Project→Offer→Tracking Campaign→Tracking URL→Platform→Account→
+  Creative/Publication→Click→Conversion→Revenue; вводит capability-based
+  Platform Link model и TikTok Destination Links как gated capability, не
+  гарантированную функцию; фиксирует Analytics/Optimization Loop и
+  Dashboard-иерархию как дальний horizon, без реализации.
 
 Существующие 25 ADR Core-контура (`docs/adr/0001`–`0025`) остаются в силе
 для контура `ubt_os/` и не отменяются этим checkpoint.

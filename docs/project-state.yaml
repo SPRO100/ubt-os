@@ -54,6 +54,8 @@ do_not_start_yet:
   - automatic_offer_switching
   - fallback_offer_automation
   - internal_tracker_implementation
+  - platform_link_capability_detection # ADR 0033 sec 7-8, incl. TikTok Destination Link availability check
+  - automatic_profile_website_editing # ADR 0033 sec 9
   - full_conversion_analytics
   - autonomous_optimization
   - account_scaling
@@ -82,7 +84,7 @@ planned_milestones:
   - PROJECT_MODEL
   - QUALITY_CONTROL
   - PRODUCTION_PLAN
-  - TRAFFIC_ROUTER_OFFER_MANAGEMENT
+  - OFFER_LINK_ROUTING # renamed 2026-08-27 from TRAFFIC_ROUTER_OFFER_MANAGEMENT; see ADR 0033 (extends ADR 0026/0027)
   - TRACKING
   - CONVERSIONS_POSTBACK
   - ANALYTICS
