@@ -147,6 +147,7 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Offer & Link Routing (Tracking Campaign/URL, Platform Link Capabilities, TikTok Destination Links) | PLANNED | архитектура зафиксирована, нет кода ни в `content-os`, ни в `AutoSocial` (ADR 0033) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
 | Instagram session verification — positive-evidence READY / fail-closed UNKNOWN / ACCOUNT_SUSPENDED | TESTED, DEPLOYED, PRODUCTION-VALIDATED | ADR 0034 — реальные инциденты 2026-08-27 (`bruna118564` false-positive READY на `/accounts/suspended/`, `brenda9875428` недоказанный `LOGIN_REQUIRED` на `ERR_TOO_MANY_REDIRECTS`); AutoSocial `439dbcd`, content-os `a95cb7b`; оба re-checked вживую после деплоя — `bruna118564` → `ACCOUNT_SUSPENDED`, `brenda9875428` → `UNKNOWN`, ни один больше не READY/LOGIN_REQUIRED |
+| Instagram Session Recovery V2 (bounded transition-aware settle, diagnostic capture) | ENGINEERING-COMPLETE, DEPLOYED; SAFETY VALIDATED; FUNCTIONAL RECOVERY NOT YET PROVEN | ADR 0035 — AutoSocial `dedd81f`, content-os `b1f3a70`. Real E2E 2026-08-27 (5/6 accounts, `bruna118564` excluded as already suspended): 0 unsafe actions, 0 false READY, full isolation — но ни один аккаунт естественно не попал в `COOKIE_CONSENT_REQUIRED` в этом прогоне, так что сама recovery-функциональность осталась непроверенной вживую (полностью покрыта unit-тестами) |
 | Instagram CHALLENGE_REQUIRED (`scraping_warning`) | IMPLEMENTED, TESTED; DEPLOY PENDING | Реализовано на всех путях — "Check session", "Update Session" (коммит `9a3af8f`) и новый импорт `pipeline.js#processRecord` (коммит `4bfb0ed`). Не подтверждено вживую — сервис ждёт рестарта |
 | Session Recovery Pipeline — state machine, fail-closed safety, batch isolation | DEPLOYED, TESTED | ADR 0032; AutoSocial `81d2eed`, content-os `79e8cbe`. Confirmed via a real 4-account E2E (2026-08-26): correct classification, no security bypass, no infinite loop (REDIRECT_LOOP triggered correctly twice), Persona stayed healthy, accounts fully isolated |
 | Session Recovery Pipeline — actual cookie-consent auto-recovery action | PARTIAL / NOT YET WORKING | Same E2E: 0/4 real accounts reached READY. 2 clicked the correct button but the state didn't advance after re-verify (redirect-loop, not yet root-caused); 1 found no recognized button at all. Not fixed in this checkpoint - needs separate investigation |
@@ -238,12 +239,44 @@ Readiness → Session Recovery**
      READY/LOGIN_REQUIRED без доказательства" — но НЕ решает пункт 7 выше
      (recovery-действие для `COOKIE_CONSENT_REQUIRED` всё ещё не доводит
      реальный аккаунт до READY); это два независимых вопроса.
+  9. **Instagram Session Recovery V2** (см.
+     `docs/adr/0035-instagram-session-recovery-v2.md`). Прямая попытка
+     закрыть пункт 7. Forensic-аудит на реальных данных: cookie
+     merge-vs-replace duplication risk архитектурно реален, но **отклонён**
+     для 4 известных тестовых аккаунтов (все реально несут тег
+     `autosocial-import`, Update Session уже использовал `clear:true`);
+     Persona stop/relaunch подтверждённо стирает sessionStorage, но
+     сохраняет cookies/localStorage (архитектурный факт, не предположение о
+     Meta); ERR_TOO_MANY_REDIRECTS остаётся неподтверждённым на уровне
+     серверной логики Meta — задокументирована только evidence-grounded
+     гипотеза, не факт. **Реализовано**: bounded, evidence-driven
+     post-click wait (ждёт реального отсоединения кликнутого элемента,
+     бюджет = существующему settle-окну, никогда не слабее V1 fallback);
+     loop-detection diagnostic обогащён (решение не ослаблено); bounded
+     diagnostic capture реально увиденных button-текстов при "control not
+     found" (не изобретая новых селекторов). **Задеплоено** (AutoSocial
+     `dedd81f`, content-os `b1f3a70`). **Real E2E (2026-08-27, 5 из 6
+     аккаунтов — `bruna118564` исключён как уже suspended)**: 0 unsafe
+     actions, 0 cross-contamination, 0 false READY — safety полностью
+     подтверждена. Но **ни один аккаунт естественно не попал в
+     `COOKIE_CONSENT_REQUIRED`** в этом прогоне (`bruna731302` сам перешёл
+     в `ACCOUNT_SUSPENDED` между проверками; остальные — честный
+     `LOGIN_REQUIRED`/стабильный `UNKNOWN`) — **функциональная эффективность
+     recovery V2 остаётся НЕ доказанной вживую** (полностью покрыта
+     unit-тестами, не реальным Instagram). Аккаунт не форсировался в это
+     состояние искусственно.
 - **DoD для Account Infrastructure milestone НЕ выполнен.** Пункты 1–5
   закрыты. Пункт 6 (код) закрыт и задеплоен. Пункт 7 (реальный результат)
   показывает, что recovery action ещё не работает на практике. Пункт 8
-  (classification-hardening) закрыт и production-подтверждён, но не
-  заменяет пункт 7 — milestone остаётся IN PROGRESS, не COMPLETE.
-- После исправления recovery action и повторного успешного E2E: перейти к
+  (classification-hardening) закрыт и production-подтверждён. Пункт 9
+  (Recovery V2) закрыт инженерно и safety-подтверждён, но функциональная
+  цель пункта 7 всё ещё не доказана — milestone остаётся IN PROGRESS, не
+  COMPLETE.
+- Следующий шаг — не новая инженерная итерация без нового evidence:
+  дождаться, когда какой-либо аккаунт естественно попадёт в
+  `COOKIE_CONSENT_REQUIRED` при обычной работе/будущей проверке, и
+  использовать этот момент для реальной валидации Recovery V2. После
+  исправления recovery action и повторного успешного E2E: перейти к
   "Next" ниже — не к Traffic Router, не к Offer.
 
 ## Roadmap
@@ -493,6 +526,19 @@ UBT-OS → Tracking Provider Adapter → Keitaro (или другой прова
   terminal-состояния `ACCOUNT_SUSPENDED`/`UNKNOWN`, defense-in-depth в
   publish-readiness gate. Deployed, production-подтверждено повторной
   живой проверкой обоих реальных аккаунтов.
+- [ADR 0035](docs/adr/0035-instagram-session-recovery-v2.md) — Instagram
+  Session Recovery V2 (2026-08-27): bounded, evidence-driven post-click
+  transition wait (ждёт реального отсоединения кликнутого элемента вместо
+  слепого фиксированного sleep, никогда не слабее V1 fallback); bounded
+  diagnostic capture реально увиденных button-текстов при "control not
+  found"; loop-detection diagnostic обогащён без ослабления решения.
+  Forensic-аудит отклонил cookie merge-duplication как причину для 4
+  известных аккаунтов (реальные данные: все tagged `autosocial-import`) и
+  задокументировал Persona sessionStorage-не-переживает-restart как
+  подтверждённый факт, не предположение о Meta. Deployed (AutoSocial
+  `dedd81f`, content-os `b1f3a70`). Real E2E: SAFETY VALIDATED; FUNCTIONAL
+  RECOVERY NOT YET PROVEN (ни один аккаунт естественно не попал в
+  COOKIE_CONSENT_REQUIRED в этом прогоне).
 
 Существующие 25 ADR Core-контура (`docs/adr/0001`–`0025`) остаются в силе
 для контура `ubt_os/` и не отменяются этим checkpoint.

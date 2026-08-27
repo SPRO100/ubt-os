@@ -70,11 +70,37 @@ current_milestone:
       resolve the separate, still-open cookie-consent recovery-action
       effectiveness gap tracked above (blocked_by) - those two questions are
       independent.
+  recovery_v2_2026_08_27:
+    adr: "docs/adr/0035-instagram-session-recovery-v2.md"
+    forensic_findings:
+      - "Cookie merge-vs-replace duplication risk is architecturally real but REJECTED as the cause for the 4 known accounts - verified live: all 4 Persona profiles carry the autosocial-import tag, so Update Session already used clear:true (no stale cookie residue for these accounts)."
+      - "Persona/Chromium: cookies and localStorage survive a full stop/relaunch cycle; sessionStorage does not - confirmed architectural fact (general Chromium behavior), documented separately from any speculation about Meta's server-side logic."
+      - "ERR_TOO_MANY_REDIRECTS root cause remains unproven (Meta's server logic is not inspectable) - only a plausible, evidence-grounded hypothesis is recorded, not a fact."
+    fix: >
+      Bounded, evidence-driven post-click transition wait (waits for the
+      exact clicked element to detach, budget = the existing settle window,
+      never weaker than V1's fixed sleep fallback). Bounded diagnostic
+      capture of real observed button/link text when no recognized control
+      is found (no new selectors invented). Loop-detection stop condition
+      unchanged; only its diagnostic reason enriched.
+    status: "ENGINEERING-COMPLETE, TESTED, DEPLOYED; SAFETY VALIDATED; FUNCTIONAL RECOVERY NOT YET PROVEN"
+    deployed_commits: { autosocial: "dedd81f9d4a9f56b5383d55013d6dc2e0adb5170", content-os: "b1f3a702e31e3f4c2652a947577a43bcc930d060" }
+    e2e_result_2026_08_27:
+      accounts_checked: [siennaredmond9, kinsleyvaughn6, bianca381662, bruna731302, brenda9875428]
+      accounts_excluded: { bruna118564: "already ACCOUNT_SUSPENDED - record-only, zero interaction, not re-checked" }
+      results:
+        siennaredmond9: "ready -> LOGIN_REQUIRED (real session expiry after 2 days, honest gate match, not a false negative)"
+        kinsleyvaughn6: "LOGIN_REQUIRED -> LOGIN_REQUIRED (stable)"
+        bianca381662: "LOGIN_REQUIRED (pre-ADR-0034) -> UNKNOWN (ERR_TOO_MANY_REDIRECTS, stable/reproducible)"
+        bruna731302: "RECOVERY_EXHAUSTED (cookie-consent, no button found) -> ACCOUNT_SUSPENDED (naturally transitioned between checks - no longer a recovery candidate)"
+        brenda9875428: "UNKNOWN -> UNKNOWN (stable/reproducible)"
+      safety: "0 unsafe clicks, 0 security bypasses, 0 suspended-account interactions, 0 credential/2FA/CAPTCHA attempts, 0 publish attempts, 0 cross-account contamination, 0 false READY, 0 infinite loops. All 5 Persona profiles confirmed stopped/found:true. bruna118564's sessionCheckedAt unchanged (isolation confirmed)."
+      functional: "0/5 naturally reached COOKIE_CONSENT_REQUIRED this run, so the bounded transition-wait and diagnostic-capture mechanisms were NOT exercised live (fully covered by unit tests with fake timers, not by real Instagram). No account was forced into this state to test the code."
 
 next:
-  - "Investigate why the click on brenda9875428/bruna118564 did not change state before re-verify (diagnostics first, no blind code changes)"
-  - "Investigate why bruna731302's consent page exposed no recognized button"
-  - "Re-run the controlled 4-account E2E after a fix and confirm at least some accounts reach READY before considering this milestone complete"
+  - "No blind code changes without new evidence. Wait for a real account to naturally reach COOKIE_CONSENT_REQUIRED during normal operation/future checks, and use that occurrence to validate Recovery V2's transition-wait mechanism for real - do not force this state artificially."
+  - "bruna731302 and bruna118564 are both now ACCOUNT_SUSPENDED - removed from the recovery-candidate pool entirely; never interact with either again automatically."
+  - "If ERR_TOO_MANY_REDIRECTS on bianca381662/brenda9875428 needs deeper investigation, it requires read-only diagnostic work only (never cookie clearing/deletion) - see ADR 0035's forensic findings for what's already ruled out."
 
 do_not_start_yet:
   - traffic_router_implementation
@@ -94,11 +120,11 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "a95cb7b3e575a78411395256fd5ebf3c55bcd823"
+    last_verified_commit: "b1f3a702e31e3f4c2652a947577a43bcc930d060"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
-    last_verified_commit: "439dbcd5106969e0c5296400f21083fdf2c48822"
+    last_verified_commit: "dedd81f9d4a9f56b5383d55013d6dc2e0adb5170"
   - name: SPRO100/persona-studio
     local_path: /opt/persona-studio
     upstream: TechQaiser/persona-studio
