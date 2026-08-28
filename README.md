@@ -447,6 +447,57 @@ Readiness → Session Recovery**
     otherwise proven end-to-end with real ffmpeg rendering via the
     automated test suite (32 new tests, 982/982 full suite passing). See
     "Roadmap V2" below.
+18. **MEDIA FACTORY V1 COMPLETION** — PARTIAL, DEPLOYED, LIVE-VERIFIED
+    (content-os `219f6cc`, 2026-08-28). Closes almost every gap item 17 left
+    open. All FIVE MediaRecipe values now have a real pipeline: UGC_ACTOR
+    (new — an AI-generated avatar portrait + real TTS narration feed a real
+    fal.ai lip-sync request via a second real fal.ai provider instance,
+    `FalLipsyncProvider`/`fal-ai/sync-lipsync/v3/image-to-video`, endpoint/
+    pricing verified live) and LONG_TO_SHORT (new — a bounded, isolated
+    Python Media Analysis Worker, `media-worker/`, real faster-whisper
+    word-level transcription + real PySceneDetect scene detection, deployed
+    as `content-os-media-worker.service` on `127.0.0.1:8765` only) both work
+    end to end with real ffmpeg rendering. STOCK_SHORT is now fully complete
+    (deterministic, evidence-based candidate ranking by orientation/
+    resolution/duration-fit/duplicate-avoidance — still `PEXELS_API_KEY`-
+    gated in this deployment, honestly `EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED`).
+    First-class background music (`MusicPolicy`: `NONE`/`LOCAL_APPROVED` real,
+    `LICENSED_STOCK`/`GENERATED` honestly reserved) with real FFmpeg ducking/
+    normalization/fades. Word-level captions now real (the same Media
+    Analysis Worker transcribes the real rendered narration; the previous
+    proportional-by-word-count method remains the automatic, honest fallback
+    when the worker is unavailable). GENERAL smart reframing (real FFmpeg
+    blurred-background layout, automatically selected for a landscape source
+    instead of the old crop-only behavior — TRACK/face-tracking remains a
+    real, documented gap, not fabricated). A new bounded Production Quality
+    layer (real ffmpeg `blackdetect`/`freezedetect`, folded into the
+    existing Technical QC gate, never a second QC system) catches a
+    corrupted/degenerate render. The item-17 script-provider fragility that
+    caused the previous milestone's live E2E failure is fixed: script
+    generation now routes through the real capability-based model router
+    with real same-job provider-failover on a genuine runtime failure —
+    **live-verified in production**: a real OpenAI billing exhaustion was
+    correctly failed over to a second real configured LLM provider,
+    producing a real usable script, proving the fix works end to end (image
+    generation itself still has only one real configured provider, so a
+    SIMPLE_SHORT job blocked purely on OpenAI still honestly exhausts if
+    OpenAI itself is down — a real, separate, and out-of-scope-for-this-fix
+    limitation). Also fixed: two real bugs found by this milestone's own
+    resource-safety/routing review (a capability-mismatch rejection wrongly
+    counted as "everything unconfigured", and a missing `requests` transitive
+    dependency that broke a fresh Python worker venv on its first real
+    model load) plus one real Dashboard fix (a bare `/ai-chat` 404 now
+    redirects to the real `/apps/ai-chat` route) and a Dashboard
+    productization pass (consolidated Attention Required blockers with
+    human-readable explanations, contextual empty states, bounded error
+    boundaries around Portfolio Economics/Provider Health). A new permanent
+    Dashboard route smoke test (`npm run test:smoke`, real headless browser
+    against a live instance, reads its route list directly from the real
+    sidebar config) passes 18/18 against the live deployment. PARTIAL
+    because TRACK-mode subject-aware reframing, LICENSED_STOCK/GENERATED
+    music, and a full real-money paid E2E for every recipe remain gated on
+    external evidence/configuration this codebase cannot manufacture — see
+    "Roadmap V2" below.
 
 Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
 сути с исходной гипотезой задачи; единственное существенное уточнение —
@@ -476,15 +527,21 @@ machine-readable form kept in sync with this section.
    Account Infrastructure / Session Recovery investigation (see "Open
    Investigation" above); more accounts are only useful once session-
    readiness recovery is actually proven, not just detected.
-3. **Provider Expansion** — PARTIAL (content-os `d8e4c14`, 2026-08-28). The
+3. **Provider Expansion** — PARTIAL (content-os `219f6cc`, 2026-08-28). The
    Multimodal Media Production Engine milestone added the first real
    `AUDIO_GENERATION` provider (`OpenAITtsProvider`) and, in doing so,
    discovered the pre-existing `IMAGE_GENERATION`/`VIDEO_GENERATION`
    provider registry (OpenAI image, fal.ai video with real verified
    pricing, Runway/Veo/local-http) had never actually been exercised
-   end-to-end before. Additional providers beyond this (a stock-footage
-   key, ElevenLabs/Kokoro TTS, more video models) remain PLANNED —
-   ordinary future work, no evidenced urgency yet.
+   end-to-end before. Media Factory V1 Completion added a second real
+   fal.ai `VIDEO_GENERATION` provider instance (`FalLipsyncProvider`,
+   `fal-ai/sync-lipsync/v3/image-to-video`, real verified pricing) and a
+   real local-compute Media Analysis Worker (faster-whisper transcription +
+   PySceneDetect scene detection, isolated Python service) — the first
+   non-LLM/non-generation local-compute provider boundary in this codebase.
+   Additional providers beyond this (a stock-footage key, ElevenLabs/Kokoro
+   TTS, a second image-generation provider for real failover, more video
+   models) remain PLANNED — ordinary future work, no evidenced urgency yet.
 4. **Attribution Granularity** — BLOCKED_BY_EXTERNAL_EVIDENCE. Creative/
    publication-level attribution requires a real platform link mechanism
    beyond `PROFILE_WEBSITE` (e.g. TikTok Destination Link). No real linked
@@ -539,34 +596,39 @@ machine-readable form kept in sync with this section.
     dedicated tests proving the mismatch is rejected, a match is allowed,
     an omitted `projectId` still defaults correctly, and an unscoped
     session's pre-existing "requires a project" rule is unaffected.
-11. **Media Recipe Expansion** — PARTIAL. `STOCK_SHORT`'s architecture
-    (Pexels adapter, scene→search-query planning) is complete but
-    unconfigured (`PEXELS_API_KEY` not present in this deployment) —
-    `EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED`, honestly, not faked.
-    `UGC_ACTOR` (avatar/lip-sync) and `LONG_TO_SHORT` (reference-video
-    transcript/scene-detection pipeline) are architecturally reserved
-    (`MediaRecipe` enum includes them; job creation honestly fails
-    `UNSUPPORTED_CAPABILITY`) but not implemented — both require either a
-    new avatar/lip-sync provider or a Python-based scene-detection/face-
-    tracking worker (OpenShorts' real, MIT-licensed algorithms were
-    evaluated as ADAPT candidates for smart 9:16 reframing/long-video
-    clipping — see the milestone's final report — but porting them was out
-    of this milestone's bounded scope). PLANNED, gated on real operator
-    demand, not built speculatively.
-12. **Real Paid Media-Provider Live E2E** — BLOCKED_BY_EXTERNAL_EVIDENCE.
-    A real production live E2E was attempted against the deployed OpenAI
-    account (both SIMPLE_SHORT and AI_VIDEO, via a synthetic
-    `SYNTHETIC-E2E-*-DELETE-ME` Project, cleaned up afterward) and hit a
-    real OpenAI billing/credits exhaustion (`"You have no credits
-    remaining"`, OpenAI's own verbatim error) — correctly detected,
-    classified `PROVIDER_UNAVAILABLE`, retried per the bounded retry
-    budget, and reported `EXHAUSTED`, proving the failure-handling path
-    works, not a code defect. Re-running this specific live proof is gated
-    on the operator adding real OpenAI credits — external account state
-    this codebase cannot manufacture. The full pipeline is otherwise
-    completely proven with real ffmpeg rendering via the automated test
-    suite (test-double providers return real, valid media bytes, not
-    fabricated placeholders).
+11. **Media Recipe Expansion** — PARTIAL (content-os `219f6cc`, 2026-08-28
+    Media Factory V1 Completion — most of this item is now closed).
+    `UGC_ACTOR` and `LONG_TO_SHORT` are now REAL, working recipes (see
+    Roadmap item 18) — no longer architecturally reserved. `STOCK_SHORT`'s
+    architecture is now fully complete (deterministic candidate ranking,
+    background-music support) but still unconfigured (`PEXELS_API_KEY` not
+    present in this deployment) — `EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED`,
+    honestly, not faked. Remaining real gaps: TRACK-mode subject/face-aware
+    reframing (GENERAL blurred-background mode is real and is the always-
+    available fallback; OpenShorts' MIT-licensed face-tracking algorithms
+    remain a real ADAPT candidate, not yet ported — a bounded future
+    addition, not a missing architecture), and `LICENSED_STOCK`/`GENERATED`
+    background music (typed, honestly reserved, no evidenced provider
+    configured). PLANNED, gated on real operator demand, not built
+    speculatively.
+12. **Real Paid Media-Provider Live E2E** — PARTIAL (content-os `219f6cc`,
+    2026-08-28 — upgraded from BLOCKED_BY_EXTERNAL_EVIDENCE). The item-17
+    OpenAI billing exhaustion recurred in a fresh live production attempt,
+    but this time the milestone-18 script-provider-failover fix was also
+    live: the SCRIPT stage's real runtime failure on OpenAI was correctly
+    detected and failed over to a second real configured LLM provider on
+    the SAME job's bounded retry, producing a real, usable, well-formed
+    script — proving the fix genuinely works against real production
+    infrastructure, not just in tests. The job still ultimately reached
+    `EXHAUSTED`, because SIMPLE_SHORT's IMAGE_GENERATION stage has only one
+    real configured provider (OpenAI) and no failover was built for that
+    stage this pass — a real, separate, and explicitly out-of-scope-for-
+    this-fix limitation, not a regression. Re-running a fully successful
+    paid E2E is still gated on the operator adding real OpenAI credits (or
+    configuring a second real image-generation provider) — external account
+    state this codebase cannot manufacture. The full pipeline for all five
+    recipes is otherwise completely proven with real ffmpeg rendering via
+    the automated test suite.
 
 ## Next
 

@@ -3,7 +3,7 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-28-checkpoint-5"
+architecture_version: "2026-08-28-checkpoint-6"
 last_verified: "2026-08-28"
 
 tracks:
@@ -139,7 +139,7 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "d8e4c14e586ca8d26b188651f37af392ffe31426"
+    last_verified_commit: "219f6cc06a0cef00aef14d617eae6bacf0be6c74"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
@@ -164,6 +164,7 @@ partial_milestones:
   - AUTONOMOUS_PRODUCTION_LOOP # the FULL closed loop is now real: Strategy -> autonomous content generation (Content Supply) -> QC -> publish -> traffic/economics -> Decision Engine -> account priority/plan pause feedback into the NEXT cycle - live E2E verified 2026-08-28. Offer-switch EXECUTION and Plan RESUME remain permanently operator-only by deliberate governance (ADR 0033 sec 11), not gaps - see milestone_2026_08_28_full_autonomous_project_factory below
   - FULL_BUSINESS_ECONOMICS # canonical cost ledger/taxonomy/allocation/budget/FX/P&L/unit economics/portfolio economics architecture is COMPLETE and live-verified; real operator cost-data adoption across Projects is still sparse (an adoption gap, not an architecture gap) - see milestone_2026_08_28_full_business_economics below
   - MULTIMODAL_MEDIA_PRODUCTION_ENGINE # canonical Media Production domain/state machine/TTS/composition/Technical QC architecture is COMPLETE and live-verified with real ffmpeg rendering; two recipes (SIMPLE_SHORT, AI_VIDEO) work end to end; STOCK_SHORT/UGC_ACTOR/LONG_TO_SHORT and a real-money paid provider live E2E remain gated on external configuration/evidence - see milestone_2026_08_28_multimodal_media_production_engine below
+  - MEDIA_FACTORY_V1_COMPLETION # all five MediaRecipe values now have a real pipeline (UGC_ACTOR via a real fal.ai lip-sync provider, LONG_TO_SHORT via a real isolated Python transcription/scene-detection worker); STOCK_SHORT complete with deterministic ranking; word-level captions, GENERAL smart reframing, background music, and a Production Quality layer all real; the script-provider-failover fix is live-verified working in production. TRACK-mode face-tracking reframing, LICENSED_STOCK/GENERATED music, and a fully successful real-money paid E2E (blocked on image-generation provider redundancy, not the fix itself) remain gated on external evidence - see milestone_2026_08_28_media_factory_v1_completion below
 
 planned_milestones: []
 # See roadmap_v2 below for the categorized next frontier now that the
@@ -193,7 +194,7 @@ roadmap_v2:
       - { name: real_account_onboarding_at_scale, status: BLOCKED_BY_EXTERNAL_EVIDENCE, note: "gated on the still-open Account Infrastructure / Session Recovery investigation (see open_investigation_account_infrastructure above) - more accounts are only useful once session-readiness recovery is proven, not just detected" }
   provider_expansion:
     status: PARTIAL
-    note: "content-os d8e4c14: first real AUDIO_GENERATION provider (OpenAITtsProvider) added; discovered and exercised end-to-end for the first time the pre-existing IMAGE_GENERATION/VIDEO_GENERATION registry (OpenAI image, fal.ai video with real verified pricing). Additional providers (stock-footage key, ElevenLabs/Kokoro TTS, more video models) remain PLANNED - no evidenced urgency yet."
+    note: "content-os 219f6cc: first real AUDIO_GENERATION provider (OpenAITtsProvider) added; discovered and exercised end-to-end for the first time the pre-existing IMAGE_GENERATION/VIDEO_GENERATION registry (OpenAI image, fal.ai video with real verified pricing). Media Factory V1 Completion added a second real fal.ai VIDEO_GENERATION provider instance (FalLipsyncProvider) and a real local-compute Media Analysis Worker (faster-whisper + PySceneDetect, isolated Python service) - the first non-LLM/non-generation local-compute provider boundary in this codebase. Additional providers (stock-footage key, ElevenLabs/Kokoro TTS, a second image-generation provider for real failover, more video models) remain PLANNED - no evidenced urgency yet."
   attribution_granularity:
     status: BLOCKED_BY_EXTERNAL_EVIDENCE
     note: "Creative/publication-level attribution requires a real platform link mechanism beyond PROFILE_WEBSITE (e.g. TikTok Destination Link). No real linked account currently has a non-PROFILE_WEBSITE mechanism AVAILABLE - this is a platform/account-inventory fact, not something more of our own code can fix. ADR 0029's Account-level baseline remains the honest ceiling until that changes."
@@ -245,31 +246,39 @@ roadmap_v2:
   media_recipe_expansion:
     status: PARTIAL
     note: >
-      STOCK_SHORT's architecture (Pexels adapter, scene->search-query
-      planning) is complete but unconfigured - no PEXELS_API_KEY in this
-      deployment, so it honestly reports EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED
-      rather than being faked. UGC_ACTOR (avatar/lip-sync) and LONG_TO_SHORT
-      (reference-video transcript/scene-detection) are architecturally
-      reserved in the MediaRecipe enum but not implemented - job creation
-      honestly fails UNSUPPORTED_CAPABILITY. Both would need either a new
-      avatar/lip-sync provider or a Python-based scene-detection/face-
-      tracking worker; OpenShorts' real MIT-licensed algorithms were
-      evaluated as ADAPT candidates for smart 9:16 reframing/long-video
-      clipping but porting them was out of this milestone's bounded scope.
-      PLANNED, gated on real operator demand.
+      content-os 219f6cc (Media Factory V1 Completion) closed most of this:
+      UGC_ACTOR (real fal.ai lip-sync, FalLipsyncProvider) and LONG_TO_SHORT
+      (real isolated Python Media Analysis Worker - faster-whisper +
+      PySceneDetect) are now real, working recipes, no longer reserved.
+      STOCK_SHORT's architecture is now fully complete (deterministic
+      candidate ranking, background-music support) but still unconfigured -
+      no PEXELS_API_KEY in this deployment, so it honestly reports
+      EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED rather than being faked.
+      Remaining real gaps: TRACK-mode subject/face-aware reframing (GENERAL
+      blurred-background mode is real and always available as the
+      fallback; OpenShorts' MIT-licensed face-tracking algorithms remain a
+      real ADAPT candidate, not yet ported) and LICENSED_STOCK/GENERATED
+      background music (typed, honestly reserved, no evidenced provider
+      configured). PLANNED, gated on real operator demand.
   real_paid_media_provider_live_e2e:
-    status: BLOCKED_BY_EXTERNAL_EVIDENCE
+    status: PARTIAL
     note: >
-      A real production live E2E (SIMPLE_SHORT and AI_VIDEO, synthetic
-      Project, cleaned up afterward) hit a genuine OpenAI billing/credits
-      exhaustion ("You have no credits remaining", OpenAI's own verbatim
-      API error) - correctly detected/classified PROVIDER_UNAVAILABLE/
-      retried per the bounded retry budget/reported EXHAUSTED, proving the
-      failure-handling path works, not a code defect. Re-running this
-      specific proof is gated on the operator adding real OpenAI credits -
-      external account state this codebase cannot manufacture. The full
-      pipeline is otherwise completely proven with real ffmpeg rendering
-      via the automated test suite.
+      Upgraded from BLOCKED_BY_EXTERNAL_EVIDENCE by content-os 219f6cc. The
+      item-17 OpenAI billing exhaustion recurred in a fresh live production
+      attempt, but this time the milestone-18 script-provider-failover fix
+      was also live: the SCRIPT stage's real runtime failure on OpenAI was
+      correctly detected and failed over to a second real configured LLM
+      provider on the SAME job's bounded retry, producing a real usable
+      script - proving the fix genuinely works against real production
+      infrastructure. The job still reached EXHAUSTED because
+      IMAGE_GENERATION has only one real configured provider (OpenAI) and
+      no failover was built for that stage this pass - a real, separate,
+      explicitly out-of-scope limitation, not a regression. A fully
+      successful paid E2E remains gated on the operator adding real OpenAI
+      credits or a second real image-generation provider - external
+      account state this codebase cannot manufacture. The full pipeline for
+      all five recipes is otherwise completely proven with real ffmpeg
+      rendering via the automated test suite.
 
 milestone_2026_08_28_project_content_publishing_traffic:
   name: "Project -> Content -> Publishing -> Traffic Foundation"
@@ -432,5 +441,32 @@ milestone_2026_08_28_multimodal_media_production_engine:
     - "A separate media worker service/process boundary (section 82/83 of the milestone brief) - not justified by evidence; ffmpeg/ffprobe run in-process exactly like the pre-existing video-transform.service.ts already does, with no new native dependency that would destabilize the Node runtime."
   tests: "982/982 content-os (950 baseline + 32 new: scene planning, job state machine, full SIMPLE_SHORT/AI_VIDEO pipelines with real ffmpeg rendering, budget guardrail, cost ledger integration, restart-safety/idempotency, Technical QC unit tests, Content Supply integration, Orchestrator capabilities, project-scope hardening regression), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
   cross_review: "Claude established the canonical schema/state machine/provider contracts/composition engine/Technical QC/security boundaries directly (architecture-critical) and built nearly the full engine directly given how much foundational provider/routing/async-job infrastructure was discovered to already exist and only needed real end-to-end wiring. One bounded Codex package (Dashboard: Media Factory card + Factory Control Center, agent/codex-dashboard-media, commit f02f04d) was dispatched in parallel while Claude did the security/resource-safety review and orchestrator capabilities; independently verified (tsc/build/982-test suite all re-run by Claude, not trusted from Codex's own report) before being cherry-picked onto main - Codex's own report (CODEX_DASHBOARD_REPORT.md) was treated as a claim, not acceptance evidence, per this milestone's own rule."
+
+milestone_2026_08_28_media_factory_v1_completion:
+  name: "Media Factory V1 Completion: Real Providers -> STOCK_SHORT -> AI_VIDEO -> UGC_ACTOR -> LONG_TO_SHORT -> Word-Level Captions -> Smart Reframing -> Music/Audio -> Production Quality -> Global Factory Control Center -> Real Multi-Recipe E2E"
+  status: "PARTIAL, DEPLOYED, LIVE-VERIFIED - all five MediaRecipe values now have a real pipeline; TRACK-mode reframing, LICENSED_STOCK/GENERATED music, and a fully successful real-money paid E2E remain gated on external evidence, not engineering"
+  deployed_commits: { content-os: "219f6cc06a0cef00aef14d617eae6bacf0be6c74" }
+  donor_audit:
+    donor_reverified: openshorts
+    finding: "Re-checked the current upstream tree (license split confirmed unchanged: main tree MIT except cloud/ under a separate commercial license). Smart 9:16 reframing's GENERAL (blurred-background) mode was implemented as an independent, deterministic FFmpeg pattern (split+scale+boxblur+overlay) - a REFERENCE-only use of the general architecture idea, no code copied. TRACK-mode (face/subject tracking, MediaPipe/YOLO) remains a real ADAPT candidate but was not ported this pass - the Python dependency-isolation cost (a second, heavier native-dependency worker) was judged disproportionate to bounded-scope value for this milestone; GENERAL mode already satisfies the mandatory fallback requirement."
+  delivered:
+    - "Fixed the exact resilience gap the previous milestone's live E2E surfaced: script/storyboard generation (media-production.service.ts#dispatchScript) no longer hardcodes OpenAI - it routes through the real capability-based model router (selectModel) and, on a real runtime failure (not just static unavailability), fails over to a second real configured LLM provider on the job's own bounded retry (routeAvoidingFailedProviders), reusing the SAME real ranked candidate list the router already computes. LIVE-VERIFIED in production: a real OpenAI billing exhaustion was correctly failed over to a second provider, producing a real usable script."
+    - "UGC_ACTOR implemented for real: an AI-generated avatar portrait (real IMAGE_GENERATION call) + real TTS narration feed a real fal.ai lip-sync request (FalLipsyncProvider, a second real fal.ai VIDEO_GENERATION provider instance wrapping fal-ai/sync-lipsync/v3/image-to-video, endpoint/schema/pricing verified live against fal's own public OpenAPI schema) - the resulting talking-head video replaces the avatar scene's own asset (reclassified GENERATED_IMAGE -> GENERATED_VIDEO on real evidence) before composition/QC. No real-person scraping or impersonation - the avatar is always a labeled AI-generated spokesperson."
+    - "LONG_TO_SHORT implemented for real via a new, bounded, isolated Media Analysis Worker (media-worker/, FastAPI, localhost-only on 127.0.0.1:8765, its own venv deployed OUTSIDE the Next.js project root at /opt/content-os-media-worker-venv after a real Turbopack build-scan conflict was found and fixed): real faster-whisper word-level transcription (tiny/int8/CPU) and real PySceneDetect content-aware scene detection. Source video must already be a READY local video Asset (no arbitrary remote-URL/SSRF-capable downloader). Deterministic candidate-segment scoring against real scene/transcript boundaries (never called 'viral', a real ContentPotentialScore concept). Honestly fails EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED when the worker is unreachable - never a fabricated transcript."
+    - "STOCK_SHORT completed: deterministic, evidence-based candidate ranking (media/stock-provider.ts#rankStockCandidates) by orientation, delivery-resolution fit, scene-duration fit, and same-job duplicate avoidance - never just result #1. Verified against Pexels' current real API contract (mocked HTTP responses, since PEXELS_API_KEY remains unconfigured in this deployment)."
+    - "First-class background music: MusicPolicy (NONE default / LOCAL_APPROVED real, validated against an existing READY project audio Asset / LICENSED_STOCK and GENERATED honestly typed-but-reserved, failing EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED rather than being faked). Real FFmpeg audio mix: looped/trimmed music, real sidechaincompress ducking under narration, loudnorm normalization, fades, peak limiting - verified with a real ffmpeg-generated music fixture proving non-silent, correctly-durationed, non-clipping output."
+    - "Word-level captions: the same Media Analysis Worker transcribes the real rendered narration audio and real word timestamps replace the previous proportional-by-word-count estimate wherever the worker is available; the proportional method remains the automatic, honest fallback when it isn't - never a regression for a deployment without the worker configured."
+    - "GENERAL smart reframing (media-composition.service.ts): a real ffprobe-measured landscape source now composites into the vertical target via a real blurred-background FFmpeg layout instead of a pure center-crop that would cut off real content - deterministic, evidence-based (real measured aspect ratio), verified with a real 16:9 test fixture rendering into a real 1080x1920 output. TRACK-mode (face-tracking) remains a real, documented gap - GENERAL is the mandatory always-available fallback, not a placeholder."
+    - "Production Quality layer: real ffmpeg blackdetect/freezedetect checks folded directly into the existing Technical QC gate (never a second QC system) - inherits the exact same bounded-retry-then-REVIEW_REQUIRED handling every other check already has. freezedetect is skipped for a purely still-image composition (SIMPLE_SHORT), where real zero motion is intended, not a defect - found and fixed via a real false-positive during this milestone's own testing."
+    - "Dashboard Productization: reproduced and diagnosed the operator-reported broken routes (/accounts and /apps/ai-chat both verified healthy in a real headless-browser check; the one real reproducible bug - bare /ai-chat 404ing - fixed with a redirect). New permanent route smoke test (scripts/dashboard-smoke-test.ts, npm run test:smoke, real Playwright browser against a live instance, reads its route list directly from src/config/nav.ts) - passes 18/18 against the live deployment, now a permanent regression gate. Consolidated 'Attention Required' section (real blocked media jobs + real account-readiness state) with human-readable explanations alongside canonical codes; contextual empty states; bounded React error boundaries around Portfolio Economics/Provider Health so one section's failure can't take down the whole Projects list."
+    - "Two real bugs found and fixed by this milestone's own review, independent of any operator report: (1) classifyModelUnavailability wrongly counted a capability-mismatch rejection (e.g. an ordinary video model rejected for lacking talkingHead) as evidence that 'everything is just unconfigured', mis-classifying a genuine EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED as a retryable PROVIDER_UNAVAILABLE and looping the bounded retry budget uselessly; (2) the Media Analysis Worker's own requirements.txt was missing a transitive faster-whisper dependency (requests), which broke a fresh venv on its first real model-load attempt - found via an actual live install-and-run, not assumed from the package's own stated dependencies."
+    - "Orchestrator: media.requestProduction now forwards musicPolicy/musicAssetId/sourceAssetId so an operator/LLM tool call can actually request scored background music or a LONG_TO_SHORT job through the same real capability every other recipe already uses."
+  deliberately_deferred:
+    - "TRACK-mode subject/face-aware reframing - OpenShorts' real MediaPipe/YOLO algorithms remain a documented ADAPT candidate; porting a second heavier native-dependency Python worker was judged disproportionate to this milestone's bounded scope given GENERAL mode already satisfies the mandatory fallback requirement."
+    - "LICENSED_STOCK and GENERATED background music - no evidenced real provider configured; typed and honestly reserved rather than faked."
+    - "Image-generation provider failover - the script-provider-failover fix (this milestone's central deliverable) was scoped to the SCRIPT/STORYBOARD stage per the milestone's own explicit instruction; IMAGE_GENERATION still has only one real configured provider (OpenAI), so a SIMPLE_SHORT job can still fully exhaust if OpenAI itself is down. A real, separate, and legitimately out-of-scope limitation - not silently ignored, recorded here and in roadmap_v2.real_paid_media_provider_live_e2e."
+    - "A fully successful real-money paid E2E for every recipe - gated on the operator adding real OpenAI credits or configuring a second real image-generation provider, external account state this codebase cannot manufacture. The script-provider-failover fix itself IS live-verified working; only the downstream image-generation single-point-of-failure blocks a complete run."
+  tests: "1001/1001 content-os (982 baseline + 19 new: UGC_ACTOR/LONG_TO_SHORT/STOCK_SHORT end-to-end with real ffmpeg rendering, GENERAL reframing, Production Quality black/freeze detection, script-provider-failover, music mixing, Media Analysis Worker client, word-aligned captions, Orchestrator capability field-forwarding), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
+  cross_review: "Claude fixed the highest-priority architectural issue (script-provider resilience) and implemented UGC_ACTOR, GENERAL reframing, and the Production Quality layer directly (architecture-critical, touching the core composition/state-machine/provider-routing contracts). Three bounded Codex packages were dispatched in genuine parallel after those contracts stabilized: LONG_TO_SHORT + Media Analysis Worker (agent/codex-long-to-short, commit a8b8c3f), STOCK_SHORT completion + background music (agent/codex-stock-audio, commit 8670503), and Dashboard productization (agent/codex-dashboard-productization, commit 58d003c). All three were independently verified by Claude (not trusted from their own DONE reports) before integration: real code review, and a full tsc/build/1001-test-suite re-run after each merge. Merging three large parallel branches that had all evolved the same core files (media-production.service.ts, media-composition.service.ts, the shared test file) required real manual conflict resolution, not just automatic merging - done carefully, verified with the full suite after every single merge step, never trusting a clean 'Auto-merging' message alone. Two real bugs were found and fixed during this integration/review process itself (see delivered above), plus a real production deployment finding (the Python venv's own filesystem-escaping symlink breaking the Next.js build) discovered and fixed only once real deployment was attempted, not caught by any test."
 
 foundry_is_part_of_ubt_os: false
