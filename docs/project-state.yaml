@@ -3,8 +3,8 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-26-checkpoint"
-last_verified: "2026-08-27"
+architecture_version: "2026-08-28-checkpoint"
+last_verified: "2026-08-28"
 
 tracks:
   production_stack:
@@ -102,12 +102,19 @@ next:
   - "bruna731302 and bruna118564 are both now ACCOUNT_SUSPENDED - removed from the recovery-candidate pool entirely; never interact with either again automatically."
   - "If ERR_TOO_MANY_REDIRECTS on bianca381662/brenda9875428 needs deeper investigation, it requires read-only diagnostic work only (never cookie clearing/deletion) - see ADR 0035's forensic findings for what's already ruled out."
 
+# 2026-08-28 checkpoint: PROJECT_MODEL, PRODUCTION_PLAN, and the
+# Traffic/Offer routing foundation (ADR 0026/0027, ADR 0033 sections 4-7's
+# core chain) were implemented and deployed across three back-to-back
+# content-os/AutoSocial sessions that predated this file's last edit -
+# this doc had gone stale relative to real shipped code, not the other
+# way around. See `milestone_2026_08_28_project_content_publishing_traffic`
+# below for the real evidence. do_not_start_yet is updated to reflect only
+# what is genuinely still unbuilt.
 do_not_start_yet:
-  - traffic_router_implementation
-  - automatic_offer_switching
-  - fallback_offer_automation
-  - internal_tracker_implementation
-  - platform_link_capability_detection # ADR 0033 sec 7-8, incl. TikTok Destination Link availability check
+  - automatic_roi_based_offer_failover # configured fallback now exists and works; autonomous ROI-driven switching does not
+  - internal_tracker_provider_adapter # ADR 0028 - Keitaro/equivalent behind the adapter; the internal router itself is done
+  - tracking_campaign_and_tracking_url_entities # ADR 0033 sec 1 extended chain; ADR 0033 itself defers this
+  - platform_link_capability_detection_beyond_profile_website # DESTINATION_LINK/VIDEO_LINK/COMMENT_ANCHOR/BUSINESS_PAGE remain UNKNOWN by design; only PROFILE_WEBSITE has real detection
   - automatic_profile_website_editing # ADR 0033 sec 9
   - full_conversion_analytics
   - autonomous_optimization
@@ -120,11 +127,11 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "b1f3a702e31e3f4c2652a947577a43bcc930d060"
+    last_verified_commit: "06bbe08c88c07f00fcbffa439e9ed84cbb6a98d6"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
-    last_verified_commit: "dedd81f9d4a9f56b5383d55013d6dc2e0adb5170"
+    last_verified_commit: "2a6e399708ec2145355feef5ac9fc4594a499d3c"
   - name: SPRO100/persona-studio
     local_path: /opt/persona-studio
     upstream: TechQaiser/persona-studio
@@ -132,16 +139,40 @@ repositories:
 
 completed_milestones:
   - FOUNDATION
+  - PROJECT_MODEL # ADR 0026 - Project/Account/Offer, exactly-one-Active-Offer invariant, auditable switch. content-os 06bbe08
+  - PRODUCTION_PLAN # autonomous AutoSocial publish driver, live in the 15s runtime tick, QC-gated, bounded retry. content-os 06bbe08
+
+partial_milestones:
+  - QUALITY_CONTROL # gates the AutoSocial Production Plan path only; not yet applied to the separate Factory/OAuth lifecycle; 5 real rules, extensible
+  - OFFER_LINK_ROUTING # core chain (Account -> Permanent Tracking Key -> Project -> Active/Fallback Offer -> Destination) done and live-verified; ADR 0033's extended Tracking Campaign/Tracking URL layer and non-PROFILE_WEBSITE capability detection remain PLANNED
 
 planned_milestones:
-  - PROJECT_MODEL
-  - QUALITY_CONTROL
-  - PRODUCTION_PLAN
-  - OFFER_LINK_ROUTING # renamed 2026-08-27 from TRAFFIC_ROUTER_OFFER_MANAGEMENT; see ADR 0033 (extends ADR 0026/0027)
-  - TRACKING
+  - TRACKING # foundation only (tracking_events click capture exists); conversion/revenue/ROI not started
   - CONVERSIONS_POSTBACK
   - ANALYTICS
   - DECISION_ENGINE_OPTIMIZATION
   - AUTONOMOUS_PRODUCTION_LOOP
+
+milestone_2026_08_28_project_content_publishing_traffic:
+  name: "Project -> Content -> Publishing -> Traffic Foundation"
+  status: "DONE for stated scope; two items explicitly deferred by governing ADRs, not gaps"
+  deployed_commits: { autosocial: "2a6e399708ec2145355feef5ac9fc4594a499d3c", content-os: "06bbe08c88c07f00fcbffa439e9ed84cbb6a98d6" }
+  delivered:
+    - "Offer domain: offers table, setActiveOffer/setFallbackOffer, exactly-one-Active-Offer by construction, now auditable (PROJECT_ACTIVE_OFFER_CHANGED/PROJECT_FALLBACK_OFFER_CHANGED activity events) - real gap found in review and fixed same session"
+    - "Permanent Account Tracking Links + public /a/[key] Traffic Router - live HTTP-verified end to end (real 307 redirect through the deployed router, real tracking_events row recorded), fail-closed on unknown key/no route/invalid destination, loop guard against redirecting back into the router's own origin"
+    - "Real production bug found and fixed: tracking-key platform casing (lowercase, from AutoSocial's overview) vs automation_account_links.platform casing (TitleCase, from linkAccountToProject) meant the router's join never matched a single real account - every real tracking link silently resolved NO_ROUTE regardless of Offer configuration. Fixed by matching on (provider, externalAccountId) alone, matching this codebase's own existing precedent. Regression test reproduces the real casing mismatch directly, not a self-consistent fixture."
+    - "Autonomous Production Plan: production_plans table + advanceProductionPlans() wired into the existing 15s generation-runtime tick (no new scheduler). Selects a live-QUALIFIED, paced AutoSocial account via the existing Qualification Engine, publishes through the canonical publishing-router.service.ts (idempotencyKey, semantic-duplicate protection), bounded retry (<=3, reuses the existing retryPublication()), UNCONFIRMED never auto-retried or reassigned to a different account. Per-plan AND per-content-item fault isolation (a real gap found in review - only per-item isolation existed initially - fixed same session)."
+    - "Quality Control: content_qc_results (PASS/FAIL/REVIEW_REQUIRED), 5 real rules (required title/body, READY asset, 24h exact-duplicate, body shape), gates the autonomous Production Plan publish path with a comprehensive staleness check (content+assets+duplicate-comparison-set)"
+    - "Structured, secret-free operator-facing blocking reason codes: NO_ACTIVE_OFFER, NO_QUALIFIED_ACCOUNT, QC_FAILED, QC_REVIEW_REQUIRED, PUBLISH_FAILED, PUBLISH_UNCONFIRMED, ROUTE_UNRESOLVED, INVALID_DESTINATION, ACCOUNT_UNAVAILABLE"
+    - "Platform Link Capabilities (ADR 0033 sec 7): AutoSocial capability-based mechanism model (PROFILE_WEBSITE/DESTINATION_LINK/VIDEO_LINK/COMMENT_ANCHOR/BUSINESS_PAGE), only PROFILE_WEBSITE has real detection (existing Website-field probe, re-derived, no new live account probing added given real rate-limit/human-verification risk already observed this session), every other mechanism fails closed to UNKNOWN"
+    - "Unified Project Control Plane on the existing Dashboard Production surface (Offers, Accounts, Production Plans + QC counts, permanent tracking identities, routing resolution) - extended, no new page"
+    - "Orchestrator: no new capability id needed for QC/reasons (productionPlan.getStatus extended); 6 Production Plan capabilities + the prior Account Operations/Tracking capabilities already registered"
+  deliberately_deferred:
+    - "Tracking Campaign / Tracking URL as separate addressable entities (ADR 0033 sec 1's more granular chain) - ADR 0033 itself explicitly defers this; the existing direct Account->TrackingKey->Project->Offer->Destination chain already satisfies ADR 0027's core decision"
+    - "TikTok Destination Link detection - ADR 0033 sec 8, explicitly future/unguaranteed; no real probing attempted given real rate-limit risk already found on the same TikTok accounts this session"
+    - "Automatic profile-website editing to point at the permanent tracking URL - no real account currently has linkCapability AVAILABLE (Instagram: disabled Website field; TikTok: platform-limited), so this remains BLOCKED_BY_ACCOUNT_INVENTORY, not a system defect"
+    - "Automatic ROI-based Active/Fallback Offer failover - configured fallback works; autonomous decision-making is explicitly out of scope until Analytics exists"
+  tests: "826/826 content-os, 465/476 AutoSocial (11 known pre-existing baseline failures, unchanged)"
+  cross_review: "One independent critical review per work package (Codex output), one targeted fix pass each: (1) production-plan.service.ts per-plan fault isolation, (2) offers.service.ts audit trail. Both verified with real regression tests before merge."
 
 foundry_is_part_of_ubt_os: false

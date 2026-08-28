@@ -142,9 +142,9 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | AutoSocial integration (preflight/publish router) | DEPLOYED | `publishing-router.service.ts`, `autosocial.ts`; `autosocial-dashboard.service` активен под systemd, но после 2026-08-26 нуждается в рестарте, чтобы забрать код из commit `4bfb0ed` |
 | Persona account/profile integration | DEPLOYED | `/api/persona/*` routes, использовалось в реальных сессиях |
 | Project model (`projects`, `accounts`) | DEPLOYED | `content-os` schema, реальные проекты в production |
-| Offer / Active Offer / Fallback Offer | PLANNED | нет таблицы, нет кода (ADR 0026, 0027) |
-| Permanent account tracking links / Traffic Router | PLANNED | нет кода нигде в production-стеке (ADR 0027) |
-| Offer & Link Routing (Tracking Campaign/URL, Platform Link Capabilities, TikTok Destination Links) | PLANNED | архитектура зафиксирована, нет кода ни в `content-os`, ни в `AutoSocial` (ADR 0033) |
+| Offer / Active Offer / Fallback Offer | DEPLOYED, TESTED | `offers` table + `offers.service.ts` (`content-os`); exactly-one-Active-Offer enforced by construction (single nullable column, never a per-row flag); switch is one atomic UPDATE and now auditable (`PROJECT_ACTIVE_OFFER_CHANGED`/`PROJECT_FALLBACK_OFFER_CHANGED` activity events). content-os `5886686`→`06bbe08` (ADR 0026, 0027) |
+| Permanent account tracking links / Traffic Router | DEPLOYED, TESTED, LIVE-VERIFIED | `account_tracking_links` table, immutable random (non-username-derived) key, public `GET /a/[key]` route resolves Account→current Project→Active/Fallback Offer→Destination, fail-closed neutral response on unknown key/no route, privacy-conservative `tracking_events` (no IP). Real bug found and fixed in production this milestone: tracking-key platform casing (lowercase, from AutoSocial) vs `automation_account_links.platform` casing (TitleCase) meant every real tracking link silently resolved `NO_ROUTE` until fixed (content-os `7e7cc70`). Live-verified via an actual HTTP 307 redirect through the deployed router (ADR 0027) |
+| Offer & Link Routing — Platform Link Capabilities | PARTIAL, DEPLOYED | AutoSocial capability-based mechanism model (`PROFILE_WEBSITE`/`DESTINATION_LINK`/`VIDEO_LINK`/`COMMENT_ANCHOR`/`BUSINESS_PAGE`) shipped (AutoSocial `2a6e399`) — only `PROFILE_WEBSITE` has real detection (Instagram/TikTok Website field, fail-closed to `UNKNOWN` for the rest, per ADR 0033 §7's "unknown != available"). Tracking Campaign/Tracking URL as separate entities and TikTok Destination Link detection remain **PLANNED**, deliberately not started (ADR 0033 explicitly defers them) |
 | Instagram session verification (fail-closed) | TESTED, DEPLOYED | `instagram-verify.js`, реальный инцидент 2026-08-26 задокументирован и покрыт regression-тестами |
 | Instagram session verification — positive-evidence READY / fail-closed UNKNOWN / ACCOUNT_SUSPENDED | TESTED, DEPLOYED, PRODUCTION-VALIDATED | ADR 0034 — реальные инциденты 2026-08-27 (`bruna118564` false-positive READY на `/accounts/suspended/`, `brenda9875428` недоказанный `LOGIN_REQUIRED` на `ERR_TOO_MANY_REDIRECTS`); AutoSocial `439dbcd`, content-os `a95cb7b`; оба re-checked вживую после деплоя — `bruna118564` → `ACCOUNT_SUSPENDED`, `brenda9875428` → `UNKNOWN`, ни один больше не READY/LOGIN_REQUIRED |
 | Instagram Session Recovery V2 (bounded transition-aware settle, diagnostic capture) | ENGINEERING-COMPLETE, DEPLOYED; SAFETY VALIDATED; FUNCTIONAL RECOVERY NOT YET PROVEN | ADR 0035 — AutoSocial `dedd81f`, content-os `b1f3a70`. Real E2E 2026-08-27 (5/6 accounts, `bruna118564` excluded as already suspended): 0 unsafe actions, 0 false READY, full isolation — но ни один аккаунт естественно не попал в `COOKIE_CONSENT_REQUIRED` в этом прогоне, так что сама recovery-функциональность осталась непроверенной вживую (полностью покрыта unit-тестами) |
@@ -160,9 +160,9 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Cookie import into Persona (incl. expiry fix) | DEPLOYED, TESTED | `cookie-adapter.js` |
 | TikTok session verification | DEPLOYED | `tiktok-verify.js`, real E2E publish test confirmed in an earlier session |
 | Publishing (TikTok, Instagram via browser automation) | PARTIAL | route resolution/approval/idempotency exist; only one confirmed real Instagram E2E publish to date, subsequently hardened after a session-detection false positive |
-| Content pipeline (generation, QC) | PARTIAL | production_batches/variant_plans/recipes tables exist in `content-os`; not audited in this checkpoint in depth |
-| Production Plan | PLANNED | не найдено отдельной сущности в production-стеке |
-| Tracking (clicks/conversions/revenue/ROI) | PLANNED | нет таблиц, нет кода (ADR 0028, 0029) |
+| Content pipeline (generation, QC) | PARTIAL, DEPLOYED | `production_batches`/`variant_plans`/`recipes` (generation) unchanged/not re-audited this milestone. **Quality Control is now real**: `content_qc_results` (PASS/FAIL/REVIEW_REQUIRED, 5 rules: required title/body, READY-asset, 24h exact-duplicate, body shape) gates the autonomous Production Plan publish path — content that doesn't PASS is never autonomously published. Not yet applied to the separate Factory/OAuth content lifecycle (content-os `06bbe08`) |
+| Production Plan | DEPLOYED, TESTED, LIVE-VERIFIED | `production_plans` table (project+platform, `enabled`, pacing/retry tunables) + `advanceProductionPlans()` wired into the existing 15s autonomous runtime tick. Selects a live-QUALIFIED, paced AutoSocial account via the existing Qualification Engine, publishes via the canonical `publishing-router.service.ts#publish()`/`retryPublication()` (bounded ≤3 retries, UNCONFIRMED never auto-retried/reassigned), gated by QC. Structured operator-facing blocking reason codes (`NO_ACTIVE_OFFER`, `NO_QUALIFIED_ACCOUNT`, `QC_FAILED`, `QC_REVIEW_REQUIRED`, `PUBLISH_FAILED`, `PUBLISH_UNCONFIRMED`, `ROUTE_UNRESOLVED`, `INVALID_DESTINATION`, `ACCOUNT_UNAVAILABLE`). content-os `c57c9ee`→`06bbe08`. Live-verified: capabilities registered, tick runs error-free, Dashboard renders — zero real Production Plans enabled in production (deliberately, to avoid unintended real autonomous publishing) |
+| Tracking (clicks/conversions/revenue/ROI) | FOUNDATION ONLY, PLANNED beyond that | `tracking_events` captures routing outcome per click (privacy-conservative, no IP) as part of the Router (see above) — this is the honest foundation ADR 0033 §11/§15 calls for, not conversion/revenue/ROI, which remain **PLANNED**, untouched (ADR 0028, 0029) |
 | Analytics beyond platform-native metrics | PARTIAL | `publication_metrics`/`publication_analyses` существуют для platform-native метрик; project-level ROI/analytics отсутствует |
 | Decision Engine / autonomous optimization | PLANNED | явно вне scope (см. "Do Not Start Yet") |
 | Core / repository-first track (`ubt_os/`) | REPOSITORY-COMPLETE, PRODUCTION NO-GO | собственная governance; не развёрнут на этом хосте (проверено: нет systemd-сервисов, нет слушающих портов docker-compose стека) |
@@ -287,9 +287,11 @@ Readiness → Session Recovery**
    синхронизированы с GitHub (`content-os`, `AutoSocial`,
    `persona-studio` fork), canonical restart/verification процедуры
    задокументированы.
-2. **PROJECT MODEL** — IN PROGRESS. `Project`/`Account` есть; `Offer`
-   отсутствует (ADR 0026). Зависимость: нет. Doe: Offer-сущность в
-   `content-os` schema + миграция, без потери текущих проектов.
+2. **PROJECT MODEL** — COMPLETE. `Project`/`Account`/`Offer` (Active +
+   Fallback, exactly-one-Active invariant, auditable switch) все реализованы
+   и задеплоены в `content-os` (ADR 0026). Существующие production-проекты
+   пережили миграцию без потери данных (все новые колонки — nullable/с
+   default, старые строки читаются как есть).
 3. **ACCOUNT INFRASTRUCTURE** — IN PROGRESS (= Current Milestone выше).
 4. **SESSION READINESS** — IN PROGRESS. Fail-closed verification и
    CHALLENGE_REQUIRED полностью проведены по всем путям и задеплоены.
@@ -307,18 +309,26 @@ Readiness → Session Recovery**
    вариантов/рецептов существуют в `content-os`; end-to-end генерация/QC
    не проверялась в рамках этого checkpoint. Зависимость: нет жёсткой, но
    логически следует после Publishing для замкнутого цикла.
-7. **QUALITY CONTROL** — PLANNED. Явной отдельной QC-подсистемы (claims/
-   compliance/brand rules) в production-стеке не найдено.
-8. **PRODUCTION PLAN** — PLANNED. Отдельной сущности не найдено.
-9. **OFFER & LINK ROUTING** — PLANNED (ADR 0026, 0027, 0033). Расширенная
-   canonical-цепочка `Project → Offer → Tracking Campaign → Tracking URL
-   → Platform → Account → Creative/Publication → Click → Conversion →
-   Revenue`, включая capability-based platform link model (TikTok
-   Destination Links и др., §7–8 ADR 0033) и Link Routing (централизованная
-   смена Active Offer без ручного редактирования N аккаунтов). Зависимость:
-   Project Model (Offer-сущность должна существовать первой), Account
-   Infrastructure, Publishing (нужна стабильная publication identity для
-   creative-level звена цепочки).
+7. **QUALITY CONTROL** — PARTIAL, DEPLOYED. Machine-readable `content_qc_results`
+   (PASS/FAIL/REVIEW_REQUIRED) gates the autonomous AutoSocial Production
+   Plan publish path; not yet applied to the separate Factory/OAuth
+   lifecycle. Rule set is real but intentionally small (5 rules) — extending
+   it is future work, not a re-architecture.
+8. **PRODUCTION PLAN** — COMPLETE (for the AutoSocial route). `production_plans`
+   + `advanceProductionPlans()` autonomously drive real Instagram/TikTok
+   publishing through the canonical `publishing-router.service.ts`, gated by
+   QC and live account qualification, with bounded retry and honest
+   UNCONFIRMED handling. Live-verified in production with zero enabled
+   plans (deliberately — enabling one starts real autonomous publishing).
+9. **OFFER & LINK ROUTING** — PARTIAL, DEPLOYED (ADR 0026, 0027, 0033).
+   `Account → Permanent Tracking Key → Project → Active/Fallback Offer →
+   Destination` is real, deployed, and live-verified (a real HTTP redirect
+   through the deployed router). The ADR 0033 §1 *extended* chain's
+   Tracking Campaign / Tracking URL as separate addressable entities, and
+   TikTok Destination Link detection, remain **PLANNED** — ADR 0033 itself
+   defers both, so this is not a gap against current scope. Platform Link
+   Capabilities (§7) exist as a real model with only `PROFILE_WEBSITE`
+   populated from evidence; every other mechanism is honestly `UNKNOWN`.
 10. **TRACKING** — PLANNED (ADR 0028, 0029, 0033). Tracking Provider
     Adapter (Keitaro — optional, не core domain model) и conversion
     ingestion. Зависимость: Offer & Link Routing (постоянные ссылки и
@@ -369,16 +379,29 @@ Production deploy подтверждён, safety-контур Session Recovery P
 Спроектировано, но зависит от незавершённых milestones — не начинать без
 отдельного явного поручения:
 
-- Реализация Traffic Router (redirect-сервис, click-таблицы) — зависит от
-  Project Model (Offer).
-- Автоматическое переключение Active Offer → Fallback Offer — зависит от
-  Traffic Router + Tracking + Analytics.
-- Fallback Offer как работающая фича (не только зарезервированное поле).
-- Internal Tracker / Tracking Provider реализация — зависит от Traffic
-  Router.
-- Реализация Platform Link Capabilities detection (включая TikTok
-  Destination Link availability check) — PLANNED архитектура (ADR 0033
-  §7–8), не начинается без отдельного поручения.
+**Реализовано в рамках milestone "Project → Content → Publishing → Traffic
+Foundation" (content-os `06bbe08`, AutoSocial `2a6e399`) — больше не в этом
+списке:** Traffic Router (публичный `/a/[key]`, live-verified реальным HTTP-
+редиректом), Offer/Active Offer/Fallback Offer как рабочая сущность
+(configured fallback без автоматического ROI-based failover — это
+по-прежнему не реализовано, см. ниже), Production Plan, machine-readable QC
+gate, Platform Link Capabilities как модель (только `PROFILE_WEBSITE` имеет
+реальное определение).
+
+- Автоматическое (ROI-based) переключение Active Offer → Fallback Offer —
+  configured fallback теперь существует и работает (fail-closed resolution
+  order), но именно *автономное решение о переключении на основании
+  метрик* — нет, зависит от Tracking + Analytics + Decision Engine.
+- Internal Tracker / Tracking Provider (Keitaro или эквивалент) как
+  provider позади адаптера — сам internal router уже есть; внешний
+  provider-адаптер (ADR 0028) не начат.
+- Tracking Campaign / Tracking URL как отдельные адресуемые сущности между
+  Offer и Platform (ADR 0033 §1, более гранулярная версия схемы) — не
+  начато, ADR 0033 сам явно откладывает это.
+- Реализация Platform Link Capabilities detection ЗА ПРЕДЕЛАМИ
+  `PROFILE_WEBSITE` (включая TikTok Destination Link availability check) —
+  не начато; `DESTINATION_LINK`/`VIDEO_LINK`/`COMMENT_ANCHOR`/
+  `BUSINESS_PAGE` остаются честно `UNKNOWN`.
 - Автоматическое редактирование Profile Website — не реализуется (ADR
   0033 §9).
 - Полная conversion analytics / project-level ROI — зависит от Tracking.
