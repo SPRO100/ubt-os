@@ -160,12 +160,17 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Cookie import into Persona (incl. expiry fix) | DEPLOYED, TESTED | `cookie-adapter.js` |
 | TikTok session verification | DEPLOYED | `tiktok-verify.js`, real E2E publish test confirmed in an earlier session |
 | Publishing (TikTok, Instagram via browser automation) | PARTIAL | route resolution/approval/idempotency exist; only one confirmed real Instagram E2E publish to date, subsequently hardened after a session-detection false positive |
-| Content pipeline (generation, QC) | PARTIAL, DEPLOYED | `production_batches`/`variant_plans`/`recipes` (generation) unchanged/not re-audited this milestone. **Quality Control is now real**: `content_qc_results` (PASS/FAIL/REVIEW_REQUIRED, 5 rules: required title/body, READY-asset, 24h exact-duplicate, body shape) gates the autonomous Production Plan publish path — content that doesn't PASS is never autonomously published. Not yet applied to the separate Factory/OAuth content lifecycle (content-os `06bbe08`) |
+| Content pipeline (generation, QC) | DEPLOYED, TESTED, LIVE-VERIFIED | `content-supply.service.ts` (content-os `e4ef10c`) autonomously reuses the existing Factory pipeline (`createFactoryJob`/`prepareFactoryContent`/`requestFactoryGeneration`) to fill a Project's content buffer per its Strategy — no operator has to manually create content. QC (`content_qc_results`, 5 rules) is now unified via `tryAdvanceThroughQC` across BOTH the manual Factory path and the autonomous path — no path bypasses QC by virtue of its origin. Live-verified end to end against the real production database: real generation → real QC PASS → READY_TO_PUBLISH, zero manual content creation |
 | Production Plan | DEPLOYED, TESTED, LIVE-VERIFIED | `production_plans` table (project+platform, `enabled`, pacing/retry tunables) + `advanceProductionPlans()` wired into the existing 15s autonomous runtime tick. Selects a live-QUALIFIED, paced AutoSocial account via the existing Qualification Engine, publishes via the canonical `publishing-router.service.ts#publish()`/`retryPublication()` (bounded ≤3 retries, UNCONFIRMED never auto-retried/reassigned), gated by QC. Structured operator-facing blocking reason codes (`NO_ACTIVE_OFFER`, `NO_QUALIFIED_ACCOUNT`, `QC_FAILED`, `QC_REVIEW_REQUIRED`, `PUBLISH_FAILED`, `PUBLISH_UNCONFIRMED`, `ROUTE_UNRESOLVED`, `INVALID_DESTINATION`, `ACCOUNT_UNAVAILABLE`). content-os `c57c9ee`→`06bbe08`. Live-verified: capabilities registered, tick runs error-free, Dashboard renders — zero real Production Plans enabled in production (deliberately, to avoid unintended real autonomous publishing) |
 | Tracking / Attribution / Conversions / Postback (ADR 0028, 0029) | DEPLOYED, TESTED, LIVE-VERIFIED | `click_id` (unique-indexed) travels forward on the redirect (`?ubt_click_id=...`); `conversions` table with idempotent postback ingestion (`POST /api/tracking/postback`, timestamped HMAC, fail-closed without a configured secret); deterministic last-click attribution with an honest UNATTRIBUTED reason (no click id / unknown click id / not redirected / outside the 30-day window); Offer-at-click-time immutability now proven through a real conversion, not just the click row (real regression test: switch Active Offer after a conversion is recorded, conversion still reports the original Offer). Live-verified against the real deployed process: real HTTP redirect with a real click ID, a real signed postback recorded and attributed, a real duplicate rejected as non-counting, a real bad-signature postback rejected 401. content-os `21cfbae` |
 | Economics (Revenue/Cost/Profit/ROI) | DEPLOYED, TESTED | Revenue in integer minor units (never float) with explicit ISO-4217 currency, never silently summed across currencies. Known cost reuses the pre-existing AI-generation cost ledger (`economics.service.ts`, unchanged) — Known/Unknown/Zero cost are three distinct honest states; ROI is `COST_UNKNOWN` (never a number) when cost coverage is incomplete, and `UNDEFINED_ZERO_COST` (never `Infinity`/`NaN`) when real known cost is zero. Platform/account/offer breakdowns report clicks/conversions/revenue only — cost has no such granularity and none was fabricated. **Known cost reflects AI generation spend only — account/proxy/infrastructure/ad-spend costs are not tracked anywhere in this system.** content-os `21cfbae` |
 | Analytics beyond platform-native metrics | PARTIAL, DEPLOYED | `publication_metrics`/`publication_analyses` exist for platform-native metrics (unchanged); project-level Revenue/Cost/Profit/ROI + platform/account/offer breakdowns now exist (see Economics row above) — Dashboard extends the existing Project Tracking page with a window selector (today/24h/7d/30d/lifetime) |
 | Decision Engine / autonomous optimization | PARTIAL, DEPLOYED, LIVE-VERIFIED | Three conservative, fully-audited policies (`ACCOUNT_PERFORMANCE_V1`, `PRODUCTION_PACING_V1`, `OFFER_PROPOSAL_V1`) in `decision-engine.service.ts`, reusing the existing 15s runtime tick (no new scheduler). Every evaluation — including insufficient-data/cooldown `NO_ACTION` — writes an append-only `decisions` audit row. Data-sufficiency gate (30 clicks default) + 24h per-target cooldown prevent acting on noise and prevent flapping. Real feedback into the next production cycle: account priority re-weighting feeds the existing account tie-break, and sustained real zero-conversion traffic auto-pauses a Production Plan. Offer switching is `PROPOSE_OFFER_SWITCH` only — **never automatic**, per ADR 0033 §11's explicit governance; Production Plan **resume is never automatic** either, operator-only by design. Safety still outranks performance by construction — this only re-orders already-QUALIFIED accounts, never bypasses Qualification. content-os `21cfbae` |
+| Project Strategy | DEPLOYED, TESTED | `project_strategies` — structured business intent (objective, target platforms, content themes, allowed content types, buffer target), the missing PROJECT → STRATEGY → PRODUCTION PLAN link. `deriveProductionPlanSettings()` is a pure, deterministic translation — no LLM output can ever directly trigger publishing. content-os `e4ef10c` |
+| Generation budget guardrail | DEPLOYED, TESTED | `project_budgets` reuses the existing AI-generation cost ledger unchanged. Absence of a row is reported as genuinely UNCONFIGURED, never silently unlimited or zero; unknown-basis/different-currency cost events are reported separately and never inflate or suppress a block decision. content-os `e4ef10c` |
+| Account Fleet + Capacity | DEPLOYED, TESTED | `fleet.service.ts` — per-platform account grouping with live qualification status, and a conservative qualified-capacity model grounded in the same pacing rule `production-plan.service.ts` already enforces. Health always outranks performance by construction (verified: a prioritized-but-REJECTED account contributes zero qualified capacity). content-os `e4ef10c` |
+| Learning → production preference | DEPLOYED, TESTED | `learned-preferences.service.ts` — the first real consumer of the pre-existing Hypothesis Learning Engine. A `SUPPORTED`, non-stale (60-day decay), project-scoped provider preference is a soft AUTO-policy tie-break in `model-router.ts` — never overrides availability/compatibility/cost, never affects `MANUAL` policy, never crosses project boundaries. Recipe/theme-level learning was deliberately not implemented (ADR 0029 attribution-granularity boundary). content-os `e4ef10c` |
+| Project Loop State / Factory Control Plane | DEPLOYED, TESTED | `project-loop-state.service.ts` computes "is this Project running autonomously, and if not, why?" as a primary state plus a real blocker list, derived from Strategy/Budget/Fleet/Capacity/Content-Supply/Production-Plan/Offer-route/Decisions — no new source of truth. Surfaced on the existing Project Production page and Projects list; Orchestrator capabilities `factory.getState`/`setStrategy`/`setBudget`/`pauseFactory`/`resumeFactory` (explicitly no Offer-switch execution, no automatic resume). content-os `e4ef10c` |
 | Core / repository-first track (`ubt_os/`) | REPOSITORY-COMPLETE, PRODUCTION NO-GO | собственная governance; не развёрнут на этом хосте (проверено: нет systemd-сервисов, нет слушающих портов docker-compose стека) |
 
 ## Open Investigation (not "Current Milestone" — see Roadmap for what's actually most recent)
@@ -316,15 +321,22 @@ Readiness → Session Recovery**
    существуют и частично подтверждены реальными тестами; не production-
    hardened на масштаб (единичные аккаунты, не batch/scale).
    Зависимость: Session Readiness.
-6. **CONTENT PIPELINE** — PLANNED/PARTIAL. Таблицы для production batches/
-   вариантов/рецептов существуют в `content-os`; end-to-end генерация/QC
-   не проверялась в рамках этого checkpoint. Зависимость: нет жёсткой, но
-   логически следует после Publishing для замкнутого цикла.
-7. **QUALITY CONTROL** — PARTIAL, DEPLOYED. Machine-readable `content_qc_results`
-   (PASS/FAIL/REVIEW_REQUIRED) gates the autonomous AutoSocial Production
-   Plan publish path; not yet applied to the separate Factory/OAuth
-   lifecycle. Rule set is real but intentionally small (5 rules) — extending
-   it is future work, not a re-architecture.
+6. **CONTENT PIPELINE** — COMPLETE for the autonomous route (content-os
+   `e4ef10c`, 2026-08-28). `content-supply.service.ts` closes the real gap a
+   dedicated gap-analysis found: nothing previously caused a Production
+   Plan to autonomously request new content when its buffer ran low. It now
+   reuses the existing Factory pipeline (`createFactoryJob`/
+   `prepareFactoryContent`/`requestFactoryGeneration`) end to end through
+   real generation, live-verified against the real production database.
+   Model routing/availability and bounded generation retry/timeout were
+   already real (`model-router.ts`, `orchestrator.ts`'s
+   `OrchestrationEngine`) and are reused unchanged.
+7. **QUALITY CONTROL** — COMPLETE, unified (content-os `e4ef10c`). The SAME
+   `content-qc.service.ts#tryAdvanceThroughQC` gate now covers BOTH the
+   manual Factory path and the autonomous Content Supply path — no
+   publish-eligible path can bypass QC by virtue of its origin. Rule set is
+   still intentionally small (5 rules) — extending it further is ordinary
+   future work, not a re-architecture.
 8. **PRODUCTION PLAN** — COMPLETE (for the AutoSocial route). `production_plans`
    + `advanceProductionPlans()` autonomously drive real Instagram/TikTok
    publishing through the canonical `publishing-router.service.ts`, gated by
@@ -359,16 +371,88 @@ Readiness → Session Recovery**
     audited. Offer switching is proposal-only by deliberate governance
     match to ADR 0033 §11 — this is not a gap, it is the ADR's own decision
     faithfully implemented. content-os `21cfbae`.
-14. **AUTONOMOUS PRODUCTION LOOP** — PARTIAL. Two of three feedback levers
-    are real and automatic (account priority re-weighting, Production Plan
-    auto-pause on sustained zero-conversion traffic); Offer-switch execution
-    and Production Plan resume are intentionally operator-gated, not
-    automated, regardless of future evidence. content-os `21cfbae`.
+14. **AUTONOMOUS PRODUCTION LOOP** — COMPLETE for the loop itself, PARTIAL
+    for autonomy of every lever (content-os `e4ef10c`). The full closed
+    loop is real and live-verified: Strategy → autonomous content
+    generation → QC → publish → traffic/economics → Decision Engine →
+    account-priority/plan-pause feedback into the next cycle. Offer-switch
+    execution and Production Plan resume remain intentionally
+    operator-gated, not automated, regardless of future evidence — a
+    deliberate governance boundary (ADR 0033 §11), not a missing feature.
+15. **FULL AUTONOMOUS PROJECT FACTORY** — PARTIAL, DEPLOYED, LIVE-VERIFIED
+    (content-os `e4ef10c`, 2026-08-28). Adds the missing upstream link
+    (Project Strategy → derived Production Plan settings), a generation
+    budget guardrail reusing the existing cost ledger, Account Fleet +
+    qualified-capacity modeling, the first real consumer of the existing
+    Hypothesis Learning Engine (a decayed, project-scoped provider
+    preference as a soft AUTO-routing tie-break), a computed Project Loop
+    State answering "is this Project running autonomously, and if not,
+    why?", and cross-service resilience/restart/scale test coverage
+    (20-project synthetic load, no evidenced regression). See "Roadmap V2"
+    below for what's next now that this closes the original linear roadmap.
 
 Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
 сути с исходной гипотезой задачи; единственное существенное уточнение —
 явное выделение шага "Project Model" перед "Account Infrastructure" как
 отдельного, ещё не закрытого шага, а не предположения.
+
+## Roadmap V2 — Next Frontier
+
+Статусы: COMPLETE / PARTIAL / PLANNED / DEFERRED_BY_GOVERNANCE (a deliberate
+human-approval boundary, not missing engineering) / BLOCKED_BY_EXTERNAL_EVIDENCE
+(gated on real-world evidence — an account reaching a state, a platform
+capability becoming available — that this codebase's own work cannot
+manufacture). See `docs/project-state.yaml`'s `roadmap_v2` block for the
+machine-readable form kept in sync with this section.
+
+1. **Factory Autonomy** — PARTIAL. The autonomous loop itself is real
+   (item 14 above). `EXECUTE_OFFER_SWITCH` and automatic Production Plan
+   resume are **DEFERRED_BY_GOVERNANCE** (ADR 0033 §11) — implementing
+   either would be overriding a deliberate safety boundary, not closing a
+   gap. Recipe/theme-level production weighting is
+   **BLOCKED_BY_EXTERNAL_EVIDENCE** — it would require creative-level
+   attribution the current tracking mechanism cannot prove (see Attribution
+   Granularity below).
+2. **Fleet Scaling** — PARTIAL. Fleet visibility and the qualified-capacity
+   model are COMPLETE (content-os `e4ef10c`). Real-account onboarding at
+   scale is **BLOCKED_BY_EXTERNAL_EVIDENCE** — gated on the still-open
+   Account Infrastructure / Session Recovery investigation (see "Open
+   Investigation" above); more accounts are only useful once session-
+   readiness recovery is actually proven, not just detected.
+3. **Provider Expansion** — PLANNED. Additional generation providers/models
+   beyond the current registry — ordinary future work, no evidenced
+   urgency yet.
+4. **Attribution Granularity** — BLOCKED_BY_EXTERNAL_EVIDENCE. Creative/
+   publication-level attribution requires a real platform link mechanism
+   beyond `PROFILE_WEBSITE` (e.g. TikTok Destination Link). No real linked
+   account currently has a non-`PROFILE_WEBSITE` mechanism `AVAILABLE` —
+   a platform/account-inventory fact, not something more of our own code
+   can fix. ADR 0029's Account-level baseline remains the honest ceiling
+   until that changes.
+5. **Economics Coverage** — PLANNED. Known cost is AI generation spend
+   only; account/proxy/infrastructure/ad-spend cost tracking does not
+   exist anywhere in this system — real future work, not blocked by
+   anything external, just not started.
+6. **External Tracking Providers** — PLANNED. ADR 0028's Tracking Provider
+   Adapter (Keitaro or equivalent) behind the existing internal-provider
+   boundary — the internal provider itself is complete and real, not a
+   stub; the external adapter is simply not built since no real external
+   tracker is in use yet.
+7. **Operational Hardening** — PARTIAL. Restart/resume safety and
+   multi-project fault isolation are now covered by real cross-service
+   tests. A 20-project/60-account synthetic scale run completed in ~1.2s
+   with no evidenced regression, but query-count instrumentation was
+   explicitly out of scope (would require invasive production changes) —
+   real production-scale evidence beyond this synthetic test is PLANNED.
+8. **Multi-Project Scale** — PARTIAL. Synthetic scale test passed (see
+   Operational Hardening); real production currently runs far fewer
+   concurrent Projects than the synthetic load tested, so real-world
+   validation at higher scale remains PLANNED until that evidence exists.
+9. **Advanced Optimization** — PARTIAL. Three conservative, cooldown-gated
+   Decision Engine policies exist. Additional policies are PLANNED only if
+   real evidence shows a need — do not add policies speculatively.
+   Autonomous execution of financial decisions (Offer switch) remains
+   DEFERRED_BY_GOVERNANCE (see Factory Autonomy above).
 
 ## Next
 
@@ -456,8 +540,28 @@ sustained zero-conversion traffic).
   (`cost_events`, без изменений). Account/proxy/infrastructure/ad-spend
   costs нигде не отслеживаются — каждая Economics/ROI-поверхность заявляет
   об этом явно.
-- Масштабирование аккаунтов (batch onboarding N аккаунтов) — зависит от
-  Account Infrastructure being fully closed (см. "Open investigation" ниже).
+**Реализовано в рамках milestone "Full Autonomous Project Factory"
+(content-os `e4ef10c`) — больше не в этом списке:** Project Strategy как
+структурированный вход для Production Planning, автономная content-supply
+цепочка (Strategy → generation → QC → READY_TO_PUBLISH без ручного создания
+контента), unified QC gate across Factory/autonomous paths, generation
+budget guardrail, Account Fleet + qualified-capacity model, первый реальный
+consumer существующего Learning Engine (decayed provider preference),
+computed Project Loop State, cross-service resilience/restart/scale test
+coverage.
+
+- Масштабирование аккаунтов (batch onboarding N аккаунтов) — capacity
+  MODEL теперь готова (`fleet.service.ts`), но реальное онбординг N
+  аккаунтов по-прежнему зависит от Account Infrastructure being fully
+  closed (см. "Open investigation" ниже) — BLOCKED_BY_EXTERNAL_EVIDENCE,
+  не наш код.
+- Recipe/theme/content-level production weighting — требует
+  creative-level attribution, которую текущий tracking-механизм не может
+  доказать (ADR 0029) — BLOCKED_BY_EXTERNAL_EVIDENCE, не начато намеренно.
+- `EXECUTE_OFFER_SWITCH` (автоматическое исполнение) и автоматический
+  RESUME Production Plan остаются DEFERRED_BY_GOVERNANCE (ADR 0033 §11) —
+  подтверждено повторно этим milestone, реализация не начинается без
+  отдельного ADR, меняющего это решение.
 - Слияние/перенос Core-контура (`ubt_os/`) в production — отдельное
   owner-решение, не подразумевается этим checkpoint.
 - Любой обход Instagram/TikTok security или anti-automation механизмов —

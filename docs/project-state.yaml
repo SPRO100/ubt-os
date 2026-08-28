@@ -3,7 +3,7 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-28-checkpoint-2"
+architecture_version: "2026-08-28-checkpoint-3"
 last_verified: "2026-08-28"
 
 tracks:
@@ -139,7 +139,7 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "21cfbae8ec75e6d3e3d16afb62c28d39d8736524"
+    last_verified_commit: "e4ef10c35880f6dc1b2acd61f8d955a7fd5b8196"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
@@ -157,13 +157,59 @@ completed_milestones:
   - CONVERSIONS_POSTBACK # authenticated idempotent postback ingestion, deterministic last-click attribution. content-os 21cfbae
   - ANALYTICS # Revenue/Cost/Profit/ROI per project+window, platform/account/offer breakdowns. content-os 21cfbae
   - DECISION_ENGINE_OPTIMIZATION # conservative, cooldown-gated, fully audited - see milestone block below for exact scope. content-os 21cfbae
+  - QUALITY_CONTROL # now unified: the SAME tryAdvanceThroughQC gate covers both the manual Factory path and the autonomous Content Supply path - no publish-eligible path bypasses QC by virtue of its origin. content-os e4ef10c
 
 partial_milestones:
-  - QUALITY_CONTROL # gates the AutoSocial Production Plan path only; not yet applied to the separate Factory/OAuth lifecycle; 5 real rules, extensible
   - OFFER_LINK_ROUTING # core chain (Account -> Permanent Tracking Key -> Project -> Active/Fallback Offer -> Destination) done and live-verified; ADR 0033's extended Tracking Campaign/Tracking URL layer and non-PROFILE_WEBSITE capability detection remain PLANNED
-  - AUTONOMOUS_PRODUCTION_LOOP # a real feedback loop into the NEXT production cycle exists (account priority weighting, auto-pause on sustained zero-conversion traffic) - Offer switching is PROPOSE-only (operator-approval-gated by design, ADR 0033 sec 11) and plan RESUME is never automatic (operator-only) - both deliberate scope limits, not gaps
+  - AUTONOMOUS_PRODUCTION_LOOP # the FULL closed loop is now real: Strategy -> autonomous content generation (Content Supply) -> QC -> publish -> traffic/economics -> Decision Engine -> account priority/plan pause feedback into the NEXT cycle - live E2E verified 2026-08-28. Offer-switch EXECUTION and Plan RESUME remain permanently operator-only by deliberate governance (ADR 0033 sec 11), not gaps - see milestone_2026_08_28_full_autonomous_project_factory below
 
 planned_milestones: []
+# See roadmap_v2 below for the categorized next frontier now that the
+# original linear roadmap (FOUNDATION -> ... -> AUTONOMOUS_PRODUCTION_LOOP)
+# has reached the end of what it enumerated. roadmap_v2 replaces a flat
+# planned_milestones list because the remaining real work no longer forms
+# a single dependency chain - it is several independent categories, each
+# gated by a different kind of blocker (governance decision, external
+# platform evidence, or genuinely just not started yet).
+roadmap_v2:
+  factory_autonomy:
+    status: PARTIAL
+    note: >
+      The autonomous loop (Strategy -> content generation -> QC -> publish
+      -> traffic -> economics -> decisions -> next cycle) is real and
+      live-verified. Two specific actions remain permanently human-gated by
+      explicit governance, not by missing engineering:
+    items:
+      - { name: execute_offer_switch, status: DEFERRED_BY_GOVERNANCE, note: "PROPOSE_OFFER_SWITCH is real and audited; automatic execution is explicitly reserved for operator approval per ADR 0033 sec 11 - implementing it would be overriding governance, not closing a gap" }
+      - { name: automatic_production_plan_resume, status: DEFERRED_BY_GOVERNANCE, note: "PAUSE_PRODUCTION_PLAN is automatic (sustained zero-conversion traffic); RESUME is operator-only, unconditionally, by deliberate design" }
+      - { name: recipe_and_theme_level_production_weighting, status: BLOCKED_BY_EXTERNAL_EVIDENCE, note: "would require creative/publication-level attribution the current tracking mechanism cannot prove - see attribution_granularity below" }
+  fleet_scaling:
+    status: PARTIAL
+    note: "Batch visibility, qualification-backed capacity modeling, and health-vs-performance separation are real (content-os e4ef10c). Actual real-account scaling is bottlenecked upstream:"
+    items:
+      - { name: fleet_visibility_and_capacity_model, status: COMPLETE, commit: e4ef10c }
+      - { name: real_account_onboarding_at_scale, status: BLOCKED_BY_EXTERNAL_EVIDENCE, note: "gated on the still-open Account Infrastructure / Session Recovery investigation (see open_investigation_account_infrastructure above) - more accounts are only useful once session-readiness recovery is proven, not just detected" }
+  provider_expansion:
+    status: PLANNED
+    note: "Additional generation providers/models beyond the current registry - no evidenced urgency yet, ordinary future work"
+  attribution_granularity:
+    status: BLOCKED_BY_EXTERNAL_EVIDENCE
+    note: "Creative/publication-level attribution requires a real platform link mechanism beyond PROFILE_WEBSITE (e.g. TikTok Destination Link). No real linked account currently has a non-PROFILE_WEBSITE mechanism AVAILABLE - this is a platform/account-inventory fact, not something more of our own code can fix. ADR 0029's Account-level baseline remains the honest ceiling until that changes."
+  economics_coverage:
+    status: PLANNED
+    note: "Known cost is AI generation spend only (cost_events, unchanged). Account/proxy/infrastructure/ad-spend cost tracking does not exist anywhere in this system - real future work, not blocked by anything external, just not started."
+  external_tracking_providers:
+    status: PLANNED
+    note: "ADR 0028's Tracking Provider Adapter (Keitaro or equivalent) behind the existing internal-provider boundary - the internal provider itself is complete and real, not a stub; the external adapter is simply not built because no real external tracker is in use yet."
+  operational_hardening:
+    status: PARTIAL
+    note: "Restart/resume safety and multi-project fault isolation are now covered by real cross-service tests (content-os e4ef10c: factory-restart-recovery.test.ts, factory-multi-project.test.ts). A 20-project/60-account synthetic scale run completed in ~1.2s with no evidenced N+1/scaling regression, but query-count instrumentation was explicitly out of scope (would require invasive production changes) - real production scale evidence beyond this synthetic test remains PLANNED."
+  multi_project_scale:
+    status: PARTIAL
+    note: "Synthetic scale test passed (see operational_hardening); real production currently runs far fewer concurrent Projects than the synthetic load tested, so real-world validation at higher scale remains PLANNED until that evidence exists - do not claim this is proven at production scale."
+  advanced_optimization:
+    status: PARTIAL
+    note: "Three conservative, cooldown-gated Decision Engine policies exist (ACCOUNT_PERFORMANCE_V1, PRODUCTION_PACING_V1, OFFER_PROPOSAL_V1). Additional policies are PLANNED only if real evidence shows a need - do not add policies speculatively. Autonomous execution of financial decisions (Offer switch) remains DEFERRED_BY_GOVERNANCE, see factory_autonomy above."
 
 milestone_2026_08_28_project_content_publishing_traffic:
   name: "Project -> Content -> Publishing -> Traffic Foundation"
@@ -212,5 +258,41 @@ milestone_2026_08_28_traffic_intelligence_decision_engine:
     - "A full cost ledger - known cost is AI generation spend only (the pre-existing cost_events table, unchanged). Account/proxy/infrastructure/ad-spend costs are not tracked anywhere in this system; every Economics/ROI surface says so explicitly rather than presenting a falsely-complete number."
   tests: "826 pre-existing + 15 (tracking/attribution/postback/economics) + 10 (Decision Engine) = 851/851 content-os, tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, still 465/476 with the same 11 known pre-existing baseline failures)."
   cross_review: "Claude built Tracking/Attribution/Postback/Economics directly (security- and financial-correctness-critical); Codex built Decision Engine + Dashboard Intelligence + Orchestrator capabilities as one bounded package on top of Claude's finalized schema/contracts. One independent critical review performed on the Codex package (schema untouched as required, per-policy/per-project fault isolation correct, zero-cost/unknown-cost ROI division-by-zero correctly avoided, Offer proposal verified to never mutate activeOfferId, Intl.NumberFormat verified safe against any well-formed-but-unregistered currency code) - zero defects found, no fix pass was needed."
+
+milestone_2026_08_28_full_autonomous_project_factory:
+  name: "Full Autonomous Project Factory"
+  status: "DONE for the real gap found by this milestone's own required gap analysis; several sub-areas explicitly deferred by governance or genuine external evidence limits, not silent gaps - see roadmap_v2 above"
+  deployed_commits: { content-os: "e4ef10c35880f6dc1b2acd61f8d955a7fd5b8196" }
+  gap_analysis_finding: >
+    Tracing a real Project lifecycle end to end found that generation cost
+    integration, model routing/availability, and bounded generation
+    retry/timeout/idempotency were ALREADY real and mature
+    (economics.service.ts's cost ledger, generation/model-router.ts,
+    services/orchestrator.ts's OrchestrationEngine) - reused unchanged, not
+    rebuilt. The one real human bridge nothing had closed: an operator had
+    to manually create every content item - nothing ever caused a
+    Production Plan to autonomously request new content when its
+    READY_TO_PUBLISH buffer ran low. That bridge (content-supply.service.ts)
+    is this milestone's central deliverable.
+  delivered:
+    - "Project Strategy domain (project_strategies): structured business intent (objective, target platforms, content themes, allowed content types, buffer target) as the missing PROJECT -> STRATEGY -> PRODUCTION PLAN link. One mutable, audited row per project; deriveProductionPlanSettings() is a pure, deterministic translation - no LLM output can ever directly trigger publishing."
+    - "Generation budget guardrail (project_budgets): reuses the existing AI-generation cost ledger unchanged: never a second cost tracker. Absence of a row is reported as genuinely UNCONFIGURED, never silently unlimited or zero; unknown-basis/different-currency cost events are reported separately and never inflate or suppress a block decision."
+    - "content-supply.service.ts: the actual autonomy bridge. Reuses the existing Factory pipeline (createFactoryJob/prepareFactoryContent/requestFactoryGeneration) as a coordinator - no duplicate generation infrastructure. Computes a project-level buffer shortfall (content is platform-agnostic in this schema - tracked at project level, not fabricated per-platform granularity), respects the budget guardrail, copies real generated LLM output into content.body (the one real gap found: autonomous text generation never reached QC's required_body rule because the manual Factory brief flow normally supplies body by hand), and advances through a new canonical QC gate. Per-project fault isolation; restart-safe via a persistent payload tag, not an in-memory counter."
+    - "content-qc.service.ts#tryAdvanceThroughQC: THE canonical publish-eligibility gate, now shared by BOTH the manual Factory path (factory.service.ts#prepareFactoryVariants, previously unconditional) and the new autonomous path. Six pre-existing Factory tests whose fixtures never set a real body (QC previously didn't gate that path at all) were fixed with a real script/body, not by weakening the gate."
+    - "Account Fleet + Capacity (fleet.service.ts): per-platform account grouping with live qualification status, and a conservative qualified-capacity model grounded in the SAME minRetryIntervalMinutes pacing rule production-plan.service.ts already enforces - never an invented platform-safe limit. Health (qualification) always outranks performance (priority weight) by construction, verified with a real prioritized-but-REJECTED account contributing zero qualified capacity."
+    - "Learning + Next-Cycle Feedback (learned-preferences.service.ts): the FIRST real consumer of the pre-existing, already-mature Hypothesis Learning Engine (hypotheses table, PROVIDER_COMPARISON/PLATFORM_COMPARISON, evidence-gated, human-promoted). A SUPPORTED, non-stale (60-day decay), project-scoped provider preference is applied as a soft AUTO-policy tie-break in model-router.ts - never overrides availability/compatibility/cost checks, never affects MANUAL policy, never crosses project boundaries. Recipe/theme-level learning was NOT implemented - the existing Learning Engine only ever compares providers/platforms, matching ADR 0029's attribution-granularity boundary exactly."
+    - "Computed Project Loop State (project-loop-state.service.ts): answers 'is this Project running autonomously, and if not, why?' as a primary state plus a real blocker list (never collapsing 'mostly running, 2 items need review' into one misleading state). Every blocker is derived from real current data across Strategy/Budget/Fleet/Capacity/Content-Supply/Production-Plan/Offer-route/Decisions - no new source of truth invented."
+    - "Dashboard: extended the existing Project Production page (Strategy, Budget, Fleet & Capacity, Content Inventory, Learned Preferences, Factory State cards) and the existing Projects list (per-project state/blocker summary) - no new route, no second admin app."
+    - "Orchestrator: read-only project-operator capabilities (factory.getState/getStrategy/getBudget/getContentInventory) plus bounded MUTATING ones (factory.setStrategy/setBudget/pauseFactory/resumeFactory) - explicitly NOT including any Offer-switch execution or automatic Production Plan resume capability, matching governance exactly."
+    - "Cross-service resilience/restart/scale test coverage (factory-restart-recovery.test.ts, factory-multi-project.test.ts, factory-scale.test.ts): simulated restart at each meaningful pipeline point never duplicates work; combined content-supply + production-plan + decision-engine fault isolation verified across multiple projects in one sweep; a 20-project/60-account synthetic load completed in ~1.2s with no evidenced N+1/scaling regression (query-count instrumentation explicitly out of scope as production-invasive)."
+    - "Live E2E verified against the real deployed production database (not just the test suite, synthetic project cleaned up afterward): Strategy -> autonomous content creation -> real LLM generation -> QC gate (real PASS, real body copied) -> READY_TO_PUBLISH, entirely without manual content creation; a Decision Engine sweep against the same project honestly returned NO_ACTION/INSUFFICIENT_DATA (no real traffic existed) rather than fabricating a decision - proving the anti-fabrication discipline holds under a real run, not just in unit tests."
+  deliberately_deferred:
+    - "EXECUTE_OFFER_SWITCH (automatic) and automatic Production Plan RESUME - both DEFERRED_BY_GOVERNANCE per ADR 0033 sec 11 and this milestone's own explicit instruction not to weaken a deliberate safety boundary merely to call the loop 'fully autonomous'."
+    - "Recipe/theme/content-level production weighting - BLOCKED_BY_EXTERNAL_EVIDENCE: would require creative-level attribution the current tracking mechanism cannot prove (ADR 0029)."
+    - "Real-account fleet scaling beyond the capacity MODEL - BLOCKED_BY_EXTERNAL_EVIDENCE: gated on the still-open Account Infrastructure/Session Recovery investigation, unrelated to this milestone's own code."
+    - "Global cross-project operations Dashboard beyond the existing Projects list extension - the existing list already covered this cleanly; a separate page was not built (avoided a second admin app)."
+    - "Query-count/DB-call instrumentation for the scale test - would require invasive production-code changes outside a test-only package's scope; wall-clock timing was used instead."
+  tests: "892/892 content-os (826 baseline + 15 Traffic Intelligence + 10 Decision Engine + 10 Factory/Strategy/Budget/Content-Supply + 6 Fleet/Capacity + 9 Learning + 9 Loop-State + 7 Resilience/Multi-project/Scale), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
+  cross_review: "Claude built Strategy/Budget/Content-Supply/QC-unification directly (the real gap-closing bridge, financial guardrail-critical); Codex built four bounded packages on top of Claude's finalized contracts, two rounds of genuine parallelism (Fleet+Capacity parallel with Learning+Feedback; Dashboard+Orchestrator parallel with Resilience+Scale). One independent critical review per package - zero defects found across all four, no fix pass needed in any of them."
 
 foundry_is_part_of_ubt_os: false
