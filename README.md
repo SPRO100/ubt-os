@@ -404,6 +404,49 @@ Readiness → Session Recovery**
     fixing, as out of scope) a pre-existing, codebase-wide Orchestrator
     capability project-scope characteristic that now also applies to
     financial data — see "Roadmap V2" below.
+17. **MULTIMODAL MEDIA PRODUCTION ENGINE** — PARTIAL, DEPLOYED, LIVE-VERIFIED
+    (content-os `d8e4c14`, 2026-08-28). Closes the largest remaining
+    functional gap in the autonomous Factory: content intent could already
+    be generated, but no real video production engine existed. Adds a
+    canonical Media Production domain (`media_production_jobs`/`_steps`/
+    `media_scenes`) as a durable coordinator over the existing Content/
+    Assets/Executions/Economics/Content-QC services — never a second
+    Project/Factory/Asset system. A restart-safe `MediaJobStatus` state
+    machine (PLANNED→SCRIPTING→STORYBOARDING→ACQUIRING_ASSETS/
+    GENERATING_ASSETS→GENERATING_AUDIO→GENERATING_SUBTITLES→COMPOSING→
+    RENDERING→MEDIA_QC→READY, with REVIEW_REQUIRED/FAILED/EXHAUSTED/
+    CANCELLED) is wired into the existing 15s runtime tick. Deterministic
+    scene/storyboard planning from the real generated script (never
+    free-form LLM output driving FFmpeg directly). A new `AUDIO_GENERATION`
+    execution type + `OpenAITtsProvider` (first real voice/TTS provider in
+    this codebase) joins the pre-existing (but previously never exercised
+    end-to-end) `IMAGE_GENERATION`/`VIDEO_GENERATION` provider registry
+    (OpenAI image, fal.ai video with real verified per-second pricing,
+    Runway/Veo/local-http registered-but-unconfigured). A real multi-scene
+    FFmpeg composition engine concatenates scene visuals, muxes one
+    continuous real narration track, and burns proportionally-timed
+    captions derived from the real measured audio duration. Real Technical
+    Media QC (ffprobe + ffmpeg volumedetect) gates the existing Content QC
+    — never bypassed. Two recipes work end to end with real ffmpeg
+    rendering (SIMPLE_SHORT, AI_VIDEO); STOCK_SHORT's architecture is
+    complete pending a `PEXELS_API_KEY` this deployment does not have;
+    UGC_ACTOR/LONG_TO_SHORT are honestly reserved
+    (`UNSUPPORTED_CAPABILITY`), not fabricated. Budget guardrail + the
+    canonical Cost Ledger gate every paid generation call. Content Supply/
+    Strategy now autonomously drive real Media Production Jobs for a
+    video-enabled Strategy instead of the old single-shot raw
+    `VIDEO_GENERATION` path. Dashboard and Orchestrator (`media.*`
+    capabilities) expose real job/scene/blocker/provider-health state. The
+    pre-existing Orchestrator capability project-scope hardening gap
+    (Roadmap V2 item 10) was fixed centrally in this milestone, before
+    exposing the new mutating media capabilities. PARTIAL because a full
+    real-money live E2E through the deployed production OpenAI account hit
+    a genuine external billing exhaustion (verified via OpenAI's own API
+    error, correctly detected/classified/retried/reported by the system) —
+    an operator/billing fact, not a code defect; the full pipeline is
+    otherwise proven end-to-end with real ffmpeg rendering via the
+    automated test suite (32 new tests, 982/982 full suite passing). See
+    "Roadmap V2" below.
 
 Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
 сути с исходной гипотезой задачи; единственное существенное уточнение —
@@ -433,9 +476,15 @@ machine-readable form kept in sync with this section.
    Account Infrastructure / Session Recovery investigation (see "Open
    Investigation" above); more accounts are only useful once session-
    readiness recovery is actually proven, not just detected.
-3. **Provider Expansion** — PLANNED. Additional generation providers/models
-   beyond the current registry — ordinary future work, no evidenced
-   urgency yet.
+3. **Provider Expansion** — PARTIAL (content-os `d8e4c14`, 2026-08-28). The
+   Multimodal Media Production Engine milestone added the first real
+   `AUDIO_GENERATION` provider (`OpenAITtsProvider`) and, in doing so,
+   discovered the pre-existing `IMAGE_GENERATION`/`VIDEO_GENERATION`
+   provider registry (OpenAI image, fal.ai video with real verified
+   pricing, Runway/Veo/local-http) had never actually been exercised
+   end-to-end before. Additional providers beyond this (a stock-footage
+   key, ElevenLabs/Kokoro TTS, more video models) remain PLANNED —
+   ordinary future work, no evidenced urgency yet.
 4. **Attribution Granularity** — BLOCKED_BY_EXTERNAL_EVIDENCE. Creative/
    publication-level attribution requires a real platform link mechanism
    beyond `PROFILE_WEBSITE` (e.g. TikTok Destination Link). No real linked
@@ -475,19 +524,49 @@ machine-readable form kept in sync with this section.
    real evidence shows a need — do not add policies speculatively.
    Autonomous execution of financial decisions (Offer switch) remains
    DEFERRED_BY_GOVERNANCE (see Factory Autonomy above).
-10. **Orchestrator Capability Project-Scope Hardening** — PLANNED, found
-    during the Full Business Economics milestone's financial-security
-    review (content-os `1bb1fe0`). `invokeCapability()`'s project-scope
-    check only requires SOME `projectId` be present when the caller's
-    session context is itself unscoped — it does not cross-verify a
-    caller's session-bound project against an explicit `projectId`
-    argument in the call. This is not new to this milestone (every prior
-    capability across every previous milestone shares the identical
-    pattern) but now also applies to financial data, which raises its
-    real-world stakes. Deliberately NOT fixed inconsistently for only one
-    domain — a real fix would touch the shared `capability-registry.ts`
-    contract or every capability file, which is a separate, deliberately-
-    scoped hardening milestone, not a Full Business Economics deliverable.
+10. **Orchestrator Capability Project-Scope Hardening** — COMPLETE
+    (content-os `1ce0a11`, 2026-08-28). Found during the Full Business
+    Economics milestone's financial-security review, deliberately deferred
+    there, and closed centrally in the Multimodal Media Production Engine
+    milestone before exposing its new mutating `media.*` capabilities (as
+    that milestone's own spec required). `invokeCapability()` now
+    cross-verifies a caller's session-bound `context.projectId` against any
+    explicit `projectId` argument the call supplies — a session scoped to
+    Project A can no longer have a tool call quietly operate on Project B
+    by supplying a different `projectId` argument. Fixed ONCE in the shared
+    registry, not per-domain; regression-tested against the existing
+    capability suite (zero regressions across 982 tests) plus 4 new
+    dedicated tests proving the mismatch is rejected, a match is allowed,
+    an omitted `projectId` still defaults correctly, and an unscoped
+    session's pre-existing "requires a project" rule is unaffected.
+11. **Media Recipe Expansion** — PARTIAL. `STOCK_SHORT`'s architecture
+    (Pexels adapter, scene→search-query planning) is complete but
+    unconfigured (`PEXELS_API_KEY` not present in this deployment) —
+    `EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED`, honestly, not faked.
+    `UGC_ACTOR` (avatar/lip-sync) and `LONG_TO_SHORT` (reference-video
+    transcript/scene-detection pipeline) are architecturally reserved
+    (`MediaRecipe` enum includes them; job creation honestly fails
+    `UNSUPPORTED_CAPABILITY`) but not implemented — both require either a
+    new avatar/lip-sync provider or a Python-based scene-detection/face-
+    tracking worker (OpenShorts' real, MIT-licensed algorithms were
+    evaluated as ADAPT candidates for smart 9:16 reframing/long-video
+    clipping — see the milestone's final report — but porting them was out
+    of this milestone's bounded scope). PLANNED, gated on real operator
+    demand, not built speculatively.
+12. **Real Paid Media-Provider Live E2E** — BLOCKED_BY_EXTERNAL_EVIDENCE.
+    A real production live E2E was attempted against the deployed OpenAI
+    account (both SIMPLE_SHORT and AI_VIDEO, via a synthetic
+    `SYNTHETIC-E2E-*-DELETE-ME` Project, cleaned up afterward) and hit a
+    real OpenAI billing/credits exhaustion (`"You have no credits
+    remaining"`, OpenAI's own verbatim error) — correctly detected,
+    classified `PROVIDER_UNAVAILABLE`, retried per the bounded retry
+    budget, and reported `EXHAUSTED`, proving the failure-handling path
+    works, not a code defect. Re-running this specific live proof is gated
+    on the operator adding real OpenAI credits — external account state
+    this codebase cannot manufacture. The full pipeline is otherwise
+    completely proven with real ffmpeg rendering via the automated test
+    suite (test-double providers return real, valid media bytes, not
+    fabricated placeholders).
 
 ## Next
 

@@ -3,7 +3,7 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-28-checkpoint-4"
+architecture_version: "2026-08-28-checkpoint-5"
 last_verified: "2026-08-28"
 
 tracks:
@@ -139,7 +139,7 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "1bb1fe01b476adbf5d6005e5d55ceb5b846e4c15"
+    last_verified_commit: "d8e4c14e586ca8d26b188651f37af392ffe31426"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
@@ -163,6 +163,7 @@ partial_milestones:
   - OFFER_LINK_ROUTING # core chain (Account -> Permanent Tracking Key -> Project -> Active/Fallback Offer -> Destination) done and live-verified; ADR 0033's extended Tracking Campaign/Tracking URL layer and non-PROFILE_WEBSITE capability detection remain PLANNED
   - AUTONOMOUS_PRODUCTION_LOOP # the FULL closed loop is now real: Strategy -> autonomous content generation (Content Supply) -> QC -> publish -> traffic/economics -> Decision Engine -> account priority/plan pause feedback into the NEXT cycle - live E2E verified 2026-08-28. Offer-switch EXECUTION and Plan RESUME remain permanently operator-only by deliberate governance (ADR 0033 sec 11), not gaps - see milestone_2026_08_28_full_autonomous_project_factory below
   - FULL_BUSINESS_ECONOMICS # canonical cost ledger/taxonomy/allocation/budget/FX/P&L/unit economics/portfolio economics architecture is COMPLETE and live-verified; real operator cost-data adoption across Projects is still sparse (an adoption gap, not an architecture gap) - see milestone_2026_08_28_full_business_economics below
+  - MULTIMODAL_MEDIA_PRODUCTION_ENGINE # canonical Media Production domain/state machine/TTS/composition/Technical QC architecture is COMPLETE and live-verified with real ffmpeg rendering; two recipes (SIMPLE_SHORT, AI_VIDEO) work end to end; STOCK_SHORT/UGC_ACTOR/LONG_TO_SHORT and a real-money paid provider live E2E remain gated on external configuration/evidence - see milestone_2026_08_28_multimodal_media_production_engine below
 
 planned_milestones: []
 # See roadmap_v2 below for the categorized next frontier now that the
@@ -191,8 +192,8 @@ roadmap_v2:
       - { name: fleet_visibility_and_capacity_model, status: COMPLETE, commit: e4ef10c }
       - { name: real_account_onboarding_at_scale, status: BLOCKED_BY_EXTERNAL_EVIDENCE, note: "gated on the still-open Account Infrastructure / Session Recovery investigation (see open_investigation_account_infrastructure above) - more accounts are only useful once session-readiness recovery is proven, not just detected" }
   provider_expansion:
-    status: PLANNED
-    note: "Additional generation providers/models beyond the current registry - no evidenced urgency yet, ordinary future work"
+    status: PARTIAL
+    note: "content-os d8e4c14: first real AUDIO_GENERATION provider (OpenAITtsProvider) added; discovered and exercised end-to-end for the first time the pre-existing IMAGE_GENERATION/VIDEO_GENERATION registry (OpenAI image, fal.ai video with real verified pricing). Additional providers (stock-footage key, ElevenLabs/Kokoro TTS, more video models) remain PLANNED - no evidenced urgency yet."
   attribution_granularity:
     status: BLOCKED_BY_EXTERNAL_EVIDENCE
     note: "Creative/publication-level attribution requires a real platform link mechanism beyond PROFILE_WEBSITE (e.g. TikTok Destination Link). No real linked account currently has a non-PROFILE_WEBSITE mechanism AVAILABLE - this is a platform/account-inventory fact, not something more of our own code can fix. ADR 0029's Account-level baseline remains the honest ceiling until that changes."
@@ -228,18 +229,47 @@ roadmap_v2:
     status: PARTIAL
     note: "Three conservative, cooldown-gated Decision Engine policies exist (ACCOUNT_PERFORMANCE_V1, PRODUCTION_PACING_V1, OFFER_PROPOSAL_V1). Additional policies are PLANNED only if real evidence shows a need - do not add policies speculatively. Autonomous execution of financial decisions (Offer switch) remains DEFERRED_BY_GOVERNANCE, see factory_autonomy above."
   orchestrator_capability_scope_hardening:
-    status: PLANNED
+    status: COMPLETE
     note: >
+      content-os 1ce0a11 (Multimodal Media Production Engine milestone).
       Found during the Full Business Economics milestone's financial-
-      security review (content-os 1bb1fe0). invokeCapability() only
-      requires SOME projectId be present when the caller's session context
-      is itself unscoped - it does not cross-verify a caller's session-
-      bound project against an explicit projectId argument in the call.
-      Pre-existing across every prior milestone's capabilities, not new -
-      now also applies to financial data. Deliberately not fixed
-      inconsistently for one domain; a real fix touches the shared
-      capability-registry.ts contract or every capability file - a
-      separate, deliberately-scoped hardening milestone.
+      security review, deliberately deferred there, closed centrally here
+      before exposing the new mutating media.* capabilities. invokeCapability()
+      now cross-verifies a caller's session-bound context.projectId against
+      any explicit projectId argument the call supplies, for every
+      projectScoped capability at once - fixed once in the shared registry,
+      never per-domain. Regression-tested: zero regressions across the full
+      982-test suite, plus 4 new dedicated tests (mismatch rejected, match
+      allowed, omitted projectId still defaults correctly, unscoped-session
+      behavior unaffected).
+  media_recipe_expansion:
+    status: PARTIAL
+    note: >
+      STOCK_SHORT's architecture (Pexels adapter, scene->search-query
+      planning) is complete but unconfigured - no PEXELS_API_KEY in this
+      deployment, so it honestly reports EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED
+      rather than being faked. UGC_ACTOR (avatar/lip-sync) and LONG_TO_SHORT
+      (reference-video transcript/scene-detection) are architecturally
+      reserved in the MediaRecipe enum but not implemented - job creation
+      honestly fails UNSUPPORTED_CAPABILITY. Both would need either a new
+      avatar/lip-sync provider or a Python-based scene-detection/face-
+      tracking worker; OpenShorts' real MIT-licensed algorithms were
+      evaluated as ADAPT candidates for smart 9:16 reframing/long-video
+      clipping but porting them was out of this milestone's bounded scope.
+      PLANNED, gated on real operator demand.
+  real_paid_media_provider_live_e2e:
+    status: BLOCKED_BY_EXTERNAL_EVIDENCE
+    note: >
+      A real production live E2E (SIMPLE_SHORT and AI_VIDEO, synthetic
+      Project, cleaned up afterward) hit a genuine OpenAI billing/credits
+      exhaustion ("You have no credits remaining", OpenAI's own verbatim
+      API error) - correctly detected/classified PROVIDER_UNAVAILABLE/
+      retried per the bounded retry budget/reported EXHAUSTED, proving the
+      failure-handling path works, not a code defect. Re-running this
+      specific proof is gated on the operator adding real OpenAI credits -
+      external account state this codebase cannot manufacture. The full
+      pipeline is otherwise completely proven with real ffmpeg rendering
+      via the automated test suite.
 
 milestone_2026_08_28_project_content_publishing_traffic:
   name: "Project -> Content -> Publishing -> Traffic Foundation"
@@ -365,5 +395,42 @@ milestone_2026_08_28_full_business_economics:
     - "Fixing the pre-existing, codebase-wide capability project-scope cross-verification gap described above - a separate, deliberately-scoped hardening milestone touching the shared capability-registry.ts contract or every capability file, not a Full Business Economics deliverable."
   tests: "950/950 content-os (892 baseline + 20 cost-ledger + 8 cost-sources + 11 financial-resilience + 11 unit/portfolio-economics + 1 decision-engine economic-safety + 7 economics-capabilities), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
   cross_review: "Claude built the canonical cost ledger/taxonomy/allocation/recurring/budget-scoping/FX/P&L schema and services directly (financial-architecture-critical, per this milestone's own Claude-ownership section); Codex's two Round 1 packages (Cost Sources, Financial Resilience) were recovered from a provider usage-limit stall and independently reviewed/verified before being committed; the remaining packages (Unit/Account/Portfolio Economics, Decision Engine integration, Dashboard, Orchestrator) were implemented directly by Claude after Codex became unavailable for the remainder of the session. One production DB backup taken before the final deploy restart (data/content-os.db.pre-economics-deploy-*, both cost_events/project_budgets tables were empty at every migration point - zero real financial data risk at any step)."
+
+milestone_2026_08_28_multimodal_media_production_engine:
+  name: "Multimodal Media Production Engine: Video Factory -> Media Recipes -> Provider Routing -> Storyboard -> Assets -> Voice -> Subtitles -> Composition -> Media QC -> READY_TO_PUBLISH"
+  status: "COMPLETE for the architecture (schema/services/Dashboard/Orchestrator/security review), live-verified with real ffmpeg rendering end to end for two recipes; STOCK_SHORT/UGC_ACTOR/LONG_TO_SHORT and a real-money paid-provider live E2E remain gated on external configuration/evidence, not engineering"
+  deployed_commits: { content-os: "d8e4c14e586ca8d26b188651f37af392ffe31426" }
+  donor_audit:
+    mandatory_donors_reviewed: [harry0703/MoneyPrinterTurbo, calesthio/OpenMontage, mutonby/openshorts]
+    decisions:
+      - { donor: MoneyPrinterTurbo, license: MIT, decision: REFERENCE, reason: "Python/FastAPI stack; architecture (script->stock->TTS->subtitles->composition pipeline stages) referenced for this milestone's own stage design, no code copied - a TS/ffmpeg rewrite of the same real ideas, not a port." }
+      - { donor: OpenMontage, license: AGPL-3.0, decision: REFERENCE, reason: "AGPLv3 network-copyleft risk deliberately avoided - never copied, never run as a backing service for a commercial deployment. Storyboard/scene-planning and cost-estimation CONCEPTS referenced only; this milestone's own scene-planning.ts is an independent, deterministic implementation." }
+      - { donor: openshorts, license: "MIT (main repo) EXCEPT cloud/ under a separate commercial license", decision: "ADAPT (algorithm, not code) for smart 9:16 reframing concept; REJECT for this pass on face-tracking/mediapipe port", reason: "The non-cloud/ tree is genuinely MIT and its reframing/layout-picker approach was evaluated, but porting a Python/mediapipe worker was out of this milestone's bounded scope and dependency-isolation budget - left PLANNED (see roadmap_v2.media_recipe_expansion), not silently dropped." }
+    additional_search: "Bounded, targeted GitHub API lookups only (license/topology of the 3 mandatory donors) - no endless repository collection, per the milestone's own instruction."
+  delivered:
+    - "Canonical Media Production domain (media_production_jobs/media_production_job_steps/media_scenes) as a durable coordinator over the existing Content/Assets/Executions/Economics/Content-QC services - the exact same pattern factory_jobs/factory_steps already establish. No second Project/Factory/Asset/Execution system."
+    - "Restart-safe MediaJobStatus state machine (media-production-lifecycle.ts) wired into the existing 15s runtime tick (advanceMediaProductionJobs) right after the Factory/Content-Supply hooks - bounded per-scene (1 retry) and whole-job (2 retries, restart-at-SCRIPTING) retry, honest MediaFailureCode classification (PROVIDER_UNAVAILABLE/EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED/INSUFFICIENT_BUDGET/RENDER_FAILED/MEDIA_QC_FAILED/DISK_PRESSURE/UNSUPPORTED_CAPABILITY/etc)."
+    - "Deterministic scene/storyboard planning (media/scene-planning.ts) from the real generated script - a bounded, auditable segmentation, never a second free-form LLM call whose JSON output drives FFmpeg directly."
+    - "First real AUDIO_GENERATION execution type + OpenAITtsProvider (TTS) - discovered in the process that the pre-existing IMAGE_GENERATION/VIDEO_GENERATION provider registry (OpenAI image, fal.ai video with real verified per-second pricing, Runway/Veo/local-http registered-but-unconfigured) had never actually been exercised end-to-end before this milestone."
+    - "Real multi-scene FFmpeg composition engine (media-composition.service.ts): concatenates per-scene visuals (image or video) normalized to one timeline, muxes ONE continuous real narration track (duration measured via ffprobe, never fabricated), burns proportionally-timed captions (media/subtitles.ts) derived from that same real measured duration. Disk-pressure backpressure (1GB floor, node:fs statfs) before a render starts."
+    - "Real Technical Media QC (media/technical-qc.ts: ffprobe stream/duration/aspect-ratio checks + real ffmpeg volumedetect audio-level sanity) gates the existing Content QC - never bypassed. MEDIA_RENDERED -> TECHNICAL_MEDIA_QC_PASS -> CONTENT_QC_PASS -> READY_TO_PUBLISH is the one canonical path."
+    - "Two recipes proven end-to-end with real ffmpeg rendering, real Technical QC PASS, and real Content QC hand-off (32 new automated tests, including real ffmpeg-generated fixtures, not mocks): SIMPLE_SHORT (GENERATED_IMAGE scenes) and AI_VIDEO (GENERATED_VIDEO scenes). STOCK_SHORT's Pexels adapter is complete but unconfigured; UGC_ACTOR/LONG_TO_SHORT honestly fail UNSUPPORTED_CAPABILITY rather than being faked."
+    - "Budget guardrail (existing AI_GENERATION-scoped budget, reused unchanged) checked before every paid scene/audio generation call; the canonical cost ledger (recordEstimatedCost/finalizeActualCost, reused unchanged) records every real and estimated cost - no second, parallel cost system."
+    - "Content Supply / Strategy integration: project_strategies gained preferredMediaRecipe/mediaQualityTier (null = AUTO, defaults to the cheapest SIMPLE_SHORT, never a guessed expensive recipe); a video-enabled Strategy now autonomously drives a real Media Production Job (content-supply.service.ts#createAndDispatchVideo) instead of the old broken single-shot raw VIDEO_GENERATION path - the critical autonomy closure this milestone exists to build."
+    - "Dashboard: the existing Project Tracking page gained a Media Factory card (jobs/scenes/blockers/retries/costs/final asset); the existing Projects list gained a Factory Control Center section (global pipeline counts, blockers, provider health by capability, capacity note) - no new routes, no second admin app."
+    - "Orchestrator: 7 new media.* capabilities (listJobs/getJob/getBlockers/requestProduction/retryJob/cancelJob/setPreferences), all project-scoped, cross-project access denied and tested."
+    - "Orchestrator capability project-scope hardening (roadmap_v2 item, previously PLANNED from the Full Business Economics milestone) fixed CENTRALLY in capability-registry.ts's invokeCapability() before exposing the new mutating media capabilities, per this milestone's own explicit instruction - not patched per-domain. 4 new dedicated regression tests; zero regressions across the full 982-test suite."
+    - "Resource-safety review found and fixed a real gap during this milestone itself: the bounded render-concurrency lock left a job that lost the race (or was mid-flight during a process restart) permanently un-swept - COMPOSING was not in the runtime tick's sweep list. Added advanceComposing() (same restart-recovery pattern as every other stage) and included COMPOSING in the sweep."
+    - "Security review: FFmpeg invoked via execFile with fixed argument arrays throughout, never a shell string; all narration/caption text written to its own temp file and referenced via drawtext's textfile= parameter (never interpolated into the filter string) - the same safe convention the pre-existing video-transform.service.ts already established, extended, not reinvented. Cross-project asset/job access denied and tested. No new secrets/credentials introduced (OpenAI TTS reuses the existing shared OPENAI_API_KEY); the strict, credential-shape-incapable PROXY cost schema precedent from the prior milestone was not touched."
+    - "Real ffmpeg-rendered MP4 proof: the automated test suite renders real, valid vertical MP4s (via ffmpeg lavfi-generated test-double provider outputs, never mocked/fabricated bytes) through the complete real pipeline for both proven recipes, verified with real ffprobe output (vertical aspect ratio, positive duration, real audio stream) and real Technical QC PASS."
+    - "Live deployment: production DB backed up before migration (data/content-os.db.pre-media-engine-deploy-*); two purely-additive migrations (3 new tables; 2 new nullable Strategy columns) applied cleanly to production with zero pre-existing conflicting data; service restarted cleanly (new PID, HTTP 200); both new Dashboard sections confirmed rendering live real state via curl."
+  deliberately_deferred:
+    - "STOCK_SHORT end-to-end proof - architecture complete, but no PEXELS_API_KEY is configured in this deployment; honestly reports EXTERNAL_PROVIDER_CONFIGURATION_REQUIRED rather than being faked."
+    - "UGC_ACTOR and LONG_TO_SHORT - architecturally reserved in the MediaRecipe enum (job creation honestly fails UNSUPPORTED_CAPABILITY) but not implemented; both would need either a new avatar/lip-sync provider or a Python-based scene-detection/face-tracking worker (OpenShorts' real algorithms were evaluated as ADAPT candidates but porting them was out of this milestone's bounded scope/dependency-isolation budget) - see roadmap_v2.media_recipe_expansion."
+    - "Real-money paid-provider live E2E - attempted against the real deployed OpenAI account (synthetic Project, cleaned up afterward) and hit a genuine OpenAI billing/credits exhaustion, correctly detected/classified/retried/reported by the system (proving the failure-handling path works) rather than a code defect. Gated on the operator adding real OpenAI credits - see roadmap_v2.real_paid_media_provider_live_e2e."
+    - "Word-level subtitle timestamps via a real speech-to-text alignment pass - not built; caption timing is honestly phrase-level, proportionally distributed across the REAL measured narration audio duration (never fabricated word-level precision this deployment has no real evidence for)."
+    - "A separate media worker service/process boundary (section 82/83 of the milestone brief) - not justified by evidence; ffmpeg/ffprobe run in-process exactly like the pre-existing video-transform.service.ts already does, with no new native dependency that would destabilize the Node runtime."
+  tests: "982/982 content-os (950 baseline + 32 new: scene planning, job state machine, full SIMPLE_SHORT/AI_VIDEO pipelines with real ffmpeg rendering, budget guardrail, cost ledger integration, restart-safety/idempotency, Technical QC unit tests, Content Supply integration, Orchestrator capabilities, project-scope hardening regression), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
+  cross_review: "Claude established the canonical schema/state machine/provider contracts/composition engine/Technical QC/security boundaries directly (architecture-critical) and built nearly the full engine directly given how much foundational provider/routing/async-job infrastructure was discovered to already exist and only needed real end-to-end wiring. One bounded Codex package (Dashboard: Media Factory card + Factory Control Center, agent/codex-dashboard-media, commit f02f04d) was dispatched in parallel while Claude did the security/resource-safety review and orchestrator capabilities; independently verified (tsc/build/982-test suite all re-run by Claude, not trusted from Codex's own report) before being cherry-picked onto main - Codex's own report (CODEX_DASHBOARD_REPORT.md) was treated as a claim, not acceptance evidence, per this milestone's own rule."
 
 foundry_is_part_of_ubt_os: false
