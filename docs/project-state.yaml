@@ -3,7 +3,7 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-28-checkpoint"
+architecture_version: "2026-08-28-checkpoint-2"
 last_verified: "2026-08-28"
 
 tracks:
@@ -19,7 +19,17 @@ tracks:
       systemd services or listening ports found on this host as of
       2026-08-26. See CLAUDE.md and docs/governance/repository-first-governing-spec.md.
 
-current_milestone:
+# Canonical drift correction (2026-08-28, Traffic Intelligence milestone):
+# this block used to be keyed `current_milestone`, which had gone stale -
+# TWO further milestones (Project/Content/Publishing/Traffic Foundation,
+# then this one) were completed and deployed after it without this file
+# being restructured to reflect that. The findings below are still real and
+# still unresolved (this account-recovery investigation was never closed),
+# but it is not "the" current milestone - it is an open, orthogonal
+# investigation that nothing downstream is currently blocked on. See
+# `milestone_2026_08_28_traffic_intelligence_decision_engine` below for the
+# actual most-recently-completed milestone.
+open_investigation_account_infrastructure:
   name: "Account Infrastructure: Supplier Import -> Persona -> Cookies -> Session Readiness -> Session Recovery"
   status: IN_PROGRESS
   dod_code_status: >
@@ -111,13 +121,15 @@ next:
 # below for the real evidence. do_not_start_yet is updated to reflect only
 # what is genuinely still unbuilt.
 do_not_start_yet:
-  - automatic_roi_based_offer_failover # configured fallback now exists and works; autonomous ROI-driven switching does not
-  - internal_tracker_provider_adapter # ADR 0028 - Keitaro/equivalent behind the adapter; the internal router itself is done
-  - tracking_campaign_and_tracking_url_entities # ADR 0033 sec 1 extended chain; ADR 0033 itself defers this
+  - automatic_execute_offer_switch # PROPOSE_OFFER_SWITCH (Decision Engine) exists and is real; EXECUTE_OFFER_SWITCH is intentionally never implemented - operator approval required, per ADR 0033 sec 11
+  - automatic_production_plan_resume # PAUSE_PRODUCTION_PLAN is automatic; RESUME is operator-only by design, never automatic, regardless of how positive later evidence looks
+  - internal_tracker_provider_adapter # ADR 0028 - Keitaro/equivalent behind the adapter; the internal router + full internal Conversion/Postback/Economics/Decision loop is done
+  - tracking_campaign_and_tracking_url_entities # ADR 0033 sec 1 extended chain; ADR 0033 itself defers this - the direct Account->Click->Conversion chain already satisfies attribution needs at the current granularity
   - platform_link_capability_detection_beyond_profile_website # DESTINATION_LINK/VIDEO_LINK/COMMENT_ANCHOR/BUSINESS_PAGE remain UNKNOWN by design; only PROFILE_WEBSITE has real detection
+  - creative_or_publication_level_attribution # ADR 0029 baseline (Account-level) still holds - no real link mechanism proves publication-level attribution yet, so conversions are never fabricated to that granularity
   - automatic_profile_website_editing # ADR 0033 sec 9
-  - full_conversion_analytics
-  - autonomous_optimization
+  - multi_currency_normalization # revenue/cost are reported per-currency, never silently summed across currencies
+  - full_cost_ledger # known cost = AI generation spend only (cost_events); account/proxy/infrastructure/ad-spend cost tracking does not exist
   - account_scaling
   - core_track_production_merge
 
@@ -127,7 +139,7 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "06bbe08c88c07f00fcbffa439e9ed84cbb6a98d6"
+    last_verified_commit: "21cfbae8ec75e6d3e3d16afb62c28d39d8736524"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
@@ -141,17 +153,17 @@ completed_milestones:
   - FOUNDATION
   - PROJECT_MODEL # ADR 0026 - Project/Account/Offer, exactly-one-Active-Offer invariant, auditable switch. content-os 06bbe08
   - PRODUCTION_PLAN # autonomous AutoSocial publish driver, live in the 15s runtime tick, QC-gated, bounded retry. content-os 06bbe08
+  - TRACKING # click identity, offer-at-click-time immutability, permanent account tracking keys. content-os 21cfbae
+  - CONVERSIONS_POSTBACK # authenticated idempotent postback ingestion, deterministic last-click attribution. content-os 21cfbae
+  - ANALYTICS # Revenue/Cost/Profit/ROI per project+window, platform/account/offer breakdowns. content-os 21cfbae
+  - DECISION_ENGINE_OPTIMIZATION # conservative, cooldown-gated, fully audited - see milestone block below for exact scope. content-os 21cfbae
 
 partial_milestones:
   - QUALITY_CONTROL # gates the AutoSocial Production Plan path only; not yet applied to the separate Factory/OAuth lifecycle; 5 real rules, extensible
   - OFFER_LINK_ROUTING # core chain (Account -> Permanent Tracking Key -> Project -> Active/Fallback Offer -> Destination) done and live-verified; ADR 0033's extended Tracking Campaign/Tracking URL layer and non-PROFILE_WEBSITE capability detection remain PLANNED
+  - AUTONOMOUS_PRODUCTION_LOOP # a real feedback loop into the NEXT production cycle exists (account priority weighting, auto-pause on sustained zero-conversion traffic) - Offer switching is PROPOSE-only (operator-approval-gated by design, ADR 0033 sec 11) and plan RESUME is never automatic (operator-only) - both deliberate scope limits, not gaps
 
-planned_milestones:
-  - TRACKING # foundation only (tracking_events click capture exists); conversion/revenue/ROI not started
-  - CONVERSIONS_POSTBACK
-  - ANALYTICS
-  - DECISION_ENGINE_OPTIMIZATION
-  - AUTONOMOUS_PRODUCTION_LOOP
+planned_milestones: []
 
 milestone_2026_08_28_project_content_publishing_traffic:
   name: "Project -> Content -> Publishing -> Traffic Foundation"
@@ -174,5 +186,31 @@ milestone_2026_08_28_project_content_publishing_traffic:
     - "Automatic ROI-based Active/Fallback Offer failover - configured fallback works; autonomous decision-making is explicitly out of scope until Analytics exists"
   tests: "826/826 content-os, 465/476 AutoSocial (11 known pre-existing baseline failures, unchanged)"
   cross_review: "One independent critical review per work package (Codex output), one targeted fix pass each: (1) production-plan.service.ts per-plan fault isolation, (2) offers.service.ts audit trail. Both verified with real regression tests before merge."
+
+milestone_2026_08_28_traffic_intelligence_decision_engine:
+  name: "Traffic Intelligence -> Attribution -> Conversions -> Economics -> Analytics -> Decision Engine -> Autonomous Optimization"
+  status: "DONE for the scope actually implemented; several sub-areas intentionally scoped down to what current evidence/architecture honestly supports - see deliberately_deferred"
+  deployed_commits: { content-os: "21cfbae8ec75e6d3e3d16afb62c28d39d8736524" }
+  delivered:
+    - "Click-level attribution: tracking_events.click_id is now unique-indexed and travels forward on the outbound redirect (?ubt_click_id=...) so an authenticated postback can match a conversion back to the exact click. Offer-at-click-time was ALREADY captured per click by the prior milestone (trackingEvents.offerId, immutable) - this milestone's conversions table copies that same immutable snapshot forward, so a later Active Offer switch never retroactively changes a historical conversion's attributed Offer (real regression test proves A->click->conversion, switch to B, conversion still reports A)."
+    - "Conversion domain + idempotent postback ingestion: `conversions` table, provider+externalConversionId unique index (duplicate/retry postbacks never double-count revenue), deterministic last-click attribution with an honest UNATTRIBUTED reason (no click id / unknown click id / click never redirected / outside the 30-day attribution window - all separately distinguishable, none silently collapsed to a bare null). POST /api/tracking/postback: timestamped HMAC-SHA256 over the raw body, fails closed with no configured secret, bounded body size, never logs the signature/secret/raw body (SHA-256-truncated reference only)."
+    - "Revenue in integer minor units (never floating point) with explicit ISO-4217 currency, validated fail-closed (negative/malformed/wrong-length rejected, zero allowed as a real free/lead conversion). Multi-currency revenue is reported per-currency, never silently summed into a fake total."
+    - "Economics (Revenue/Cost/Profit/ROI) per project and time window (today/24h/7d/30d/lifetime, UTC-anchored), reusing the pre-existing AI-generation cost ledger (economics.service.ts, unchanged) rather than duplicating it. Known/unknown/zero cost are three distinct, honestly-reported states - ROI is never computed against an unknown denominator (COST_UNKNOWN) and zero real cost never produces Infinity/NaN (UNDEFINED_ZERO_COST is its own explicit status). Platform/account/offer breakdowns report clicks/conversions/revenue only, never a fabricated cost/ROI at a granularity the cost ledger cannot support."
+    - "Decision Engine (src/server/services/decision-engine.service.ts): three conservative, fully-audited policies (ACCOUNT_PERFORMANCE_V1, PRODUCTION_PACING_V1, OFFER_PROPOSAL_V1). Every evaluation - including every NO_ACTION from insufficient data or an active cooldown - writes an append-only `decisions` row (policy, evidence window, metrics snapshot, reason code, confidence, proposed action, previous/new value, execution status). Data-sufficiency gate (default 30 clicks) and a 24h per-target cooldown together prevent acting on noise and prevent flapping. Safety outranks performance by construction: Decision Engine output (account_production_priority) only ever re-orders which already-QUALIFIED account production-plan.service.ts prefers - it cannot make an unready account eligible, and the Qualification Engine itself was not touched."
+    - "Autonomous feedback into the next production cycle - the actual point of this milestone - is real for two of three levers: account priority re-weighting (0.5/1.0/1.5) feeds selectQualifiedAccount's existing tie-break, and PAUSE_PRODUCTION_PLAN automatically disables a plan producing sustained real traffic with zero conversions. The third lever (Offer switching) is PROPOSE-only by deliberate design (see deliberately_deferred) - this matches ADR 0033 sec 11's explicit governance rather than overriding it."
+    - "Runtime: advanceDecisionEngine() reuses the existing single 15s runtime tick (no new scheduler), with its own internal sweep-interval gate (default 30 min) plus an advancing lock; per-project and per-policy try/catch isolation (one project or one policy failing never stops the others - real regression test)."
+    - "Dashboard: extended the existing Project Tracking page (no new route) with a window selector, an Economics card (honest COST_UNKNOWN/UNDEFINED_ZERO_COST language, not a bare number), Platform/Account/Offer breakdown tables, and a Decisions audit card."
+    - "Orchestrator: 5 new read-only, project-scoped capabilities (traffic.getEconomics, traffic.getBreakdown, traffic.listConversions, decision.list, decision.getLatest) registered through the existing capability-registry - no parallel RPC surface."
+    - "Live E2E verification performed against the real deployed process (not just the test suite): real HTTP redirect through /a/[key] with a real click ID appended, a real HMAC-signed postback recorded and attributed against that click, a real duplicate postback correctly rejected as non-counting, a real unauthorized (bad-signature) postback rejected 401, a real unknown tracking key still resolving fail-closed, and traffic-economics.service.ts correctly reporting the resulting revenue with an honest COST_UNKNOWN (no cost_events existed for the synthetic project). All synthetic project/offer/destination/tracking-event/conversion rows were deleted afterward; one permanent-by-design tracking-key row was deliberately left (tracking keys have no delete path by architecture - it is orphaned/inert, resolves fail-closed NO_ROUTE if ever hit again, and was never mixed into any real project's analytics)."
+  deliberately_deferred:
+    - "EXECUTE_OFFER_SWITCH (automatic) - only PROPOSE_OFFER_SWITCH is implemented. ADR 0033 sec 11 explicitly reserves autonomous financial/traffic decisions as future scope; this is a governance match, not a missing feature."
+    - "Automatic Production Plan RESUME - PAUSE is automatic, RESUME is operator-only, unconditionally, regardless of how positive later evidence looks. Re-enabling autonomous publishing is judged too high-blast-radius for this milestone's automation."
+    - "Tracking Campaign / Tracking URL as separate addressable entities (ADR 0033 sec 1's more granular chain) - still explicitly deferred by ADR 0033 itself; the direct Account->Click->Conversion chain already supports this milestone's attribution needs."
+    - "Creative/publication-level attribution - ADR 0029's Account-level baseline still holds; no real platform link mechanism proves which publication caused a click, so none was fabricated."
+    - "External Tracking Provider adapter (Keitaro or equivalent, ADR 0028) - the internal provider is a complete, real baseline (not a stub); the external adapter boundary itself was not built since no real external tracker is in use yet."
+    - "Multi-currency normalization/FX conversion - each currency is reported and compared independently; cross-currency ROI comparison (e.g. the Offer proposal policy) is skipped as insufficient evidence rather than guessed at."
+    - "A full cost ledger - known cost is AI generation spend only (the pre-existing cost_events table, unchanged). Account/proxy/infrastructure/ad-spend costs are not tracked anywhere in this system; every Economics/ROI surface says so explicitly rather than presenting a falsely-complete number."
+  tests: "826 pre-existing + 15 (tracking/attribution/postback/economics) + 10 (Decision Engine) = 851/851 content-os, tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, still 465/476 with the same 11 known pre-existing baseline failures)."
+  cross_review: "Claude built Tracking/Attribution/Postback/Economics directly (security- and financial-correctness-critical); Codex built Decision Engine + Dashboard Intelligence + Orchestrator capabilities as one bounded package on top of Claude's finalized schema/contracts. One independent critical review performed on the Codex package (schema untouched as required, per-policy/per-project fault isolation correct, zero-cost/unknown-cost ROI division-by-zero correctly avoided, Offer proposal verified to never mutate activeOfferId, Intl.NumberFormat verified safe against any well-formed-but-unregistered currency code) - zero defects found, no fix pass was needed."
 
 foundry_is_part_of_ubt_os: false

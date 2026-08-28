@@ -162,12 +162,23 @@ Instagram / TikTok / YouTube / (в перспективе другие плат�
 | Publishing (TikTok, Instagram via browser automation) | PARTIAL | route resolution/approval/idempotency exist; only one confirmed real Instagram E2E publish to date, subsequently hardened after a session-detection false positive |
 | Content pipeline (generation, QC) | PARTIAL, DEPLOYED | `production_batches`/`variant_plans`/`recipes` (generation) unchanged/not re-audited this milestone. **Quality Control is now real**: `content_qc_results` (PASS/FAIL/REVIEW_REQUIRED, 5 rules: required title/body, READY-asset, 24h exact-duplicate, body shape) gates the autonomous Production Plan publish path — content that doesn't PASS is never autonomously published. Not yet applied to the separate Factory/OAuth content lifecycle (content-os `06bbe08`) |
 | Production Plan | DEPLOYED, TESTED, LIVE-VERIFIED | `production_plans` table (project+platform, `enabled`, pacing/retry tunables) + `advanceProductionPlans()` wired into the existing 15s autonomous runtime tick. Selects a live-QUALIFIED, paced AutoSocial account via the existing Qualification Engine, publishes via the canonical `publishing-router.service.ts#publish()`/`retryPublication()` (bounded ≤3 retries, UNCONFIRMED never auto-retried/reassigned), gated by QC. Structured operator-facing blocking reason codes (`NO_ACTIVE_OFFER`, `NO_QUALIFIED_ACCOUNT`, `QC_FAILED`, `QC_REVIEW_REQUIRED`, `PUBLISH_FAILED`, `PUBLISH_UNCONFIRMED`, `ROUTE_UNRESOLVED`, `INVALID_DESTINATION`, `ACCOUNT_UNAVAILABLE`). content-os `c57c9ee`→`06bbe08`. Live-verified: capabilities registered, tick runs error-free, Dashboard renders — zero real Production Plans enabled in production (deliberately, to avoid unintended real autonomous publishing) |
-| Tracking (clicks/conversions/revenue/ROI) | FOUNDATION ONLY, PLANNED beyond that | `tracking_events` captures routing outcome per click (privacy-conservative, no IP) as part of the Router (see above) — this is the honest foundation ADR 0033 §11/§15 calls for, not conversion/revenue/ROI, which remain **PLANNED**, untouched (ADR 0028, 0029) |
-| Analytics beyond platform-native metrics | PARTIAL | `publication_metrics`/`publication_analyses` существуют для platform-native метрик; project-level ROI/analytics отсутствует |
-| Decision Engine / autonomous optimization | PLANNED | явно вне scope (см. "Do Not Start Yet") |
+| Tracking / Attribution / Conversions / Postback (ADR 0028, 0029) | DEPLOYED, TESTED, LIVE-VERIFIED | `click_id` (unique-indexed) travels forward on the redirect (`?ubt_click_id=...`); `conversions` table with idempotent postback ingestion (`POST /api/tracking/postback`, timestamped HMAC, fail-closed without a configured secret); deterministic last-click attribution with an honest UNATTRIBUTED reason (no click id / unknown click id / not redirected / outside the 30-day window); Offer-at-click-time immutability now proven through a real conversion, not just the click row (real regression test: switch Active Offer after a conversion is recorded, conversion still reports the original Offer). Live-verified against the real deployed process: real HTTP redirect with a real click ID, a real signed postback recorded and attributed, a real duplicate rejected as non-counting, a real bad-signature postback rejected 401. content-os `21cfbae` |
+| Economics (Revenue/Cost/Profit/ROI) | DEPLOYED, TESTED | Revenue in integer minor units (never float) with explicit ISO-4217 currency, never silently summed across currencies. Known cost reuses the pre-existing AI-generation cost ledger (`economics.service.ts`, unchanged) — Known/Unknown/Zero cost are three distinct honest states; ROI is `COST_UNKNOWN` (never a number) when cost coverage is incomplete, and `UNDEFINED_ZERO_COST` (never `Infinity`/`NaN`) when real known cost is zero. Platform/account/offer breakdowns report clicks/conversions/revenue only — cost has no such granularity and none was fabricated. **Known cost reflects AI generation spend only — account/proxy/infrastructure/ad-spend costs are not tracked anywhere in this system.** content-os `21cfbae` |
+| Analytics beyond platform-native metrics | PARTIAL, DEPLOYED | `publication_metrics`/`publication_analyses` exist for platform-native metrics (unchanged); project-level Revenue/Cost/Profit/ROI + platform/account/offer breakdowns now exist (see Economics row above) — Dashboard extends the existing Project Tracking page with a window selector (today/24h/7d/30d/lifetime) |
+| Decision Engine / autonomous optimization | PARTIAL, DEPLOYED, LIVE-VERIFIED | Three conservative, fully-audited policies (`ACCOUNT_PERFORMANCE_V1`, `PRODUCTION_PACING_V1`, `OFFER_PROPOSAL_V1`) in `decision-engine.service.ts`, reusing the existing 15s runtime tick (no new scheduler). Every evaluation — including insufficient-data/cooldown `NO_ACTION` — writes an append-only `decisions` audit row. Data-sufficiency gate (30 clicks default) + 24h per-target cooldown prevent acting on noise and prevent flapping. Real feedback into the next production cycle: account priority re-weighting feeds the existing account tie-break, and sustained real zero-conversion traffic auto-pauses a Production Plan. Offer switching is `PROPOSE_OFFER_SWITCH` only — **never automatic**, per ADR 0033 §11's explicit governance; Production Plan **resume is never automatic** either, operator-only by design. Safety still outranks performance by construction — this only re-orders already-QUALIFIED accounts, never bypasses Qualification. content-os `21cfbae` |
 | Core / repository-first track (`ubt_os/`) | REPOSITORY-COMPLETE, PRODUCTION NO-GO | собственная governance; не развёрнут на этом хосте (проверено: нет systemd-сервисов, нет слушающих портов docker-compose стека) |
 
-## Current Milestone
+## Open Investigation (not "Current Milestone" — see Roadmap for what's actually most recent)
+
+Canonical drift correction (2026-08-28): this section used to be titled
+"Current Milestone", which went stale — two further milestones ("Project →
+Content → Publishing → Traffic Foundation", then "Traffic Intelligence →
+Attribution → Conversions → Economics → Analytics → Decision Engine →
+Autonomous Optimization", content-os `21cfbae`) were completed and deployed
+after this investigation without the heading being corrected. The findings
+below are still real and still unresolved — nothing above was blocked on
+them — but this is an open, orthogonal investigation, not "the" current
+milestone. See "Roadmap" above for the actual most-recently-completed work.
 
 **Account Infrastructure: Supplier Import → Persona → Cookies → Session
 Readiness → Session Recovery**
@@ -329,16 +340,30 @@ Readiness → Session Recovery**
    defers both, so this is not a gap against current scope. Platform Link
    Capabilities (§7) exist as a real model with only `PROFILE_WEBSITE`
    populated from evidence; every other mechanism is honestly `UNKNOWN`.
-10. **TRACKING** — PLANNED (ADR 0028, 0029, 0033). Tracking Provider
-    Adapter (Keitaro — optional, не core domain model) и conversion
-    ingestion. Зависимость: Offer & Link Routing (постоянные ссылки и
-    Tracking Campaign/URL должны существовать, чтобы было что трекать).
-11. **CONVERSIONS / POSTBACK** — PLANNED. Зависимость: Tracking.
-12. **ANALYTICS** (project-level ROI, не только platform-native метрики)
-    — PLANNED. Зависимость: Tracking + Conversions.
-13. **DECISION ENGINE / OPTIMIZATION** — PLANNED. Зависимость: Analytics.
-14. **AUTONOMOUS PRODUCTION LOOP** — PLANNED, самый дальний горизонт.
-    Зависимость: всё вышеперечисленное.
+10. **TRACKING / ATTRIBUTION** — COMPLETE for the internal-provider baseline
+    (ADR 0028, 0029). Click identity, Offer-at-click-time immutability, and
+    authenticated idempotent postback ingestion are real, deployed, and
+    live-verified. The external Tracking Provider adapter (Keitaro or
+    equivalent, ADR 0028) itself remains **not started** — the internal
+    provider is a complete real baseline, not a stub, and no real external
+    tracker is in use yet. content-os `21cfbae`.
+11. **CONVERSIONS / POSTBACK** — COMPLETE. Idempotent, authenticated,
+    fail-closed, deterministic last-click attribution with honest
+    unattributed reasons. content-os `21cfbae`.
+12. **ANALYTICS** (project-level Revenue/Cost/Profit/ROI, not just
+    platform-native metrics) — COMPLETE for the scope current evidence
+    supports. Known cost is AI-generation spend only; this is stated
+    explicitly everywhere ROI is surfaced, not hidden. content-os `21cfbae`.
+13. **DECISION ENGINE / OPTIMIZATION** — PARTIAL, DEPLOYED, LIVE-VERIFIED.
+    Three conservative policies, cooldown/data-sufficiency-gated, fully
+    audited. Offer switching is proposal-only by deliberate governance
+    match to ADR 0033 §11 — this is not a gap, it is the ADR's own decision
+    faithfully implemented. content-os `21cfbae`.
+14. **AUTONOMOUS PRODUCTION LOOP** — PARTIAL. Two of three feedback levers
+    are real and automatic (account priority re-weighting, Production Plan
+    auto-pause on sustained zero-conversion traffic); Offer-switch execution
+    and Production Plan resume are intentionally operator-gated, not
+    automated, regardless of future evidence. content-os `21cfbae`.
 
 Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
 сути с исходной гипотезой задачи; единственное существенное уточнение —
@@ -382,33 +407,57 @@ Production deploy подтверждён, safety-контур Session Recovery P
 **Реализовано в рамках milestone "Project → Content → Publishing → Traffic
 Foundation" (content-os `06bbe08`, AutoSocial `2a6e399`) — больше не в этом
 списке:** Traffic Router (публичный `/a/[key]`, live-verified реальным HTTP-
-редиректом), Offer/Active Offer/Fallback Offer как рабочая сущность
-(configured fallback без автоматического ROI-based failover — это
-по-прежнему не реализовано, см. ниже), Production Plan, machine-readable QC
-gate, Platform Link Capabilities как модель (только `PROFILE_WEBSITE` имеет
-реальное определение).
+редиректом), Offer/Active Offer/Fallback Offer как рабочая сущность,
+Production Plan, machine-readable QC gate, Platform Link Capabilities как
+модель (только `PROFILE_WEBSITE` имеет реальное определение).
 
-- Автоматическое (ROI-based) переключение Active Offer → Fallback Offer —
-  configured fallback теперь существует и работает (fail-closed resolution
-  order), но именно *автономное решение о переключении на основании
-  метрик* — нет, зависит от Tracking + Analytics + Decision Engine.
+**Реализовано в рамках milestone "Traffic Intelligence → Attribution →
+Conversions → Economics → Analytics → Decision Engine → Autonomous
+Optimization" (content-os `21cfbae`) — больше не в этом списке:** click-level
+attribution, authenticated idempotent conversion/postback ingestion,
+Revenue/Cost/Profit/ROI economics per project+window, platform/account/offer
+breakdowns, a conservative audited Decision Engine with real feedback into
+the next production cycle (account priority weighting, auto-pause on
+sustained zero-conversion traffic).
+
+- Автоматическое (`EXECUTE_OFFER_SWITCH`) переключение Active Offer →
+  Fallback Offer на основании ROI — Decision Engine теперь реально
+  вычисляет предложение (`PROPOSE_OFFER_SWITCH`) и пишет его в audit trail,
+  но **никогда не исполняет его автоматически** — это осознанное соответствие
+  ADR 0033 §11 (autonomous financial decisions остаются вне scope), а не
+  недоделанная функция.
+- Автоматический RESUME приостановленного Production Plan — `PAUSE` теперь
+  реально автоматический (sustained zero-conversion traffic), `RESUME`
+  остаётся исключительно operator-only, независимо от того, насколько
+  позитивны новые данные.
 - Internal Tracker / Tracking Provider (Keitaro или эквивалент) как
-  provider позади адаптера — сам internal router уже есть; внешний
-  provider-адаптер (ADR 0028) не начат.
+  provider позади адаптера — внутренний provider (click→conversion→revenue,
+  полностью реальный, не заглушка) теперь готов; внешний provider-адаптер
+  (ADR 0028) для реального стороннего трекера не начат — на хосте нет ни
+  одного подключённого внешнего трекера.
 - Tracking Campaign / Tracking URL как отдельные адресуемые сущности между
   Offer и Platform (ADR 0033 §1, более гранулярная версия схемы) — не
-  начато, ADR 0033 сам явно откладывает это.
+  начато, ADR 0033 сам явно откладывает это; прямая цепочка
+  Account→Click→Conversion уже покрывает текущие потребности attribution.
+- Creative/publication-level attribution — ADR 0029 baseline (Account-level)
+  остаётся в силе; ни один реальный link-механизм пока не доказывает
+  привязку клика к конкретной публикации.
+- Multi-currency normalization/FX conversion — каждая валюта репортится и
+  сравнивается независимо; сравнение ROI между валютами (например, для
+  Offer proposal policy) пропускается как insufficient evidence, а не
+  оценивается приблизительно.
 - Реализация Platform Link Capabilities detection ЗА ПРЕДЕЛАМИ
   `PROFILE_WEBSITE` (включая TikTok Destination Link availability check) —
   не начато; `DESTINATION_LINK`/`VIDEO_LINK`/`COMMENT_ANCHOR`/
   `BUSINESS_PAGE` остаются честно `UNKNOWN`.
 - Автоматическое редактирование Profile Website — не реализуется (ADR
   0033 §9).
-- Полная conversion analytics / project-level ROI — зависит от Tracking.
-- Autonomous optimization / Decision Engine — зависит от Analytics (ADR
-  0033 §11).
+- Полный cost ledger — known cost = только AI generation spend
+  (`cost_events`, без изменений). Account/proxy/infrastructure/ad-spend
+  costs нигде не отслеживаются — каждая Economics/ROI-поверхность заявляет
+  об этом явно.
 - Масштабирование аккаунтов (batch onboarding N аккаунтов) — зависит от
-  Account Infrastructure being fully closed (см. Current Milestone).
+  Account Infrastructure being fully closed (см. "Open investigation" ниже).
 - Слияние/перенос Core-контура (`ubt_os/`) в production — отдельное
   owner-решение, не подразумевается этим checkpoint.
 - Любой обход Instagram/TikTok security или anti-automation механизмов —
@@ -481,8 +530,13 @@ UBT-OS → Tracking Provider Adapter → Keitaro (или другой прова
 ```
 
 Дальний horizon поверх этого слоя — Analytics/Optimization Loop
-(WINNERS/LOSERS, ADR 0033 §11): архитектура зарезервирована, автономные
-решения не реализуются.
+(WINNERS/LOSERS, ADR 0033 §11): **частично реализовано** (content-os
+`21cfbae`, 2026-08-28) — `decision-engine.service.ts` реально выявляет
+WINNERS/LOSERS по конверсии (`ACCOUNT_PERFORMANCE_V1`) и по устойчивому
+нулевому conversion rate (`PRODUCTION_PACING_V1`), с data-sufficiency gate и
+cooldown против flapping. Offer-переключение остаётся `PROPOSE`-only
+(`OFFER_PROPOSAL_V1`) — автономное исполнение финансового решения
+по-прежнему не реализуется, именно как зарезервировано этим ADR.
 
 ## Repository Map
 
