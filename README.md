@@ -390,6 +390,20 @@ Readiness → Session Recovery**
     why?", and cross-service resilience/restart/scale test coverage
     (20-project synthetic load, no evidenced regression). See "Roadmap V2"
     below for what's next now that this closes the original linear roadmap.
+16. **FULL BUSINESS ECONOMICS** — PARTIAL, DEPLOYED, LIVE-VERIFIED
+    (content-os `1bb1fe0`, 2026-08-28). Evolves the existing cost ledger
+    (previously AI-generation-spend-only) into a canonical Cost Ledger
+    spanning every real cost category, with explicit shared-cost
+    allocation, bounded restart-safe recurring costs, scoped HARD/SOFT
+    budgets, an honest FX boundary, full-ledger Project P&L, Unit
+    Economics, Account economics, and Portfolio economics with a
+    deterministic (never LLM-classified) economic-state model. Complete
+    for the architecture; real cost-data adoption across Projects remains
+    an operator task. A focused financial-security review found and fixed
+    two real unbounded-text-field gaps, and separately flagged (without
+    fixing, as out of scope) a pre-existing, codebase-wide Orchestrator
+    capability project-scope characteristic that now also applies to
+    financial data — see "Roadmap V2" below.
 
 Эта последовательность подтверждена аудитом кода 2026-08-26 и совпадает по
 сути с исходной гипотезой задачи; единственное существенное уточнение —
@@ -429,10 +443,18 @@ machine-readable form kept in sync with this section.
    a platform/account-inventory fact, not something more of our own code
    can fix. ADR 0029's Account-level baseline remains the honest ceiling
    until that changes.
-5. **Economics Coverage** — PLANNED. Known cost is AI generation spend
-   only; account/proxy/infrastructure/ad-spend cost tracking does not
-   exist anywhere in this system — real future work, not blocked by
-   anything external, just not started.
+5. **Economics Coverage** — PARTIAL, DEPLOYED, LIVE-VERIFIED (content-os
+   `1bb1fe0`, 2026-08-28). COMPLETE for the architecture: a canonical Cost
+   Ledger spans every category (AI generation, account, proxy,
+   infrastructure, ad spend, external services, manual entries), with
+   explicit allocation for shared costs (unallocated remainder never
+   force-attributed), bounded restart-safe recurring costs, scoped
+   HARD/SOFT budgets, an honest FX boundary (manual snapshots only — no
+   live feed), full-ledger Project P&L, Unit Economics, Account economics,
+   and Portfolio economics with a deterministic economic-state model
+   (never LLM-classified). PARTIAL because real operator-entered cost data
+   is still sparse across Projects — an adoption gap, not an architecture
+   gap. See "Full Business Economics" below.
 6. **External Tracking Providers** — PLANNED. ADR 0028's Tracking Provider
    Adapter (Keitaro or equivalent) behind the existing internal-provider
    boundary — the internal provider itself is complete and real, not a
@@ -453,6 +475,19 @@ machine-readable form kept in sync with this section.
    real evidence shows a need — do not add policies speculatively.
    Autonomous execution of financial decisions (Offer switch) remains
    DEFERRED_BY_GOVERNANCE (see Factory Autonomy above).
+10. **Orchestrator Capability Project-Scope Hardening** — PLANNED, found
+    during the Full Business Economics milestone's financial-security
+    review (content-os `1bb1fe0`). `invokeCapability()`'s project-scope
+    check only requires SOME `projectId` be present when the caller's
+    session context is itself unscoped — it does not cross-verify a
+    caller's session-bound project against an explicit `projectId`
+    argument in the call. This is not new to this milestone (every prior
+    capability across every previous milestone shares the identical
+    pattern) but now also applies to financial data, which raises its
+    real-world stakes. Deliberately NOT fixed inconsistently for only one
+    domain — a real fix would touch the shared `capability-registry.ts`
+    contract or every capability file, which is a separate, deliberately-
+    scoped hardening milestone, not a Full Business Economics deliverable.
 
 ## Next
 

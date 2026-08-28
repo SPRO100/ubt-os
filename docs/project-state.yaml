@@ -3,7 +3,7 @@
 # agent sessions on a small set of facts that are easy to state wrong from
 # memory. Keep it minimal; do not turn this into a second roadmap.
 
-architecture_version: "2026-08-28-checkpoint-3"
+architecture_version: "2026-08-28-checkpoint-4"
 last_verified: "2026-08-28"
 
 tracks:
@@ -139,7 +139,7 @@ repositories:
     last_verified_commit: "829db3ca46d42ec818215b24aa3a4051a850692d"
   - name: SPRO100/content-os
     local_path: /opt/content-os
-    last_verified_commit: "e4ef10c35880f6dc1b2acd61f8d955a7fd5b8196"
+    last_verified_commit: "1bb1fe01b476adbf5d6005e5d55ceb5b846e4c15"
   - name: SPRO100/AutoSocial
     local_path: /opt/autosocial
     upstream: Katzca/AutoSocial
@@ -162,6 +162,7 @@ completed_milestones:
 partial_milestones:
   - OFFER_LINK_ROUTING # core chain (Account -> Permanent Tracking Key -> Project -> Active/Fallback Offer -> Destination) done and live-verified; ADR 0033's extended Tracking Campaign/Tracking URL layer and non-PROFILE_WEBSITE capability detection remain PLANNED
   - AUTONOMOUS_PRODUCTION_LOOP # the FULL closed loop is now real: Strategy -> autonomous content generation (Content Supply) -> QC -> publish -> traffic/economics -> Decision Engine -> account priority/plan pause feedback into the NEXT cycle - live E2E verified 2026-08-28. Offer-switch EXECUTION and Plan RESUME remain permanently operator-only by deliberate governance (ADR 0033 sec 11), not gaps - see milestone_2026_08_28_full_autonomous_project_factory below
+  - FULL_BUSINESS_ECONOMICS # canonical cost ledger/taxonomy/allocation/budget/FX/P&L/unit economics/portfolio economics architecture is COMPLETE and live-verified; real operator cost-data adoption across Projects is still sparse (an adoption gap, not an architecture gap) - see milestone_2026_08_28_full_business_economics below
 
 planned_milestones: []
 # See roadmap_v2 below for the categorized next frontier now that the
@@ -196,8 +197,24 @@ roadmap_v2:
     status: BLOCKED_BY_EXTERNAL_EVIDENCE
     note: "Creative/publication-level attribution requires a real platform link mechanism beyond PROFILE_WEBSITE (e.g. TikTok Destination Link). No real linked account currently has a non-PROFILE_WEBSITE mechanism AVAILABLE - this is a platform/account-inventory fact, not something more of our own code can fix. ADR 0029's Account-level baseline remains the honest ceiling until that changes."
   economics_coverage:
-    status: PLANNED
-    note: "Known cost is AI generation spend only (cost_events, unchanged). Account/proxy/infrastructure/ad-spend cost tracking does not exist anywhere in this system - real future work, not blocked by anything external, just not started."
+    status: PARTIAL
+    note: >
+      COMPLETE for the cost taxonomy/ledger/budget/P&L/portfolio
+      architecture (content-os 1bb1fe0): one canonical cost_events ledger
+      now spans AI_GENERATION/ACCOUNT/PROXY/INFRASTRUCTURE/AD_SPEND/
+      TRACKING_PROVIDER/EXTERNAL_SERVICE/MANUAL_OPERATIONAL/OTHER, with
+      explicit allocation (DIRECT/FIXED_AMOUNT/PERCENTAGE), bounded
+      restart-safe recurring costs, scoped HARD/SOFT budgets, an honest FX
+      provider boundary (manual snapshots only - no live external feed),
+      full-ledger Project P&L, Unit Economics, Account economics, and
+      Portfolio economics with a deterministic economic-state model.
+      PARTIAL because real operator-entered cost data is still sparse in
+      production (the architecture is real and live-verified end to end,
+      but most Projects have not yet had their account/proxy/
+      infrastructure/ad-spend costs manually recorded) - this is an
+      adoption gap, not an architecture gap. Revenue adjustments (refund/
+      chargeback/reversal) were deliberately not built - no evidenced real
+      workflow requires them yet (left extensible, not overbuilt).
   external_tracking_providers:
     status: PLANNED
     note: "ADR 0028's Tracking Provider Adapter (Keitaro or equivalent) behind the existing internal-provider boundary - the internal provider itself is complete and real, not a stub; the external adapter is simply not built because no real external tracker is in use yet."
@@ -210,6 +227,19 @@ roadmap_v2:
   advanced_optimization:
     status: PARTIAL
     note: "Three conservative, cooldown-gated Decision Engine policies exist (ACCOUNT_PERFORMANCE_V1, PRODUCTION_PACING_V1, OFFER_PROPOSAL_V1). Additional policies are PLANNED only if real evidence shows a need - do not add policies speculatively. Autonomous execution of financial decisions (Offer switch) remains DEFERRED_BY_GOVERNANCE, see factory_autonomy above."
+  orchestrator_capability_scope_hardening:
+    status: PLANNED
+    note: >
+      Found during the Full Business Economics milestone's financial-
+      security review (content-os 1bb1fe0). invokeCapability() only
+      requires SOME projectId be present when the caller's session context
+      is itself unscoped - it does not cross-verify a caller's session-
+      bound project against an explicit projectId argument in the call.
+      Pre-existing across every prior milestone's capabilities, not new -
+      now also applies to financial data. Deliberately not fixed
+      inconsistently for one domain; a real fix touches the shared
+      capability-registry.ts contract or every capability file - a
+      separate, deliberately-scoped hardening milestone.
 
 milestone_2026_08_28_project_content_publishing_traffic:
   name: "Project -> Content -> Publishing -> Traffic Foundation"
@@ -294,5 +324,46 @@ milestone_2026_08_28_full_autonomous_project_factory:
     - "Query-count/DB-call instrumentation for the scale test - would require invasive production-code changes outside a test-only package's scope; wall-clock timing was used instead."
   tests: "892/892 content-os (826 baseline + 15 Traffic Intelligence + 10 Decision Engine + 10 Factory/Strategy/Budget/Content-Supply + 6 Fleet/Capacity + 9 Learning + 9 Loop-State + 7 Resilience/Multi-project/Scale), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
   cross_review: "Claude built Strategy/Budget/Content-Supply/QC-unification directly (the real gap-closing bridge, financial guardrail-critical); Codex built four bounded packages on top of Claude's finalized contracts, two rounds of genuine parallelism (Fleet+Capacity parallel with Learning+Feedback; Dashboard+Orchestrator parallel with Resilience+Scale). One independent critical review per package - zero defects found across all four, no fix pass needed in any of them."
+
+milestone_2026_08_28_full_business_economics:
+  name: "Full Business Economics: Cost Ledger -> Budgeting -> Unit Economics -> Project P&L -> Portfolio Analytics -> Economic Decision Inputs"
+  status: "COMPLETE for the architecture (schema/services/Dashboard/Orchestrator/security review), live-verified end to end; real cost-data ADOPTION across Projects remains an operator task, not an engineering gap"
+  deployed_commits: { content-os: "1bb1fe01b476adbf5d6005e5d55ceb5b846e4c15" }
+  execution_note: >
+    Codex hit a provider-side usage-limit stall partway through the first
+    parallel round (Cost Sources + Financial Resilience) and again on the
+    planned second round before it could even start. Per this milestone's
+    own failure-isolation rule ("a failed Codex worker does NOT
+    automatically fail the milestone... Claude may finish the bounded
+    package directly if practical"), the two stalled-but-substantially-
+    complete Round 1 packages were recovered (reviewed, two small type
+    errors fixed, independently verified, committed on the worker's
+    behalf rather than discarded); the remaining packages (Unit Economics,
+    Account/Portfolio Economics, Economic Data Quality, Decision Engine
+    integration, Dashboard, Orchestrator capabilities) were implemented
+    directly by Claude rather than waiting on/retrying a stalled provider.
+  delivered:
+    - "Canonical Cost Ledger: cost_events evolved (not replaced) to carry every cost category (AI_GENERATION/ACCOUNT/PROXY/INFRASTRUCTURE/AD_SPEND/TRACKING_PROVIDER/EXTERNAL_SERVICE/MANUAL_OPERATIONAL/OTHER), a canonical integer-minor-unit amountMinorUnits field alongside the untouched legacy float amount (existing AI-generation cost history preserved exactly, never rewritten), source/occurredAt/externalCostId for idempotent future-provider ingestion, and a nullable projectId for genuinely shared/unallocated costs."
+    - "Cost allocation: cost_allocations (FIXED_AMOUNT/PERCENTAGE) for the SHARED case; any remainder after partial allocation is honestly reported as portfolio-level unallocated operating cost, never force-attributed or divided equally."
+    - "Recurring costs: recurring_cost_definitions with a bounded (not cron), restart-safe materialization mechanism - a deterministic per-period externalCostId makes a doubled tick or a service restart never duplicate a period's cost, reusing the same idempotent-ingestion mechanism intended for future automatic cost providers."
+    - "Category-specific recording surfaces (cost-sources.service.ts) - account/proxy/infrastructure/external-service/ad-spend, each a thin validated wrapper, proxy costs structurally unable to accept a credential-shaped field via a strict zod schema."
+    - "Scoped budgets (project_budgets gains scope: TOTAL_PROJECT/AI_GENERATION/AD_SPEND/OPERATING, default AI_GENERATION - the exact pre-existing behavior, fully backward compatible) and HARD/SOFT enforcement (deterministic on a stored flag, never an LLM judgment call). New WITHIN_BUDGET/NEAR_LIMIT/EXHAUSTED/UNKNOWN/NOT_CONFIGURED state."
+    - "FX provider boundary (fx.service.ts): no real external feed exists anywhere in this system - rates are operator-attested manual snapshots, each timestamped so historical normalization uses the rate true AT THE TIME, never today's rate; resolves the mathematical inverse of the reverse pair when only that direction was recorded (found via a real test failure, not hypothetical). NOT_CONFIGURED/STALE never invents a number, and nothing in economics depends on FX availability to function."
+    - "Project P&L (traffic-economics.service.ts#getProjectEconomics, evolved in place): now spans the full cost ledger, not just AI generation - every existing consumer (Dashboard, Decision Engine's OFFER_PROPOSAL_V1) automatically sees richer economics with zero changes on their part. Added a byCategory breakdown."
+    - "Unit Economics (unit-economics.service.ts): cost per content item/ready item/publication/click/conversion, revenue and profit per conversion - each exposed ONLY when numerator and denominator are both real, never Infinity/NaN/a fabricated denominator. Account economics attributes direct cost only via an explicit, evidence-based metadata match recorded at cost-entry time - an account with no matching cost shows unknown profit, never a fabricated positive number. Platform/Offer economics remain revenue-only by design - no real allocation mechanism ties a cost to either."
+    - "Portfolio Economics + Economic Data Quality (portfolio-economics.service.ts): a deterministic (never LLM-classified) economic state per Project (BUDGET_EXHAUSTED > COST_COVERAGE_INCOMPLETE > ROI_NEGATIVE > BUDGET_NEAR_LIMIT > ROI_UNKNOWN > CURRENCY_NORMALIZATION_INCOMPLETE > HEALTHY precedence, full flag list preserved). ROI ranking excludes any Project with incomplete cost coverage rather than presenting economically incomparable Projects side by side."
+    - "Decision Engine economic safety: OFFER_PROPOSAL_V1 now also requires the whole Project's cost coverage to be COMPLETE, not just the compared currency's own ROI to be calculable - a real unknown-cost event elsewhere in the Project makes the proposal conservative even when the specific comparison would otherwise look confident."
+    - "Dashboard: Project Tracking page gained an economic-state badge, Cost-by-category, Budget, and Unit-Economics cards; the Projects list gained a Portfolio Economics card (known revenue/cost, unallocated cost, ROI ranking restricted to comparable Projects, per-project economic state) - no new routes, no second finance application."
+    - "Orchestrator: 13 new capabilities (capabilities/economics.ts) for P&L, unit/account/platform/offer economics, data quality, cost listing, budget get/list/set, portfolio, and FX get/record - all read/write real structured state; portfolio and FX are the first genuinely non-project-scoped capabilities in this domain, following the existing autosocial.ts/experiments.ts precedent."
+    - "Financial security review: found and fixed two real gaps - several text fields (description/externalCostId/provider on the core ledger; proxyPoolReference/resourceReference/vendorName/network/campaignReference/platform/externalAccountId on the category helpers) had no length bound, stored in an otherwise-unbounded metadata JSON blob; bounded to 200-2000 chars matching existing conventions. Also identified (but did NOT fix, as out of this milestone's bounded scope) a pre-existing, codebase-wide characteristic: invokeCapability()'s project-scope check only requires SOME projectId be present when the caller's own session context is unscoped - it does not cross-verify a caller's session-bound project against an explicit projectId argument. This is not new to this milestone (every prior capability across every previous milestone has the identical pattern) but now also applies to financial data - flagged here for explicit operator attention rather than silently patched inconsistently for only one domain."
+    - "Live E2E verified against the real deployed production database (synthetic project cleaned up afterward): a real ad-spend cost recorded and a byte-identical duplicate correctly rejected (no double-count); an AD_SPEND-scoped HARD budget correctly reached EXHAUSTED/blocked at exactly the true spend; a real conversion (revenue) and mixed USD/EUR costs correctly reported as two independent currency entries, never summed; a real unknown-basis cost correctly kept the Project's costCoverage INCOMPLETE (never silently became zero); the computed economic state correctly showed BUDGET_EXHAUSTED as primary with COST_COVERAGE_INCOMPLETE/ROI_NEGATIVE/CURRENCY_NORMALIZATION_INCOMPLETE all also present; a Decision Engine sweep against the same Project honestly returned NO_ACTION/INSUFFICIENT (too little click volume) rather than fabricating a decision."
+  deliberately_deferred:
+    - "Revenue adjustments (refund/chargeback/reversal/commission correction) - no evidenced real workflow requires them yet; left extensible (append-only design already fits) rather than overbuilt speculatively."
+    - "Automatic FX rate ingestion from a real external provider - the boundary/schema exists; only manual snapshot entry was built, since no real FX source is configured anywhere in this system."
+    - "A dedicated Dashboard cost-entry FORM UI - the Orchestrator capability layer (cost.recordAccount/recordProxy/recordInfrastructure/recordExternalService/recordAdSpend, all MUTATING and callable today) is real and complete; a presentational form on top of it was not built this pass, per 'do not create a separate finance application' and to keep the milestone bounded."
+    - "Query-count/DB-call instrumentation for the scale test - would require invasive production-code changes outside a test-only package's scope; wall-clock timing (18-project portfolio sequence completed in 79ms) was used instead, with no evidenced N+1/scaling regression."
+    - "Fixing the pre-existing, codebase-wide capability project-scope cross-verification gap described above - a separate, deliberately-scoped hardening milestone touching the shared capability-registry.ts contract or every capability file, not a Full Business Economics deliverable."
+  tests: "950/950 content-os (892 baseline + 20 cost-ledger + 8 cost-sources + 11 financial-resilience + 11 unit/portfolio-economics + 1 decision-engine economic-safety + 7 economics-capabilities), tsc clean, build clean. AutoSocial untouched this milestone (2a6e399, unchanged baseline)."
+  cross_review: "Claude built the canonical cost ledger/taxonomy/allocation/recurring/budget-scoping/FX/P&L schema and services directly (financial-architecture-critical, per this milestone's own Claude-ownership section); Codex's two Round 1 packages (Cost Sources, Financial Resilience) were recovered from a provider usage-limit stall and independently reviewed/verified before being committed; the remaining packages (Unit/Account/Portfolio Economics, Decision Engine integration, Dashboard, Orchestrator) were implemented directly by Claude after Codex became unavailable for the remainder of the session. One production DB backup taken before the final deploy restart (data/content-os.db.pre-economics-deploy-*, both cost_events/project_budgets tables were empty at every migration point - zero real financial data risk at any step)."
 
 foundry_is_part_of_ubt_os: false
