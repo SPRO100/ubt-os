@@ -54,7 +54,7 @@ jobs:
 
     steps:
       - name: Check out the accepted C1 implementation
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: 8af6a8a3dec589b66f843bdecb2fada400e84dfc
           persist-credentials: false
