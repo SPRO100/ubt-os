@@ -2,13 +2,39 @@
 
 **Русский** | [English](README.en.md)
 
+[Архитектура](#core-architecture) · [Состояние проекта](#current-production-state) · [Roadmap](#roadmap) · [ADR](#architecture-decisions)
+
 ## Mission
 
 UBT-OS — целевая система: единый operating system / control plane для
 управления трафиковыми проектами. Оператор управляет **проектом**, а не
 вручную отдельными аккаунтами и публикациями.
 
-Производственная цепочка верхнего уровня:
+### Dashboard V4 — пример интерфейса
+
+![UBT-OS Dashboard V4: оркестратор, рекомендации, решения и алерты на демонстрационных данных](docs/completion/evidence/dashboard-v4-today-redesign/desktop-1536x960.png)
+
+*Превью репозиторного Core: скриншот интерфейса с тестовыми данными, не реальные показатели и не подтверждение production-развёртывания. [Подробности скриншота](docs/completion/evidence/dashboard-v4-today-redesign/README.md).*
+
+### Производственный цикл
+
+```mermaid
+flowchart LR
+  P["Проект<br/>Стратегия"]:::primary
+  A["План производства<br/>Аккаунты"]:::process
+  C["Контент<br/>Контроль качества"]:::process
+  T["Публикация<br/>Трекинг"]:::process
+  D["Аналитика<br/>Решения и оптимизация"]:::evidence
+  P --> A --> C --> T --> D
+  D -.->|Следующий цикл| P
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
+<details>
+<summary>Текстовая схема цикла</summary>
 
 ```
 PROJECT
@@ -23,6 +49,8 @@ PROJECT
   → DECISIONS / OPTIMIZATION
   → следующий производственный цикл
 ```
+
+</details>
 
 Ниже — не декларация готовности. Каждый блок этой цепочки отдельно
 оценён по факту (код, тесты, git state, production-архитектура) в разделе
@@ -73,6 +101,34 @@ Offer, tracking links, attribution, Keitaro-as-optional — см. ADR 0016,
 
 ## Core Architecture
 
+```mermaid
+flowchart TB
+  U["UBT-OS<br/>Архитектура / roadmap / ADR"]:::primary
+  subgraph PROD["Production Stack — развёрнутые сервисы"]
+    direction TB
+    C["CONTENT-OS<br/>Управление проектом"]:::process
+    A["AutoSocial<br/>Исполнение и публикация"]:::process
+    P["Persona Studio<br/>Профили и сессии"]:::process
+    S["Платформы публикации"]:::evidence
+    C --> A --> P --> S
+  end
+  subgraph CORE["Отдельный контур Core / repository-first"]
+    direction TB
+    K["ubt_os/ — Python Core<br/>Репозиторная реализация"]:::process
+    N["Production: NO-GO<br/>Runtime-доказательства не закрыты"]:::caution
+    K --> N
+  end
+  U --> C
+  U -.-> K
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
+<details>
+<summary>Текстовая схема и пути компонентов</summary>
+
 ```
 UBT-OS (этот репозиторий)
   — верхнеуровневая архитектура, roadmap, ADR, project state
@@ -91,6 +147,8 @@ Persona Studio  (/opt/persona-studio → SPRO100/persona-studio,
       ↓
 Instagram / TikTok / YouTube / (в перспективе другие платформы)
 ```
+
+</details>
 
 Подробная component-level архитектура — см.
 `docs/github-checkpoint-2026-08-26-content-autosocial-persona.md` (точечный
@@ -786,9 +844,29 @@ fail-closed: недоказанная доступность не означае
 
 См. ADR 0028, ADR 0029, **ADR 0033**. Baseline для bio-трафика:
 
+```mermaid
+flowchart LR
+  P["Проект"]:::primary
+  A["Платформа<br/>Аккаунт"]:::process
+  L["Tracking Link"]:::process
+  C["Клик"]:::process
+  V["Конверсия"]:::process
+  R["Выручка<br/>ROI при наличии данных"]:::evidence
+  P --> A --> L --> C --> V --> R
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
+<details>
+<summary>Текстовая схема attribution baseline</summary>
+
 ```
 Project → Platform → Account → Tracking Link → Click → Conversion → Revenue → ROI
 ```
+
+</details>
 
 Отдельно, всегда где доступно от платформы:
 
