@@ -19,7 +19,7 @@ UBT-OS — целевая система: единый operating system / contro
 ### Производственный цикл
 
 ```mermaid
-flowchart LR
+flowchart TB
   P["Проект<br/>Стратегия"]:::primary
   A["План производства<br/>Аккаунты"]:::process
   C["Контент<br/>Контроль качества"]:::process
@@ -845,7 +845,7 @@ fail-closed: недоказанная доступность не означае
 См. ADR 0028, ADR 0029, **ADR 0033**. Baseline для bio-трафика:
 
 ```mermaid
-flowchart LR
+flowchart TB
   P["Проект"]:::primary
   A["Платформа<br/>Аккаунт"]:::process
   L["Tracking Link"]:::process
