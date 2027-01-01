@@ -1,5 +1,7 @@
 # UBT-OS
 
+**Русский** | [English](README.en.md)
+
 ## Mission
 
 UBT-OS — целевая система: единый operating system / control plane для
