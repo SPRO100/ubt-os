@@ -2,15 +2,41 @@
 
 [Русский](README.md) | **English**
 
+[Architecture](#system-overview-two-independent-tracks) · [Capabilities](#capabilities-and-documented-progress) · [Roadmap](#roadmap) · [ADRs](#architecture-decisions-and-technical-references)
+
 UBT-OS is a project-centered operating system and control plane for AI-assisted content production, publishing, traffic attribution, and business analytics. It brings the production lifecycle into one coordinated system instead of requiring an operator to manage individual accounts, posts, and tools separately.
 
 The project is maintained by [SPRO100](https://github.com/SPRO100), with Claude Code used extensively as a development partner. The collaboration can be seen in the repository's [pull request history](https://github.com/SPRO100/ubt-os/pulls?q=is%3Apr) (for example, [PR #194](https://github.com/SPRO100/ubt-os/pull/194)).
 
 > This English overview summarizes the documented architecture and engineering checkpoints. The [complete Russian engineering README](README.md), [project state](docs/project-state.yaml), and architecture decision records remain the detailed references. Reported tests and live verification refer to documented checkpoints, not a new verification run.
 
+## Dashboard preview
+
+![UBT-OS Dashboard V4: orchestrator, recommendations, decisions and alerts with seeded test data](docs/completion/evidence/dashboard-v4-today-redesign/desktop-1536x960.png)
+
+*Repository Core interface preview (Russian locale) using seeded test-only data, not live business metrics or deployment evidence. [Screenshot context](docs/completion/evidence/dashboard-v4-today-redesign/README.md).*
+
 ## Mission
 
 Manage a project as a complete production cycle, from strategy to measured outcomes and the next decision:
+
+```mermaid
+flowchart TB
+  P["Project<br/>Strategy"]:::primary
+  A["Production plan<br/>Accounts"]:::process
+  C["Content<br/>Quality control"]:::process
+  T["Publishing<br/>Tracking"]:::process
+  D["Analytics<br/>Decisions and optimization"]:::evidence
+  P --> A --> C --> T --> D
+  D -.->|Next cycle| P
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
+<details>
+<summary>Text version of the production cycle</summary>
 
 ```
 PROJECT
@@ -26,6 +52,8 @@ PROJECT
   → NEXT PRODUCTION CYCLE
 ```
 
+</details>
+
 A project is the primary business entity. Its strategy, content, accounts, publications, economics, and decisions belong to that project. Offers can change without requiring the account infrastructure to be rebuilt.
 
 UBT-OS is designed around explicit boundaries, reusable components, human oversight, and evidence-based status reporting. Foundry is a separate project and is not part of UBT-OS (see [ADR 0031](docs/adr/0031-foundry-exclusion.md)).
@@ -33,6 +61,31 @@ UBT-OS is designed around explicit boundaries, reusable components, human oversi
 ## System overview: two independent tracks
 
 The repository documents two tracks that must not be confused.
+
+```mermaid
+flowchart TB
+  U["UBT-OS<br/>Architecture / roadmap / ADR"]:::primary
+  subgraph PROD["Production Stack — deployed services"]
+    direction TB
+    C["CONTENT-OS<br/>Operator control plane"]:::process
+    A["AutoSocial<br/>Execution plane"]:::process
+    P["Persona Studio<br/>Profiles and sessions"]:::process
+    S["Publishing platforms"]:::evidence
+    C --> A --> P --> S
+  end
+  subgraph CORE["Independent Core / repository-first track"]
+    direction TB
+    K["ubt_os/ — Python Core<br/>Repository implementation"]:::process
+    N["Production: NO-GO<br/>Runtime evidence pending"]:::caution
+    K --> N
+  end
+  U --> C
+  U -.-> K
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
 
 ### 1. Production Stack
 
@@ -45,6 +98,9 @@ The related CONTENT-OS, AutoSocial, and Persona Studio services have been deploy
 | [AutoSocial](https://github.com/SPRO100/AutoSocial) | Execution boundary for accounts, session verification, and publishing |
 | [Persona Studio](https://github.com/SPRO100/persona-studio) | Browser profile and session runtime used by the execution layer; forked from the upstream project |
 
+<details>
+<summary>Text version of the component diagram</summary>
+
 ```
 UBT-OS — architecture and project state
    ↓
@@ -56,6 +112,8 @@ Persona Studio — profile/session runtime
    ↓
 Supported publishing platforms
 ```
+
+</details>
 
 CONTENT-OS uses Next.js with SQLite/Drizzle; the execution service uses Node.js; Persona Studio uses Python. The components communicate through defined integration boundaries rather than duplicating ownership of the same operations. See the [component architecture checkpoint](docs/github-checkpoint-2026-08-26-content-autosocial-persona.md).
 
@@ -93,6 +151,20 @@ Read the [detailed production-state table](README.md#current-production-state), 
 
 The media layer coordinates reusable services through a durable job lifecycle: script, storyboard, asset acquisition/generation, narration, subtitles, composition, rendering, and quality control.
 
+```mermaid
+flowchart TB
+  S["Script<br/>Storyboard"]:::primary
+  A["Asset acquisition<br/>and generation"]:::process
+  T["Narration<br/>Subtitles"]:::process
+  R["Composition<br/>Rendering"]:::process
+  Q["Technical QC"]:::evidence
+  S --> A --> T --> R --> Q
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
 The documented Media Factory implements five recipe paths:
 
 - `SIMPLE_SHORT` — short-form content with generated visuals and audio.
@@ -114,9 +186,29 @@ Project → Offer → Tracking Campaign → Tracking URL → Platform → Accoun
 
 The deployed internal tracking baseline supports a narrower, evidenced path:
 
+```mermaid
+flowchart TB
+  P["Project"]:::primary
+  A["Platform<br/>Account"]:::process
+  L["Tracking link"]:::process
+  C["Click"]:::process
+  V["Conversion"]:::process
+  R["Revenue"]:::evidence
+  P --> A --> L --> C --> V --> R
+  classDef primary fill:#4338CA,stroke:#312E81,color:#FFFFFF,stroke-width:2px;
+  classDef process fill:#E0E7FF,stroke:#6366F1,color:#1E1B4B;
+  classDef evidence fill:#CCFBF1,stroke:#0D9488,color:#134E4A;
+  classDef caution fill:#FFF7ED,stroke:#EA580C,color:#7C2D12;
+```
+
+<details>
+<summary>Text version of the attribution baseline</summary>
+
 ```
 Project → Platform → Account → Tracking Link → Click → Conversion → Revenue
 ```
+
+</details>
 
 Creative/publication-level attribution is only claimed when supported by real platform evidence. Platform-native engagement metrics are tracked independently from conversion attribution.
 
