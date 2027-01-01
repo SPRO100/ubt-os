@@ -21,7 +21,7 @@ The project is maintained by [SPRO100](https://github.com/SPRO100), with Claude 
 Manage a project as a complete production cycle, from strategy to measured outcomes and the next decision:
 
 ```mermaid
-flowchart LR
+flowchart TB
   P["Project<br/>Strategy"]:::primary
   A["Production plan<br/>Accounts"]:::process
   C["Content<br/>Quality control"]:::process
@@ -152,7 +152,7 @@ Read the [detailed production-state table](README.md#current-production-state), 
 The media layer coordinates reusable services through a durable job lifecycle: script, storyboard, asset acquisition/generation, narration, subtitles, composition, rendering, and quality control.
 
 ```mermaid
-flowchart LR
+flowchart TB
   S["Script<br/>Storyboard"]:::primary
   A["Asset acquisition<br/>and generation"]:::process
   T["Narration<br/>Subtitles"]:::process
@@ -187,7 +187,7 @@ Project → Offer → Tracking Campaign → Tracking URL → Platform → Accoun
 The deployed internal tracking baseline supports a narrower, evidenced path:
 
 ```mermaid
-flowchart LR
+flowchart TB
   P["Project"]:::primary
   A["Platform<br/>Account"]:::process
   L["Tracking link"]:::process
