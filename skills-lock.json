@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "postiz": {
+      "source": "gitroomhq/postiz-agent",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "659850622089107bb72fc71ede818e840d40b4615ad35d2f5b3ff2490490aed1"
+    }
+  }
+}
